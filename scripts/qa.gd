@@ -1,0 +1,431 @@
+extends Node
+## Teste de fluxo (QA): percorre telas e botões que o robô de batalha não cobre.
+## Uso: godot --headless --path . -- --qa      (opcional: --qashots=/pasta para salvar capturas)
+## Usa arquivos de save/config próprios (user://qa_*), nunca o progresso do jogador.
+## Imprime "QA ok ..." / "QA FAIL ..." e termina com "QA done fails=N".
+
+const Meta = preload("res://scripts/meta.gd")
+const UiKit = preload("res://scripts/ui_kit.gd")
+const Battle = preload("res://scripts/battle.gd")
+const MapScreen = preload("res://scripts/map.gd")
+const Village = preload("res://scripts/village.gd")
+const Dialog = preload("res://scripts/dialog.gd")
+
+var main: Node
+var fails := 0
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	main = get_parent()
+	_run.call_deferred()
+
+
+# ---------------- utilidades ----------------
+
+func _wait(s: float) -> void:
+	await get_tree().create_timer(s, true, false, true).timeout
+
+
+func _check(ok: bool, what: String) -> void:
+	if ok:
+		print("QA ok   ", what)
+	else:
+		fails += 1
+		print("QA FAIL ", what)
+
+
+func _snap(name: String) -> void:
+	if not GameData.args.has("qashots") or DisplayServer.get_name() == "headless":
+		return
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(str(GameData.args.qashots).path_join(name + ".png"))
+
+
+func _is(script) -> bool:
+	return is_instance_valid(main.current) and main.current.get_script() == script
+
+
+func _wait_screen(script, timeout := 6.0) -> bool:
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < timeout * 1000.0:
+		if _is(script) and not main.switching:
+			await _wait(0.5)
+			return true
+		await get_tree().process_frame
+	return false
+
+
+## Procura um botão visível cujo texto contenha `txt` (a partir de `root`).
+func _btn(root: Node, txt: String, enabled_only := false) -> Button:
+	if root == null:
+		return null
+	for c in root.find_children("*", "Button", true, false):
+		var b: Button = c
+		if txt in b.text and b.is_visible_in_tree() and (not enabled_only or not b.disabled):
+			return b
+	return null
+
+
+func _press(root: Node, txt: String) -> bool:
+	var b := _btn(root, txt, true)
+	if b == null:
+		_check(false, "botão '%s' encontrado" % txt)
+		return false
+	b.pressed.emit()
+	return true
+
+
+func _key(code: Key) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.physical_keycode = code
+	e.pressed = true
+	Input.parse_input_event(e)
+	await get_tree().process_frame
+	var u := InputEventKey.new()
+	u.keycode = code
+	u.physical_keycode = code
+	u.pressed = false
+	Input.parse_input_event(u)
+	await get_tree().process_frame
+
+
+func _layer_with(script) -> Node:
+	for c in main.find_children("*", "", true, false):
+		if c.get_script() == script:
+			return c
+	return null
+
+
+func _rich_state() -> void:
+	GameData.reset_progress(false)
+	GameData.unlocked = 12
+	for i in range(1, 12):
+		GameData.stars[str(i)] = 3
+	GameData.coins = 3000
+	GameData.mats = {"palha": 40, "pelagem": 30, "penas": 20, "couro": 20, "la": 12, "bolota": 10, "presa": 6, "b_cha": 2, "b_capa": 1}
+	GameData.hp = 40
+	GameData.counters = {"wins": 0}
+	Meta.fill_quests()
+	GameData.counters["wins"] = 5     # primeira missão (Vença 2 fases) concluída
+	GameData.save_game()
+
+
+# ---------------- roteiro ----------------
+
+func _run() -> void:
+	await _wait(0.8)
+	await _test_old_saves()
+	await _test_map_battle_settings()
+	await _test_village()
+	await _test_story()
+	await _test_reset()
+	print("QA done fails=%d" % fails)
+	get_tree().quit()
+
+
+func _write_save(text: String) -> void:
+	var f := FileAccess.open(GameData.save_path, FileAccess.WRITE)
+	f.store_string(text)
+	f.close()
+
+
+func _test_old_saves() -> void:
+	# save versão 1 (antes do meta-jogo da Vila): sem construções, missões, baús, sequência
+	var v1 := {"v": 1, "unlocked": 12, "stars": {"1": 3, "2": 2, "3": 3, "4": 1, "5": 3, "6": 2, "7": 3, "8": 3, "9": 2, "10": 1, "11": 2},
+		"coins": 420, "mats": {"palha": 12, "pelagem": 6, "penas": 3, "couro": 2}, "upgrades": {"arco": 2, "vigor": 1},
+		"hp": 61.5, "seen_story": {"m1": true, "m4": true, "m10": true}, "best_combo": 6, "act_done": false}
+	_write_save(JSON.stringify(v1))
+	GameData.load_game()
+	_check(GameData.unlocked == 12 and GameData.coins == 420 and GameData.buildings.is_empty() and GameData.quests.is_empty(), "save v1 carregado (campos novos com padrão)")
+	_check(is_equal_approx(GameData.hp, 61.5), "save v1: vida preservada")
+	main.goto_map({})
+	_check(await _wait_screen(MapScreen), "mapa abre com save v1")
+	await _snap("qa01_mapa_v1")
+	main.goto_village()
+	_check(await _wait_screen(Village), "vila abre com save v1")
+	for tb in ["obras", "oficina", "melhorias", "missoes"]:
+		main.current._set_tab(tb)
+		await _wait(0.25)
+	_check(GameData.quests.size() >= 2, "vila preenche missões em save v1")
+	# save corrompido (JSON inválido)
+	_write_save("{\"v\": 2, \"unlocked\": 7, \"stars\": {\"1\"")
+	GameData.load_game()
+	_check(GameData.unlocked == 1 and GameData.coins == 0, "save corrompido (JSON inválido) vira jogo novo")
+	# JSON válido com tipos errados
+	_write_save(JSON.stringify({"v": 2, "unlocked": 999, "stars": [1, 2], "coins": "muitas", "mats": "x", "upgrades": {"arco": "dez"},
+		"hp": "cheia", "seen_story": 5, "buildings": {"oficina": 2, "torre": null}, "quests": [1, {"q": "a"}, {"q": 3, "base": 0}],
+		"quest_next": -4, "streak": 2.0, "next_booster": "foguete"}))
+	GameData.load_game()
+	_check(GameData.unlocked == GameData.stages.size() and GameData.stars.is_empty() and GameData.coins == 0 and GameData.upg("arco") == 0, "save com tipos errados é saneado")
+	_check(GameData.quests.size() == 1 and GameData.next_booster == "" and GameData.bld("oficina") == 2, "save com tipos errados: missões/consumível/construções")
+	main.goto_map({})
+	_check(await _wait_screen(MapScreen), "mapa abre após save saneado")
+	main.goto_village()
+	_check(await _wait_screen(Village), "vila abre após save saneado")
+	for tb in ["obras", "oficina", "melhorias", "missoes"]:
+		main.current._set_tab(tb)
+		await _wait(0.2)
+
+
+func _test_map_battle_settings() -> void:
+	_rich_state()
+	main.goto_map({})
+	_check(await _wait_screen(MapScreen), "mapa abre")
+	var m = main.current
+	m._open_stage(8)
+	await _wait(0.5)
+	_check(m.popup != null, "popup da fase 8 abre")
+	await _snap("qa02_popup")
+	# consumível: escolher, desmarcar, escolher de novo
+	_press(m.popup, "Chá de Bolota")
+	_check(GameData.next_booster == "b_cha", "consumível escolhido no popup")
+	_press(m.popup, "Chá de Bolota")
+	_check(GameData.next_booster == "", "consumível desmarcado")
+	_press(m.popup, "Capa de Lã")
+	_check(GameData.next_booster == "b_capa", "outro consumível escolhido")
+	var capa0 := GameData.mat("b_capa")
+	_press(m.popup, "Jogar")
+	_check(await _wait_screen(Battle, 8.0), "batalha abre pelo popup")
+	var b = main.current
+	_check(GameData.mat("b_capa") == capa0 - 1 and GameData.next_booster == "", "consumível gasto ao começar")
+	_check(b.block >= 29.0, "Capa de Lã deu escudo")
+	var t0 := Time.get_ticks_msec()
+	while not b.intro_done and Time.get_ticks_msec() - t0 < 8000:
+		await get_tree().process_frame
+	# algumas jogadas
+	for i in 3:
+		t0 = Time.get_ticks_msec()
+		while (b.board.busy or b.board.locked) and Time.get_ticks_msec() - t0 < 15000:
+			await get_tree().process_frame
+		b.board.auto_move()
+		await _wait(0.3)
+	t0 = Time.get_ticks_msec()
+	while (b.board.busy or b.board.locked) and Time.get_ticks_msec() - t0 < 15000:
+		await get_tree().process_frame
+	_check(not b.board.busy and not b.board.locked, "tabuleiro volta a ficar livre após jogadas")
+	await _snap("qa03_batalha")
+	# pausa com Esc
+	await _key(KEY_ESCAPE)
+	await _wait(0.3)
+	_check(b.pause_layer != null and get_tree().paused, "Esc pausa a batalha")
+	await _key(KEY_ESCAPE)
+	await _wait(0.3)
+	_check(b.pause_layer == null and not get_tree().paused, "Esc de novo continua")
+	b.toggle_pause()
+	await _wait(0.3)
+	_press(b.pause_layer, "Configurações")
+	await _wait(0.5)
+	const SettingsPanel = preload("res://scripts/settings_panel.gd")
+	var sp = _layer_with(SettingsPanel)
+	_check(sp != null, "configurações abrem na pausa")
+	if sp:
+		await _exercise_settings(sp)
+		await _snap("qa04_config_grande")
+		await _key(KEY_ESCAPE)
+		await _wait(0.4)
+		_check(_layer_with(SettingsPanel) == null, "Esc fecha as configurações")
+		_check(b.pause_layer != null and get_tree().paused, "pausa continua aberta após fechar configurações")
+	# desistir (dois toques)
+	var quit := _btn(b.pause_layer, "Desistir")
+	_check(quit != null, "botão Desistir existe")
+	if quit:
+		quit.pressed.emit()
+		await _wait(0.1)
+		_check(_is(Battle), "primeiro toque em Desistir só arma")
+		quit.pressed.emit()
+	_check(await _wait_screen(MapScreen), "desistir volta ao mapa")
+	_check(not get_tree().paused and is_equal_approx(Engine.time_scale, GameData.base_time_scale), "jogo despausado e tempo normal após desistir")
+	await _snap("qa05_mapa_texto_maior")
+	# batalha com Ultra + texto maior, depois Baixa
+	for q in [3, 0]:
+		GameData.settings.fx_quality = q
+		main.goto_battle(5)
+		_check(await _wait_screen(Battle, 8.0), "batalha abre com efeitos %s" % GameData.FX_NAMES[q])
+		await _wait(2.5)
+		var bb = main.current
+		for i in 2:
+			t0 = Time.get_ticks_msec()
+			while (bb.board.busy or bb.board.locked) and Time.get_ticks_msec() - t0 < 15000:
+				await get_tree().process_frame
+			bb.board.auto_move()
+			await _wait(0.5)
+		await _snap("qa06_batalha_fx%d" % q)
+		bb.toggle_pause()
+		await _wait(0.2)
+		bb._quit_stage()
+		await _wait_screen(MapScreen)
+	GameData.settings.fx_quality = 2
+	UiKit.set_text_scale(1.0)
+	get_tree().root.theme = UiKit.get_theme()
+
+
+func _exercise_settings(sp: Node) -> void:
+	for o in sp.find_children("*", "OptionButton", true, false):
+		var ob: OptionButton = o
+		for i in ob.item_count:
+			ob.select(i)
+			ob.item_selected.emit(i)
+			await get_tree().process_frame
+	_check(int(GameData.settings.fx_quality) == 3, "qualidade dos efeitos chega a Ultra")
+	_check(UiKit.text_scale_index() == 2, "tamanho do texto chega a Maior")
+	for c in sp.find_children("*", "CheckButton", true, false):
+		var cb: CheckButton = c
+		cb.button_pressed = not cb.button_pressed
+		await get_tree().process_frame
+		cb.button_pressed = not cb.button_pressed
+	for s in sp.find_children("*", "HSlider", true, false):
+		var sl: HSlider = s
+		var v0 := sl.value
+		sl.value = 0.0
+		sl.value = 1.0
+		sl.value = v0
+	# modo de janela volta para "Janela" (o teste passa por tela cheia)
+	GameData.settings.window_mode = 0
+	GameData.settings.fps_cap = 0
+	GameData.apply_settings()
+	_check(bool(GameData.settings.shake) and bool(GameData.settings.flashes), "liga/desliga voltam ao estado inicial")
+
+
+func _test_village() -> void:
+	_rich_state()
+	GameData.hp = 30
+	GameData.buildings = {"oficina": 1}
+	GameData.stars_spent = 2
+	main.goto_village()
+	_check(await _wait_screen(Village), "vila abre")
+	var v = main.current
+	_check(v.tab == "missoes", "vila abre na aba de missões quando há baú/missão pronta")
+	await _snap("qa07_vila")
+	# baú
+	var stars0 := GameData.chests_opened
+	_press(v.content, "Abrir baú")
+	await _wait(1.4)
+	_check(GameData.chests_opened == stars0 + 1, "baú aberto")
+	# missão
+	var q0 := GameData.quest_next
+	_press(v.content, "Pegar")
+	await _wait(0.3)
+	_check(GameData.quest_next == q0 + 1, "missão resgatada e nova missão entra")
+	# construção
+	v._set_tab("obras")
+	await _wait(0.3)
+	var b0 := GameData.stars_spent
+	_press(v.content, "Restaurar")
+	await _wait(0.3)
+	_check(GameData.stars_spent > b0, "construção restaurada")
+	# receita
+	v._set_tab("oficina")
+	await _wait(0.3)
+	var c0 := int(GameData.counters.get("craft", 0))
+	_press(v.content, "Fazer")
+	await _wait(0.3)
+	_check(int(GameData.counters.get("craft", 0)) == c0 + 1, "receita feita na Oficina")
+	# melhoria
+	v._set_tab("melhorias")
+	await _wait(0.3)
+	var u0 := 0
+	for k in GameData.upgrades:
+		u0 += int(GameData.upgrades[k])
+	_press(v.content, "Melhorar")
+	await _wait(0.3)
+	var u1 := 0
+	for k in GameData.upgrades:
+		u1 += int(GameData.upgrades[k])
+	_check(u1 == u0 + 1, "melhoria comprada")
+	# descanso
+	var hp0 := GameData.hp
+	v.rest_btn.pressed.emit()
+	await _wait(0.3)
+	_check(GameData.hp > hp0, "descanso cura")
+	await _snap("qa08_vila_depois")
+	# clicar numa construção da cena seleciona o card
+	v.hover = 2
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	v._unhandled_input(click)
+	await _wait(0.2)
+	_check(v.tab == "obras" and v.selected == "horta", "clique na cena seleciona a construção")
+	# Esc na vila volta ao mapa
+	await _key(KEY_ESCAPE)
+	_check(await _wait_screen(MapScreen), "Esc na Vila volta ao mapa")
+
+
+## Conta quantos diálogos estão abertos.
+func _dialogs() -> int:
+	return main.find_children("*", "", true, false).filter(func(n): return n.get_script() == Dialog).size()
+
+
+func _test_story() -> void:
+	_rich_state()
+	main.goto_map({})
+	await _wait_screen(MapScreen)
+	for key in ["m1", "m4", "m10", "m16", "m20", "m26", "m30"]:
+		GameData.seen_story.erase(key)
+		var n := int(key.substr(1))
+		GameData.unlocked = maxi(GameData.unlocked, n)
+		# como o jogador faz: popup da fase → Jogar → diálogo (avançado com Enter)
+		if not _is(MapScreen):
+			main.goto_map({})
+			await _wait_screen(MapScreen)
+		var m = main.current
+		m._open_stage(n)
+		await _wait(0.3)
+		_press(m.popup, "Jogar")
+		await _wait(0.6)
+		_check(_dialogs() == 1, "%s: diálogo aparece" % key)
+		if key == "m10":
+			await _snap("qa09_dialogo_m10")
+		var guard := 0
+		while _dialogs() > 0 and guard < 60:
+			guard += 1
+			await _key(KEY_ENTER)
+			await _wait(0.12)
+			if _dialogs() > 1:
+				_check(false, "%s: Enter não abre um segundo diálogo" % key)
+		_check(GameData.seen_story.has(key), "%s: marcado como visto" % key)
+		_check(await _wait_screen(Battle, 8.0), "%s: batalha abre depois do diálogo" % key)
+		main.current.toggle_pause()
+		await _wait(0.1)
+		main.current._quit_stage()
+		await _wait_screen(MapScreen)
+	# final: "Ver o final" abre o diálogo no mapa
+	GameData.act_done = true
+	GameData.seen_story.erase("end")
+	main.goto_map({"story": "end"})
+	await _wait_screen(MapScreen)
+	await _wait(0.4)
+	_check(_dialogs() == 1, "end: diálogo final aparece no mapa")
+	var guard2 := 0
+	while _dialogs() > 0 and guard2 < 60:
+		guard2 += 1
+		await _key(KEY_SPACE)
+		await _wait(0.12)
+	_check(GameData.seen_story.has("end"), "end: marcado como visto")
+	_check(main.current.popup == null, "end: Espaço/Enter no diálogo não abrem o popup de fase")
+	await _wait(0.5)
+	await _snap("qa10_mapa_fim")
+
+
+func _test_reset() -> void:
+	_rich_state()
+	main.goto_map({})
+	await _wait_screen(MapScreen)
+	main.open_settings()
+	await _wait(0.5)
+	const SettingsPanel = preload("res://scripts/settings_panel.gd")
+	var sp = _layer_with(SettingsPanel)
+	_press(sp, "Apagar progresso")
+	await _wait(0.3)
+	# Esc cancela a confirmação (não fecha tudo)
+	await _key(KEY_ESCAPE)
+	await _wait(0.3)
+	_check(GameData.unlocked == 12 and _layer_with(SettingsPanel) != null, "Esc na confirmação mantém o progresso e as configurações")
+	_press(sp, "Apagar progresso")
+	await _wait(0.3)
+	_press(sp, "Apagar tudo")
+	_check(await _wait_screen(MapScreen), "mapa recarrega após apagar")
+	_check(GameData.unlocked == 1 and GameData.coins == 0 and GameData.buildings.is_empty(), "progresso apagado")
+	_check(_layer_with(SettingsPanel) == null, "configurações fecham após apagar")

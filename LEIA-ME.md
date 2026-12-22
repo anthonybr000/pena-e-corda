@@ -1,0 +1,93 @@
+# Pena & Corda — versão Godot 0.6 (Ato 1: Pedravale)
+
+Match-3 RPG de arqueiro. Tudo é desenhado e sonorizado por código: não há arquivos de arte ou áudio para importar.
+
+## Como jogar no seu PC
+1. Baixe o Godot 4.6 (versão padrão, não precisa da .NET) em godotengine.org e abra.
+2. Clique em **Importar**, escolha o arquivo `project.godot` desta pasta e depois **Importar e editar**.
+3. Aperte **F5** (ou o botão ▶ no canto superior direito).
+
+Para gerar um .exe: menu Projeto → Exportar → Adicionar → Windows Desktop (o Godot pede para baixar os modelos de exportação na primeira vez).
+
+## O que há de novo na 0.6
+- **História nova** (bíblia em `shared/biblia_mundo.md`): Arch, aprendiz dos Vigias da Pena, Mestre Oren, Tomé e suas ovelhas, e Vó Ilda. Marcos nas fases 1, 4, 10, 16, 20, 26, 30 e no final. A geada fora de época é o mistério que leva ao Ato 2. O Lobo Alfa é expulso, não morto, e o filhote fica com Arch.
+- **Diálogos** com retrato animado de cada personagem, "voz" de digitação própria e falas do Narrador em itálico.
+- **Bandeira de região** na primeira visita a Pedravale, ao Bosque das Bétulas e à Colina dos Uivos.
+- **Personagens e cenários redesenhados**: Arch, alvos, coelho, raposa, corvo, javali, Javali Furioso, lobo jovem e Lobo Alfa (com o gelo no flanco); três cenários em camadas (campo, bosque de bétulas no outono e colina à noite).
+- **Efeitos novos**: câmera com tremor e "soco" de zoom, congelamento de impacto, câmera lenta no golpe final, números de dano que se somam, "EXCESSO" quando sobra dano, prelúdio dos combos de especiais e Chuva de Flechas na vitória (como o "Sugar Crush").
+- **Habilidades dos inimigos**, avisadas no medalhão de intenção:
+  - Raposa (**Esquiva**): depois de atacar, desvia e o próximo turno de flechas causa 40% menos.
+  - Corvo (**Ladrão**): cada bicada rouba algumas moedas da fase.
+  - Javali (**Investida**): ataque sim, ataque não, avança com dano dobrado.
+  - Lobo Jovem (**Uivo**): +15% de ataque a cada ataque (até 3 vezes).
+  - Lobo Alfa (**Olho-de-Brasa**): abaixo de 50% de vida, se enfurece e ataca mais rápido e mais forte.
+- **Vila de Pedravale** com 4 abas:
+  - **Construções**: restaure Estalagem, Oficina, Horta, Curral, Campo de Tiro e Torre dos Vigias com estrelas de fase + materiais. Cada nível dá um bônus permanente e aparece na cena desenhada.
+  - **Oficina**: receitas que reaproveitam materiais antigos (Palha → Corda Trançada → Corda Reforçada → Corda de Arqueiro; Couro Curtido; Manta de Lã) e fabricam **consumíveis**.
+  - **Melhorias**: as 6 melhorias de Arch (arco, escudo, ervas, vigor, aljava, pontas).
+  - **Missões e Baús**: missões curtas em ordem fixa e um **Baú de Estrelas** a cada 6 estrelas (conteúdo sempre conhecido, sem sorteio). A sequência de vitórias dá Flecha Perfurante no começo da fase.
+  - Descanso na Estalagem sempre à mão no topo da Vila.
+- **Consumíveis** (1 por fase, escolhido no popup da fase): Flecha Perfurante, Chá de Bolota (cura 30%), Capa de Lã (30 de escudo) e Isca de Fumaça (o 1º inimigo ataca 2 turnos mais tarde).
+- **Interface nova**: tema de madeira, pergaminho e couro; mapa com placas, nós em 3D e trilha dourada; popup de fase com retratos dos inimigos, objetivos, prêmios, consumíveis e habilidades; HUD de batalha em placas; tela de resultado com critérios das estrelas; dicas de primeira vez; transição em íris; atalhos de teclado mostrados nos botões.
+
+## Controles e atalhos
+- Arraste uma peça para o lado (ou clique em duas peças vizinhas) para trocar.
+- **Disparo Certeiro**: clique no círculo roxo ou aperte **Espaço** quando estiver PRONTO (não gasta jogada).
+- **Esc**: pausa / continua a batalha; fecha janelas; na Vila, volta ao mapa.
+- **Enter** (ou Espaço): aciona o botão dourado da tela (Jogar, Próxima fase, Fechar).
+- **Mapa**: **V** abre a Vila, **O** abre as Opções.
+- **Resultado**: Enter = próxima fase / tentar de novo, Esc = mapa, V = Vila.
+- **Diálogos**: Espaço, Enter ou clique avançam (o primeiro toque completa a frase).
+
+## O que cada conjunto faz
+| Conjunto | Efeito |
+|---|---|
+| 3 em linha | efeito básico da peça |
+| 4 em linha | cria a **Perfurante** (limpa a linha ou coluna) |
+| 5 em linha | cria a **Explosiva** (área em losango) |
+| L ou T | **Rajada**: limpa todas as peças daquela cor |
+| Especial + especial | Cruz de Flechas, Tempestade de Flechas ou Mega Explosão |
+
+Cascatas: cada combo sobe a nota musical, aumenta o texto (Bom! → Ótimo! → Incrível! → … → LENDÁRIO!) e vale mais.
+Cada peça destruída vira um projétil: Flechas acertam o inimigo, Escudos vão para o escudo de Arch, Ervas para a vida, Penas carregam o Disparo Certeiro e Moedas vão para o contador.
+
+## Regras do dono aplicadas
+- 30 fases em 3 regiões. Curva "serrote": por bloco de 10, 7 fáceis, 2 médias e 1 difícil. Só as difíceis (10, 20 e 30, os chefes) têm jogadas máximas.
+- Vida persiste entre as fases, cura 15% a cada vitória e só enche no fim do ato.
+- Dica após 7 s parado (pode desligar). Gelo para quebrar e Bolotas Douradas para levar ao fundo.
+- Farm justo: cada inimigo dá uma quantidade **garantida** de material; materiais antigos continuam úteis nas receitas.
+- Derrota: mantém metade das moedas e Arch volta com 70% da vida.
+
+## Configurações
+Modo de janela, resolução, VSync, limite de FPS, qualidade dos efeitos (Baixa/Média/Alta/Ultra), volumes, dica, tremor de tela, flashes e **tamanho do texto** (Normal/Grande/Maior). Tudo é salvo automaticamente. "Apagar progresso" pede confirmação.
+
+## Onde ajustar o balanceamento
+- `scripts/game_data.gd`: inimigos (`ENEMIES`), fases (`STAGE_TABLE`), melhorias (`UPGRADES`), história (`STORY`) e valores das peças (`arrow_dmg`, `shield_val`, `herb_val`...).
+- `scripts/meta.gd`: construções, receitas, missões, baús e sequência de vitórias.
+- `scripts/battle_hooks.gd`: números das habilidades dos inimigos e dos consumíveis.
+
+## Modos de teste (opcionais)
+Todos usam arquivos de save próprios: não mexem no seu progresso.
+
+Jogador-robô (joga as fases e imprime vitória/derrota e tempo estimado de cada uma):
+```
+godot --headless --path . -- --autotest --stage=1 --to=30 --speed=8
+```
+
+Teste de fluxo das telas (mapa, popup, consumível, pausa, configurações, Vila, história, apagar progresso, saves antigos e corrompidos). Termina com `QA done fails=0`:
+```
+godot --headless --path . -- --qa
+```
+
+Capturas de tela (precisa de janela; em servidor use `xvfb-run`). `--demo=sp|L|sk|win|atk` grava 36 quadros de especiais, Rajada, Disparo Certeiro, golpe final ou ataque inimigo:
+```
+godot --path . -- --shots=/pasta/das/capturas --stage=8 --seed=5 [--demo=sp]
+```
+
+Medição aproximada de desempenho: imprime `PERF fps=... process_ms=...` a cada meio segundo. Com `--demo=sp` abre a fase e dispara 3 vezes a demo de especiais (`--fx=0` Baixa … `--fx=3` Ultra):
+```
+godot --headless --path . -- --autotest --stage=8 --demo=sp --fx=3 --perf
+```
+Sem `--demo`, `--perf` só acrescenta as medições a uma partida normal.
+
+Texto grande nas capturas: acrescente `--textscale=1.25` (igual à opção "Maior").

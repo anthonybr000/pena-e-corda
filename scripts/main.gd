@@ -1,0 +1,337 @@
+extends Node
+## Controlador principal: troca de telas com transição, história nos marcos, configurações.
+
+const UiKit = preload("res://scripts/ui_kit.gd")
+const Battle = preload("res://scripts/battle.gd")
+const MapScreen = preload("res://scripts/map.gd")
+const Village = preload("res://scripts/village.gd")
+const SettingsPanel = preload("res://scripts/settings_panel.gd")
+const Dialog = preload("res://scripts/dialog.gd")
+const Meta = preload("res://scripts/meta.gd")
+
+var current: Node
+var top: CanvasLayer
+var fade: ColorRect
+var switching := false
+var auto_retries := {}
+var auto_log := []
+
+
+func _ready() -> void:
+	get_tree().root.theme = UiKit.get_theme()
+	top = CanvasLayer.new()
+	top.layer = 100
+	top.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(top)
+	fade = ColorRect.new()
+	fade.color = Color(0.03, 0.04, 0.03, 1)
+	fade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top.add_child(fade)
+	if GameData.args.has("perf"):
+		_perf_loop()
+	if GameData.args.has("perf") and GameData.args.has("demo") and not GameData.args.has("shots"):
+		_perf_run()
+	elif GameData.args.has("qa"):
+		var qa = load("res://scripts/qa.gd").new()
+		add_child(qa)
+	elif GameData.args.has("shots"):
+		_shots_run()
+	elif GameData.autotest:
+		_auto_buy(int(GameData.args.get("stage", "1")))
+		goto_battle(int(GameData.args.get("stage", "1")))
+	else:
+		goto_map({})
+
+
+## Cortina de transição: escurece as bordas e fecha num círculo (íris), com a pena no centro.
+class Iris extends Control:
+	var amount := 0.0   # 0 = aberta, 1 = fechada
+	var t := 0.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		process_mode = Node.PROCESS_MODE_ALWAYS
+
+	func set_amount(v: float) -> void:
+		amount = v
+		visible = v > 0.001
+		queue_redraw()
+
+	func _process(delta: float) -> void:
+		if visible:
+			t += delta
+			queue_redraw()
+
+	func _draw() -> void:
+		var c := Vector2(800, 450)
+		var r := lerpf(980.0, 0.0, amount)
+		var col := Color(0.06, 0.045, 0.03, 1.0)
+		if r < 2.0:
+			draw_rect(Rect2(0, 0, 1600, 900), col)
+		else:
+			# anel grosso em vez de polígono "com furo" (evita falha de triangulação)
+			var outer := 960.0
+			draw_arc(c, (r + outer) * 0.5, 0, TAU, 96, col, outer - r + 4.0, false)
+			draw_arc(c, r, 0, TAU, 64, Color("c9a54a"), 6.0, true)
+		if amount > 0.85:
+			# pena girando enquanto a tela troca
+			var a := sin(t * 3.0) * 0.25 - 0.6
+			var s := 34.0
+			var f := PackedVector2Array()
+			for i in 13:
+				var k := float(i) / 12.0
+				f.append(c + Vector2(lerpf(-1.0, 1.0, k), -sin(k * PI) * 0.32).rotated(a) * s)
+			for i in range(11, 0, -1):
+				var k := float(i) / 12.0
+				f.append(c + Vector2(lerpf(-1.0, 1.0, k), sin(k * PI) * 0.28).rotated(a) * s)
+			var alpha := clampf((amount - 0.85) / 0.15, 0.0, 1.0)
+			draw_colored_polygon(f, Color(0.85, 0.82, 0.76, alpha))
+			draw_line(c + Vector2(-1.2, 0).rotated(a) * s, c + Vector2(1.0, 0).rotated(a) * s, Color(0.45, 0.4, 0.35, alpha), 2.5, true)
+
+
+var iris: Iris
+
+
+func _switch(make: Callable) -> void:
+	if switching:
+		return
+	switching = true
+	get_tree().paused = false
+	fade.mouse_filter = Control.MOUSE_FILTER_STOP
+	if iris == null:
+		iris = Iris.new()
+		iris.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		top.add_child(iris)
+	var first := current == null
+	if not first:
+		var tw := iris.create_tween()
+		tw.tween_method(iris.set_amount, 0.0, 1.0, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		await tw.finished
+	if current:
+		current.queue_free()
+		current = null
+	Engine.time_scale = GameData.base_time_scale
+	await get_tree().process_frame
+	current = make.call()
+	add_child(current)
+	move_child(top, -1)
+	if first:
+		var tw2 := fade.create_tween()
+		tw2.tween_property(fade, "color:a", 0.0, 0.35)
+	else:
+		fade.color.a = 0.0
+		var tw3 := iris.create_tween()
+		tw3.tween_method(iris.set_amount, 1.0, 0.0, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	switching = false
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	# reserva: Esc na Vila volta ao mapa (se a própria Vila não tratou a tecla)
+	var k := event as InputEventKey
+	if k == null or not k.pressed or k.echo or switching:
+		return
+	if k.keycode == KEY_ESCAPE and current != null and current.get_script() == Village:
+		get_viewport().set_input_as_handled()
+		goto_map({})
+
+
+func _make_map(params: Dictionary) -> Node:
+	var m = MapScreen.new()
+	m.setup(self, params)
+	return m
+
+
+func _make_battle(n: int) -> Node:
+	var b = Battle.new()
+	b.setup(self, n)
+	return b
+
+
+func _make_village() -> Node:
+	var v = Village.new()
+	v.setup(self)
+	return v
+
+
+func goto_map(params: Dictionary = {}) -> void:
+	_switch(_make_map.bind(params))
+
+
+func goto_village() -> void:
+	_switch(_make_village)
+
+
+func goto_battle(n: int) -> void:
+	var key := "m%d" % n
+	if GameData.STORY.has(key) and not GameData.seen_story.has(key):
+		await show_story(key)
+	_switch(_make_battle.bind(n))
+
+
+func show_story(key: String) -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 90
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(layer)
+	var dlg = Dialog.new()
+	dlg.setup(GameData.STORY[key])
+	layer.add_child(dlg)
+	await dlg.finished
+	layer.queue_free()
+	GameData.seen_story[key] = true
+	GameData.save_game()
+
+
+func open_settings() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 95
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(layer)
+	var p = SettingsPanel.new()
+	layer.add_child(p)
+
+
+# ---------------- teste automático ----------------
+
+func _auto_buy(next_stage := 0) -> void:
+	Meta.auto_step(next_stage)
+	var bought := true
+	while bought:
+		bought = false
+		var best := ""
+		var best_cost := 1 << 30
+		for u in GameData.UPGRADES:
+			if GameData.upg(u.id) >= int(u.max):
+				continue
+			var c := GameData.upgrade_cost(u)
+			var score := GameData.upg(u.id) * 100000 + int(c.coins)
+			if GameData.can_afford(c) and score < best_cost:
+				best = u.id
+				best_cost = score
+		if best != "":
+			GameData.buy_upgrade(best)
+			bought = true
+	if GameData.hp < GameData.max_hp() * 0.45:
+		GameData.rest()
+
+
+func autotest_next(n: int, win: bool) -> void:
+	auto_log.append("%d:%s" % [n, "W" if win else "L"])
+	var last := int(GameData.args.get("to", str(n)))
+	if not win:
+		auto_retries[n] = int(auto_retries.get(n, 0)) + 1
+		if auto_retries[n] >= 6:
+			_auto_finish()
+			return
+		_auto_buy(n)
+		goto_battle(n)
+		return
+	if n >= last:
+		_auto_finish()
+		return
+	_auto_buy(n + 1)
+	goto_battle(n + 1)
+
+
+func _auto_finish() -> void:
+	print("AUTOTEST done: ", " ".join(auto_log))
+	print("AUTOTEST upgrades=", GameData.upgrades, " coins=", GameData.coins, " mats=", GameData.mats)
+	print("AUTOTEST meta buildings=", GameData.buildings, " stars=", GameData.total_stars(), " spent=", GameData.stars_spent, " chests=", GameData.chests_opened, " quests_done=", GameData.quest_next - GameData.quests.size(), " streak=", GameData.streak, " counters=", GameData.counters)
+	get_tree().quit()
+
+
+## --perf: imprime FPS, tempo de _process/física e nº de partículas a cada 0,5 s (tempo real).
+func _perf_loop() -> void:
+	while true:
+		await get_tree().create_timer(0.5, true, false, true).timeout
+		var n_parts := -1
+		if is_instance_valid(current) and current.get("fx") != null:
+			n_parts = current.fx.parts.size() + current.fx.orbs.size()
+		print("PERF fps=%d process_ms=%.2f physics_ms=%.2f draw_calls=%d objects=%d fx_parts=%d" % [
+			Engine.get_frames_per_second(), Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			Performance.get_monitor(Performance.OBJECT_COUNT), n_parts])
+
+
+## --perf --demo=sp: abre a batalha, dispara a demo de efeitos 3 vezes (sem capturas) e sai.
+func _perf_run() -> void:
+	var stage := int(GameData.args.get("stage", "8"))
+	GameData.seen_story["m%d" % stage] = true
+	goto_battle(stage)
+	await get_tree().create_timer(3.0, true, false, true).timeout
+	for i in 3:
+		print("PERF demo %d" % i)
+		current.board.debug_setup(str(GameData.args.demo))
+		await get_tree().create_timer(6.0, true, false, true).timeout
+	get_tree().quit()
+
+
+func _snap(file_name: String) -> void:
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	img.save_png(GameData.args.shots.path_join(file_name + ".png"))
+
+
+func _shots_run() -> void:
+	GameData.unlocked = 12
+	for i in range(1, 12):
+		GameData.stars[str(i)] = 1 + (i % 3)
+	GameData.coins = 640
+	GameData.mats = {"palha": 9, "pelagem": 7, "penas": 4, "couro": 3, "la": 2, "corda": 1, "b_cha": 1}
+	GameData.buildings = {"estalagem": 1, "oficina": 1, "curral": 1}
+	GameData.stars_spent = 8
+	GameData.streak = 3
+	GameData.counters = {"wins": 3, "perf": 1}
+	Meta.fill_quests()
+	GameData.hp = 78
+	goto_map({"unlocked": 12})
+	await get_tree().create_timer(2.4).timeout
+	await _snap("01_mapa")
+	current._open_stage(12)
+	await get_tree().create_timer(0.6).timeout
+	await _snap("01b_popup")
+	current._close_popup()
+	goto_village()
+	await get_tree().create_timer(1.4).timeout
+	await _snap("02_vila")
+	for tb in ["oficina", "melhorias", "missoes"]:
+		current._set_tab(tb)
+		await get_tree().create_timer(0.6).timeout
+		await _snap("02_vila_" + tb)
+	open_settings()
+	await get_tree().create_timer(0.8).timeout
+	await _snap("03_config")
+	for c in get_children():
+		if c is CanvasLayer and c.layer == 95:
+			c.queue_free()
+	var stage := int(GameData.args.get("stage", "8"))
+	GameData.seen_story["m%d" % stage] = true
+	var demo: String = GameData.args.get("demo", "")
+	if demo != "":
+		GameData.base_time_scale = 0.0001
+	goto_battle(stage)
+	await get_tree().create_timer(1.0, true, false, true).timeout
+	if demo != "":
+		current.board.debug_setup(demo)
+		Engine.time_scale = 1.0
+		GameData.base_time_scale = 1.0
+		await get_tree().create_timer(2.2).timeout
+		for i in 36:
+			await _snap("2%02d_demo" % i)
+			await get_tree().create_timer(0.07).timeout
+		get_tree().quit()
+		return
+	await get_tree().create_timer(1.0).timeout
+	for i in 14:
+		await _snap("1%02d_batalha" % i)
+		await get_tree().create_timer(0.45).timeout
+	var t0 := Time.get_ticks_msec()
+	while is_instance_valid(current) and not current.ended and Time.get_ticks_msec() - t0 < 90000:
+		await get_tree().create_timer(0.5).timeout
+	# espera a Chuva de Flechas, as estrelas e a contagem de moedas terminarem
+	await get_tree().create_timer(6.5).timeout
+	await _snap("90_resultado")
+	get_tree().quit()
