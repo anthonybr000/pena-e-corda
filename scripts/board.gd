@@ -523,11 +523,16 @@ func _dist(a: Vector2i, b: Vector2i) -> float:
 
 # ---------------- entrada ----------------
 
+var last_touch := -10000
+
+
 func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouse:
+		last_touch = Time.get_ticks_msec()
 	if busy or locked:
 		return
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		var lp := get_local_mouse_position()
+		var lp := (make_input_local(event) as InputEventMouse).position
 		var c := Vector2i(floori(lp.x / cell), floori(lp.y / cell))
 		if event.pressed:
 			if not _valid(c):
@@ -556,7 +561,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		else:
 			dragging = false
 	elif event is InputEventMouseMotion and dragging and sel != NONE:
-		var d := get_local_mouse_position() - drag_start
+		var d := (make_input_local(event) as InputEventMouse).position - drag_start
 		if d.length() > cell * 0.33:
 			var dir := Vector2i(int(signf(d.x)), 0) if absf(d.x) > absf(d.y) else Vector2i(0, int(signf(d.y)))
 			var t := sel + dir

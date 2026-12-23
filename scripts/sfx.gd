@@ -183,7 +183,8 @@ func _make(b: PackedFloat32Array, loop := false) -> AudioStreamWAV:
 	if loop:
 		s.loop_mode = AudioStreamWAV.LOOP_FORWARD
 		s.loop_begin = 0
-		s.loop_end = b.size()
+		# o Godot 4.6 lê a amostra loop_end inclusive: b.size() estoura o buffer e derruba o Android
+		s.loop_end = b.size() - 1
 	return s
 
 

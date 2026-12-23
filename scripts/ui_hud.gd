@@ -82,7 +82,7 @@ class Rays extends Control:
 		for i in 16:
 			var a := t * 0.25 + TAU * i / 16.0
 			var a2 := a + TAU / 40.0
-			draw_colored_polygon(PackedVector2Array([c, c + Vector2.from_angle(a) * 900.0, c + Vector2.from_angle(a2) * 900.0]), col)
+			draw_colored_polygon(PackedVector2Array([c, c + Vector2.from_angle(a) * 1300.0, c + Vector2.from_angle(a2) * 1300.0]), col)
 		draw_circle(c, 220, Color(1, 0.9, 0.55, 0.08))
 
 

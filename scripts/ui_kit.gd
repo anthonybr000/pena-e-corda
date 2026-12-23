@@ -8,6 +8,7 @@ extends RefCounted
 ##   vermelho = falta de recurso / alerta    (style "danger")
 ##   madeira  = secundário / navegação       (padrão)
 
+const Lay = preload("res://scripts/lay.gd")
 const CREAM := Color("f5ecd7")
 const GOLD := Color("f2c94c")
 const GOLD_DARK := Color("b8862a")
@@ -101,7 +102,8 @@ static func text_scale_index() -> int:
 
 static func fs(size: float) -> int:
 	_load_prefs()
-	return int(round(size * text_scale))
+	# tela de celular: letras pequenas sobem mais que as grandes
+	return int(round((13.0 + size * 0.8) * text_scale))
 
 
 static func bold_font() -> Font:
@@ -533,7 +535,7 @@ static func ink(text: String, size := 21, color := INK, align := HORIZONTAL_ALIG
 static func button(text: String, min_size := Vector2(200, 56), primary := false, font_size := 22, style := "") -> Button:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(min_size.x, maxf(min_size.y, 48.0))
+	b.custom_minimum_size = Vector2(min_size.x, maxf(min_size.y * 1.35, 84.0))  # alvo de toque
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	var st := style if style != "" else ("gold" if primary else "wood")
@@ -594,6 +596,7 @@ static func activate(b: Button) -> void:
 static func keycap(text: String) -> PanelContainer:
 	var p := PanelContainer.new()
 	p.theme_type_variation = "Keycap"
+	p.visible = false  # celular: sem etiquetas de teclado (os atalhos continuam valendo)
 	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var l := label(text, 13, INK, 0, HORIZONTAL_ALIGNMENT_CENTER, true)
 	p.add_child(l)
@@ -681,6 +684,24 @@ static func hbox(sep := 10, center := true) -> HBoxContainer:
 	return h
 
 
+## Como hbox, mas quebra em várias linhas quando não cabe na largura.
+static func flow(sep := 10, width := 740.0) -> HFlowContainer:
+	var h := HFlowContainer.new()
+	h.add_theme_constant_override("h_separation", sep)
+	h.add_theme_constant_override("v_separation", sep)
+	h.alignment = FlowContainer.ALIGNMENT_CENTER
+	h.custom_minimum_size = Vector2(width, 0)
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return h
+
+
+## Rótulo que quebra linha dentro de `width`.
+static func wrap(l: Label, width: float) -> Label:
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(width, 0)
+	return l
+
+
 static func center_in(parent: Control, child: Control) -> CenterContainer:
 	var c := CenterContainer.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -696,8 +717,8 @@ static func center_in(parent: Control, child: Control) -> CenterContainer:
 static func _fit_center(c: Control, child: Control) -> void:
 	if not is_instance_valid(c) or not is_instance_valid(child):
 		return
-	var k := minf(1.0, minf(830.0 / maxf(child.size.y, 1.0), 1560.0 / maxf(child.size.x, 1.0)))
-	c.pivot_offset = Vector2(800, 450)
+	var k := minf(1.0, minf((Lay.h() - Lay.top() - 150.0) / maxf(child.size.y, 1.0), 876.0 / maxf(child.size.x, 1.0)))
+	c.pivot_offset = Vector2(Lay.CX, Lay.h() * 0.5)
 	c.scale = Vector2(k, k)
 
 
@@ -825,9 +846,9 @@ class TipBubble extends Control:
 	func layout(text_size: Vector2) -> void:
 		var w := text_size.x + 44.0
 		var h := text_size.y + 30.0
-		var x := clampf(target.x - w * 0.5, 12.0, 1588.0 - w)
+		var x := clampf(target.x - w * 0.5, 12.0, 888.0 - w)
 		var y := target.y + 22.0 if below else target.y - 22.0 - h
-		y = clampf(y, 8.0, 892.0 - h)
+		y = clampf(y, 8.0, Lay.h() - 8.0 - h)
 		box = Rect2(x, y, w, h)
 		lbl.position = box.position + Vector2(22, 15)
 
@@ -890,7 +911,7 @@ static func tip(parent: Node, key: String, text: String, target: Vector2, below 
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var font := ThemeDB.fallback_font
 	var one_line := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs(20)).x
-	var w := minf(one_line + 4.0, 380.0)
+	var w := minf(one_line + 4.0, 620.0)
 	l.custom_minimum_size = Vector2(w, 0)
 	l.size = Vector2(w, 0)
 	b.lbl = l

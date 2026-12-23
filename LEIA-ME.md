@@ -1,4 +1,15 @@
-# Pena & Corda — versão Godot 0.6 (Ato 1: Pedravale)
+# Pena & Corda — versão Godot 0.7 (Ato 1: Pedravale)
+
+## O que há de novo na 0.7: modo retrato (celular)
+- Tela em pé, 900 de largura; a altura acompanha o aparelho (`scripts/lay.gd` tem as medidas e o recuo da câmera).
+- Batalha: luta no alto, tabuleiro na largura toda, vida e Disparo Certeiro embaixo, perto do polegar.
+- Mapa: trilha vertical que rola com o dedo. Vila: cena em duas fileiras e listas com rolagem.
+- Letras e botões maiores, sem etiquetas de teclado (os atalhos continuam funcionando no PC).
+- Botão "voltar" do Android: fecha janelas, pausa a batalha, sai da Vila; no mapa, dois toques saem do jogo. Trocar de app pausa a batalha.
+- Corrigido: a música derrubava o jogo no Android ao repetir (`loop_end` em `sfx.gd`).
+- `scripts/diag.gd` (autoload Diag) registra falhas no Android. **Remover antes de publicar na Play Store.**
+- Exportar: Projeto → Exportar → Android (preset incluído).
+- Teste de recuo da câmera: `-- --notch=60`.
 
 Match-3 RPG de arqueiro. Tudo é desenhado e sonorizado por código: não há arquivos de arte ou áudio para importar.
 
@@ -31,7 +42,7 @@ Para gerar um .exe: menu Projeto → Exportar → Adicionar → Windows Desktop 
 - **Interface nova**: tema de madeira, pergaminho e couro; mapa com placas, nós em 3D e trilha dourada; popup de fase com retratos dos inimigos, objetivos, prêmios, consumíveis e habilidades; HUD de batalha em placas; tela de resultado com critérios das estrelas; dicas de primeira vez; transição em íris; atalhos de teclado mostrados nos botões.
 
 ## Controles e atalhos
-- Arraste uma peça para o lado (ou clique em duas peças vizinhas) para trocar.
+- Arraste uma peça para o lado (ou toque em duas peças vizinhas) para trocar.
 - **Disparo Certeiro**: clique no círculo roxo ou aperte **Espaço** quando estiver PRONTO (não gasta jogada).
 - **Esc**: pausa / continua a batalha; fecha janelas; na Vila, volta ao mapa.
 - **Enter** (ou Espaço): aciona o botão dourado da tela (Jogar, Próxima fase, Fechar).

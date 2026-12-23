@@ -17,21 +17,24 @@ func _ready() -> void:
 	theme = UiKit.get_theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	UiKit.dim(self, 0.65, _close)
-	panel = UiKit.window("Configurações", 1180, "wood", 34)
+	panel = UiKit.window("Opções", 850, "wood", 34)
 	UiKit.center_in(self, panel)
 	var v := UiKit.body(panel)
 	v.add_theme_constant_override("separation", 14)
-	var cols := HBoxContainer.new()
-	cols.add_theme_constant_override("separation", 40)
+	var cols := VBoxContainer.new()
+	cols.add_theme_constant_override("separation", 18)
 	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(cols)
 	var g := _column(cols, "Vídeo")
-	_option(g, "Modo de janela", ["Janela", "Tela cheia", "Tela cheia exclusiva"], "window_mode")
+	var desk := not OS.has_feature("mobile")
+	if desk:
+		_option(g, "Modo de janela", ["Janela", "Tela cheia", "Tela cheia exclusiva"], "window_mode")
 	var res_names := []
 	for r in GameData.RESOLUTIONS:
 		res_names.append("%d × %d" % [r.x, r.y])
-	_option(g, "Resolução (janela)", res_names, "resolution")
-	_check(g, "Sincronia vertical (VSync)", "vsync")
+	if desk:
+		_option(g, "Resolução (janela)", res_names, "resolution")
+		_check(g, "Sincronia vertical (VSync)", "vsync")
 	var fps_vals := [0, 30, 60, 120, 144, 240]
 	var fps_opt := _option(g, "Limite de FPS", ["Sem limite", "30", "60", "120", "144", "240"], "", maxi(0, fps_vals.find(int(GameData.settings.fps_cap))))
 	fps_opt.item_selected.connect(func(i): _apply_setting("fps_cap", fps_vals[i]))
@@ -46,14 +49,14 @@ func _ready() -> void:
 	var ts := _option(g2, "Tamanho do texto", ["Normal", "Grande", "Maior"], "", UiKit.text_scale_index())
 	ts.item_selected.connect(_text_scale)
 
-	var note := UiKit.ink("Efeitos e tamanho do texto valem a partir da próxima tela.", 17, UiKit.INK_SOFT)
+	var note := UiKit.wrap(UiKit.ink("Efeitos e tamanho do texto valem a partir da próxima tela.", 17, UiKit.INK_SOFT), 740.0)
 	v.add_child(note)
-	v.add_child(UiKit.divider(1060))
+	v.add_child(UiKit.divider(740))
 	var btns := HBoxContainer.new()
 	btns.add_theme_constant_override("separation", 14)
 	btns.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	v.add_child(btns)
-	reset_btn = UiKit.button("Apagar progresso…", Vector2(250, 56), false, 19)
+	reset_btn = UiKit.button("Apagar progresso…", Vector2(330, 60), false, 19)
 	reset_btn.tooltip_text = "Apaga fases, estrelas, moedas e melhorias. Pede confirmação."
 	reset_btn.pressed.connect(_reset)
 	btns.add_child(reset_btn)
@@ -61,7 +64,7 @@ func _ready() -> void:
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btns.add_child(sp)
-	close_btn = UiKit.button("Fechar", Vector2(240, 68), true, 26)
+	close_btn = UiKit.button("Fechar", Vector2(300, 68), true, 26)
 	close_btn.pressed.connect(_close)
 	btns.add_child(close_btn)
 	UiKit.add_keycap(close_btn, "Esc")
@@ -77,7 +80,7 @@ func _column(parent: Control, title: String) -> GridContainer:
 	parent.add_child(col)
 	var h := UiKit.ink(title, 24, UiKit.FOREST, HORIZONTAL_ALIGNMENT_LEFT, true)
 	col.add_child(h)
-	col.add_child(UiKit.divider(520, Color(0.18, 0.35, 0.22, 0.6)))
+	col.add_child(UiKit.divider(740, Color(0.18, 0.35, 0.22, 0.6)))
 	var g := GridContainer.new()
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 16)
@@ -89,7 +92,7 @@ func _column(parent: Control, title: String) -> GridContainer:
 
 func _row_label(g: GridContainer, txt: String) -> void:
 	var l := UiKit.ink(txt, 20, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT)
-	l.custom_minimum_size = Vector2(240, 52)
+	l.custom_minimum_size = Vector2(370, 78)
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	g.add_child(l)
 
@@ -97,7 +100,7 @@ func _row_label(g: GridContainer, txt: String) -> void:
 func _option(g: GridContainer, txt: String, items: Array, key: String, selected := -1) -> OptionButton:
 	_row_label(g, txt)
 	var o := OptionButton.new()
-	o.custom_minimum_size = Vector2(260, 52)
+	o.custom_minimum_size = Vector2(350, 78)
 	o.focus_mode = Control.FOCUS_NONE
 	o.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	for it in items:
@@ -119,7 +122,7 @@ func _check(g: GridContainer, txt: String, key: String) -> void:
 	var c := CheckButton.new()
 	c.focus_mode = Control.FOCUS_NONE
 	c.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	c.custom_minimum_size = Vector2(72, 52)
+	c.custom_minimum_size = Vector2(96, 78)
 	c.button_pressed = bool(GameData.settings[key])
 	h.add_child(c)
 	var state := UiKit.ink("Ligado" if c.button_pressed else "Desligado", 19, UiKit.P_BUY if c.button_pressed else UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT, true)
@@ -144,12 +147,12 @@ func _slider(g: GridContainer, txt: String, key: String) -> void:
 	s.max_value = 1.0
 	s.step = 0.05
 	s.value = float(GameData.settings[key])
-	s.custom_minimum_size = Vector2(190, 52)
+	s.custom_minimum_size = Vector2(250, 78)
 	s.focus_mode = Control.FOCUS_NONE
 	s.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	h.add_child(s)
 	var val := UiKit.ink("%d%%" % int(round(s.value * 100)), 20, UiKit.INK, HORIZONTAL_ALIGNMENT_RIGHT, true)
-	val.custom_minimum_size = Vector2(58, 0)
+	val.custom_minimum_size = Vector2(90, 0)
 	val.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(val)
 	s.value_changed.connect(_slid.bind(key, val))
@@ -183,20 +186,20 @@ func _reset() -> void:
 	add_child(layer)
 	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	UiKit.dim(layer, 0.55, _cancel_reset.bind(layer))
-	var win := UiKit.window("Apagar progresso?", 560, "danger", 30)
+	var win := UiKit.window("Apagar progresso?", 800, "danger", 30)
 	UiKit.center_in(layer, win)
 	var v := UiKit.body(win)
 	var msg := UiKit.ink("Isso apaga todas as fases, estrelas, moedas, materiais e melhorias. Não dá para desfazer.", 20, UiKit.INK)
 	msg.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	msg.custom_minimum_size = Vector2(480, 0)
+	msg.custom_minimum_size = Vector2(700, 0)
 	v.add_child(msg)
 	var row := UiKit.hbox(14)
 	v.add_child(row)
-	var keep := UiKit.button("Manter progresso", Vector2(250, 64), true, 22)
+	var keep := UiKit.button("Manter progresso", Vector2(360, 64), true, 22)
 	keep.pressed.connect(_cancel_reset.bind(layer))
 	row.add_child(keep)
 	UiKit.add_keycap(keep, "Esc")
-	var del := UiKit.button("Apagar tudo", Vector2(200, 64), false, 22, "danger")
+	var del := UiKit.button("Apagar tudo", Vector2(270, 64), false, 22, "danger")
 	del.pressed.connect(_do_reset)
 	row.add_child(del)
 	UiKit.keys(layer, {KEY_ESCAPE: keep, KEY_ENTER: keep})

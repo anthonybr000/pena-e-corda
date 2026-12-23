@@ -27,19 +27,17 @@ func _ready() -> void:
 			var a: Dictionary = GameData.ABILITY_INFO[ab]
 			var l := UiKit.label("%s — %s: %s" % [GameData.ENEMIES[id]["name"], a["name"], a["desc"]], 17, Color("ffcfa8"), 0, HORIZONTAL_ALIGNMENT_CENTER)
 			l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			l.custom_minimum_size = Vector2(520, 0)
+			l.custom_minimum_size = Vector2(720, 0)
 			add_child(l)
 	if bool(st.get("medium", false)):
-		add_child(UiKit.label("Fase média: inimigos um pouco mais resistentes.", 17, Color("ffd27a"), 0, HORIZONTAL_ALIGNMENT_CENTER))
+		add_child(UiKit.wrap(UiKit.label("Fase média: inimigos um pouco mais resistentes.", 17, Color("ffd27a"), 0, HORIZONTAL_ALIGNMENT_CENTER), 720.0))
 	if Meta.streak_specials() > 0:
-		add_child(UiKit.label("Sequência de %d vitórias: começa com %d Perfurante!" % [GameData.streak, Meta.streak_specials()], 18, Color("ffd27a"), 0, HORIZONTAL_ALIGNMENT_CENTER))
+		add_child(UiKit.wrap(UiKit.label("Sequência de %d vitórias: começa com %d Perfurante!" % [GameData.streak, Meta.streak_specials()], 18, Color("ffd27a"), 0, HORIZONTAL_ALIGNMENT_CENTER), 720.0))
 	var owned := Meta.owned_boosters()
 	if owned.is_empty():
 		return
 	add_child(UiKit.label("Levar para a fase (1 por fase):", 18, UiKit.CREAM, 0, HORIZONTAL_ALIGNMENT_CENTER))
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 8)
+	var row := UiKit.flow(8, 720.0)
 	add_child(row)
 	for k in owned:
 		var b := UiKit.button("%s ×%d" % [GameData.MATERIALS[k]["name"], GameData.mat(k)], Vector2(0, 44), false, 16)
@@ -48,7 +46,7 @@ func _ready() -> void:
 		b.pressed.connect(_pick.bind(k))
 		row.add_child(b)
 		btns[k] = b
-	info = UiKit.label("", 16, Color(1, 1, 1, 0.7), 0, HORIZONTAL_ALIGNMENT_CENTER)
+	info = UiKit.wrap(UiKit.label("", 16, Color(1, 1, 1, 0.7), 0, HORIZONTAL_ALIGNMENT_CENTER), 720.0)
 	add_child(info)
 	_refresh()
 

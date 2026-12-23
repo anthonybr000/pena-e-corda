@@ -167,7 +167,7 @@ const REGION_INTRO := [
 	{"title": "Colina dos Uivos", "text": "Vento da Serra, ruínas dos Vigias e uivos toda noite. O Lobo Alfa espera no alto."},
 ]
 
-const RESOLUTIONS := [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160)]
+const RESOLUTIONS := [Vector2i(450, 800), Vector2i(540, 960), Vector2i(540, 1170), Vector2i(720, 1280), Vector2i(1080, 1920)]
 const FX_MULT := [0.35, 0.7, 1.0, 1.5]
 const FX_NAMES := ["Baixa", "Média", "Alta", "Ultra"]
 
@@ -529,7 +529,10 @@ func save_settings() -> void:
 
 func apply_settings() -> void:
 	var real_window := DisplayServer.get_name() != "headless" and not args.has("shots")
-	if real_window:
+	if OS.has_feature("mobile"):
+		# no celular é sempre tela cheia (esconde as barras do sistema)
+		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
+	elif real_window:
 		match int(settings.window_mode):
 			0:
 				DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)

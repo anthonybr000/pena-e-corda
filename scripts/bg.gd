@@ -22,7 +22,26 @@ const SKIES := [
 	[Color("6fb3d9"), Color("cfe3e0"), Color("e6f0d0")],
 ]
 const FROST := Color("cfeaff")
-const BOARD_C := Vector2(800, 492)
+const GROUND := 735.0   # linha dos pés dos personagens no desenho original
+var BOARD_C := Vector2(800, 492)
+
+
+## Retrato: escala o cenário para o chão cair em `ground` (tela) e cobre a tela toda,
+## com folga nas bordas para o tremor de câmera. Chamar antes de setup().
+func fit(ground: float, board_center: Vector2) -> void:
+	const PADX := 40.0
+	var s := (ground + PADX) / GROUND
+	scale = Vector2(s, s)
+	position = Vector2(-PADX, -PADX)
+	W = (900.0 + PADX * 2.0) / s
+	H = (preload("res://scripts/lay.gd").h() + PADX * 2.0) / s
+	BOARD_C = (board_center - position) / s
+
+
+## x do desenho original (1600 de largura) → largura atual.
+func _x(v: float) -> float:
+	return v * W / 1600.0
+
 
 
 func setup(r: int) -> void:
@@ -45,10 +64,7 @@ func setup(r: int) -> void:
 	tr.seed = 99 + region
 	for i in 34:
 		var x := tr.randf() * W
-		if x > 430 and x < 1170:
-			x = 430 if x < 800 else 1170
-			x += tr.randf_range(-60, 60)
-		tufts.append({"x": x, "y": tr.randf_range(806, 880), "h": tr.randf_range(16, 34), "ph": tr.randf() * TAU})
+		tufts.append({"x": x, "y": tr.randf_range(772, 800), "h": tr.randf_range(16, 34), "ph": tr.randf() * TAU})
 
 
 func _auto_frost() -> float:
@@ -340,7 +356,7 @@ func _ground_frost(ci: CanvasItem, top_y: float, amount: float) -> void:
 
 func _board_dim(ci: CanvasItem, strength: float) -> void:
 	# escurece atrás do tabuleiro (foco no jogo), bordas suaves
-	_radial(ci, BOARD_C, 560.0, 470.0, Color(0.04, 0.05, 0.08, strength), Color(0.04, 0.05, 0.08, 0.0), 0.62)
+	_radial(ci, BOARD_C, W * 0.8, W * 0.75, Color(0.04, 0.05, 0.08, strength), Color(0.04, 0.05, 0.08, 0.0), 0.62)
 
 
 # ======================================================================
@@ -365,23 +381,23 @@ func _draw_static() -> void:
 
 
 func _draw_pedravale(ci: CanvasItem) -> void:
-	_glow(ci, Vector2(1300, 140), 240, Color(1, 0.95, 0.75, 0.35))
-	ci.draw_circle(Vector2(1300, 140), 62, Color(1, 0.97, 0.82))
+	_glow(ci, Vector2(_x(1240), 330), 240, Color(1, 0.95, 0.75, 0.35))
+	ci.draw_circle(Vector2(_x(1240), 330), 62, Color(1, 0.97, 0.82))
 	# Serra Branca ao fundo
 	_mountains(ci, 470, 130, 230, Color("a9c0d2"), Color("eef4f8"), 0.34 + 0.2 * frost, 11)
 	_fog(ci, 470, 50, Color(0.85, 0.92, 0.95, 0.5))
 	_hills(ci, 500, 30, 0.004, Color("9cc788"), 1.0)
 	# ovelhas pequenas no pasto distante
 	for i in 7:
-		var sp := Vector2(rng.randf_range(80, 1520), rng.randf_range(520, 560))
+		var sp := Vector2(rng.randf_range(_x(80), _x(1520)), rng.randf_range(520, 560))
 		ci.draw_circle(sp, 6, Color("f2efe6"))
 		ci.draw_circle(sp + Vector2(5, 0), 5, Color("f2efe6"))
 		ci.draw_circle(sp + Vector2(-6, -1), 2.5, Color("3a3430"))
 	_hills(ci, 590, 34, 0.006, Color("7cb36a"), 3.0, Color(1, 1, 0.8, 0.25))
-	_oak(ci, Vector2(1480, 690), 0.9, Color("5f9a4c"))
-	_stone_house(ci, Vector2(1300, 650), 0.85)
-	_stone_house(ci, Vector2(120, 660), 0.95)
-	_stone_house(ci, Vector2(300, 630), 0.6)
+	_oak(ci, Vector2(_x(1480), 690), 0.9, Color("5f9a4c"))
+	_stone_house(ci, Vector2(_x(1300), 650), 0.85)
+	_stone_house(ci, Vector2(_x(120), 660), 0.95)
+	_stone_house(ci, Vector2(_x(300), 630), 0.6)
 	_hills(ci, 690, 20, 0.008, Color("5a9450"), 5.0, Color(1, 1, 0.8, 0.2))
 	_stone_wall(ci, 760, -10, W + 10, Color("9a968c"))
 	_grad_rect(ci, Rect2(0, 760, W, H - 760), Color("4c8a44"), Color("2c5a2a"))
@@ -392,8 +408,8 @@ func _draw_pedravale(ci: CanvasItem) -> void:
 
 
 func _draw_bosque(ci: CanvasItem) -> void:
-	_glow(ci, Vector2(330, 230), 300, Color(1, 0.8, 0.5, 0.5))
-	ci.draw_circle(Vector2(330, 230), 74, Color(1, 0.88, 0.62))
+	_glow(ci, Vector2(_x(330), 330), 300, Color(1, 0.8, 0.5, 0.5))
+	ci.draw_circle(Vector2(_x(330), 330), 74, Color(1, 0.88, 0.62))
 	_mountains(ci, 470, 150, 260, Color("b7a0a8"), Color("f6eef0"), 0.3 + 0.25 * frost, 23)
 	_fog(ci, 480, 60, Color(1, 0.86, 0.66, 0.45))
 	_hills(ci, 520, 36, 0.004, Color("c09a62"), 2.0)
@@ -421,7 +437,7 @@ func _draw_bosque(ci: CanvasItem) -> void:
 	# bétulas próximas, emoldurando (lados)
 	for x in [40.0, 180.0, 330.0, 1250.0, 1390.0, 1540.0]:
 		var hh := rng.randf_range(560, 680)
-		_birch(ci, Vector2(x + rng.randf_range(-20, 20), 800), hh, 22.0, Color(0.92, 0.62, 0.18, 0.92) if int(x) % 2 == 0 else Color(0.82, 0.7, 0.22, 0.92), 0.0)
+		_birch(ci, Vector2(_x(x) + rng.randf_range(-20, 20), 800), hh, 22.0, Color(0.92, 0.62, 0.18, 0.92) if int(x) % 2 == 0 else Color(0.82, 0.7, 0.22, 0.92), 0.0)
 	_grad_rect(ci, Rect2(0, 780, W, H - 780), Color("7a6a30"), Color("43391a"))
 	# folhas douradas no chão
 	for i in 120:
@@ -437,7 +453,7 @@ func _draw_colina(ci: CanvasItem) -> void:
 	for i in 90:
 		var sp := Vector2(rng.randf() * W, rng.randf() * 400)
 		ci.draw_circle(sp, rng.randf_range(0.8, 2.2), Color(1, 1, 1, rng.randf_range(0.25, 0.9)))
-	var moon := Vector2(1260, 170)
+	var moon := Vector2(_x(1240), 330)
 	_glow(ci, moon, 260, Color(0.85, 0.9, 1.0, 0.32))
 	ci.draw_circle(moon, 66, Color(0.97, 0.96, 0.9))
 	ci.draw_circle(moon + Vector2(-18, -12), 13, Color(0.86, 0.85, 0.8))
@@ -447,15 +463,15 @@ func _draw_colina(ci: CanvasItem) -> void:
 	_mountains(ci, 500, 170, 290, Color("3f3b62"), Color(0.62, 0.66, 0.86, 0.9), 0.4 + 0.2 * frost, 37)
 	_fog(ci, 500, 70, Color(0.55, 0.5, 0.75, 0.45))
 	_hills(ci, 560, 60, 0.003, Color("3b3358"), 1.0, Color(0.75, 0.8, 1.0, 0.25))
-	_ruined_tower(ci, Vector2(1450, 600), 1.0, Color("2a2440"))
-	_windmill(ci, Vector2(170, 610), 0.9, Color("2a2440"))
+	_ruined_tower(ci, Vector2(_x(1450), 600), 1.0, Color("2a2440"))
+	_windmill(ci, Vector2(_x(170), 610), 0.9, Color("2a2440"))
 	_hills(ci, 640, 30, 0.005, Color("2b2742"), 2.2, Color(0.75, 0.8, 1.0, 0.2))
 	for i in 16:
 		var px := i * 105 + rng.randf_range(-20, 20)
-		if px > 420 and px < 1180:
+		if px > W + 60:
 			continue
 		_pine(ci, Vector2(px, 720 + rng.randf_range(-20, 10)), rng.randf_range(200, 300), Color("1c2230"), 0.5 * frost)
-	_dead_tree(ci, Vector2(1180, 740), 1.0, Color("161420"))
+	_dead_tree(ci, Vector2(_x(1180), 740), 1.0, Color("161420"))
 	_fog(ci, 720, 60, Color(0.5, 0.5, 0.7, 0.4))
 	_hills(ci, 770, 18, 0.008, Color("1a1c26"), 3.0)
 	_grad_rect(ci, Rect2(0, 790, W, H - 790), Color("1c1f2a"), Color("0d0f16"))
@@ -472,18 +488,18 @@ func _draw_amb() -> void:
 		0:
 			for i in 5:
 				var x := fmod(150.0 + i * 360.0 + t * (8.0 + i * 1.5), W + 300.0) - 150.0
-				_cloud(ci, Vector2(x, 80 + (i % 2) * 70), 0.9 + (i % 3) * 0.25)
+				_cloud(ci, Vector2(x, 300 + (i % 2) * 60), 0.9 + (i % 3) * 0.25)
 		1:
 			for i in 3:
 				var x := fmod(300.0 + i * 600.0 + t * 6.0, W + 400.0) - 200.0
-				_cloud(ci, Vector2(x, 90 + i * 40), 1.1, Color(1, 0.92, 0.82, 0.55))
+				_cloud(ci, Vector2(x, 280 + i * 40), 1.1, Color(1, 0.92, 0.82, 0.55))
 			# feixes de luz entre as bétulas
 			for i in 4:
 				var a := 0.06 + 0.035 * sin(t * 0.6 + i * 1.7)
-				var x0 := 160.0 + i * 360.0
+				var x0 := (160.0 + i * 360.0) * W / 1600.0 - 80.0
 				_poly(ci, PackedVector2Array([Vector2(x0, 0), Vector2(x0 + 70, 0), Vector2(x0 + 360, 800), Vector2(x0 + 200, 800)]), Color(1, 0.9, 0.6, a))
 		2:
-			_windmill_sails(ci, Vector2(170, 610 - 150), 0.9, Color("2a2440"), t * 0.35)
+			_windmill_sails(ci, Vector2(_x(170), 610 - 150), 0.9, Color("2a2440"), t * 0.35)
 			for i in 3:
 				var x := fmod(i * 700.0 + t * (18.0 + i * 6.0), W + 800.0) - 400.0
 				var pts := PackedVector2Array()

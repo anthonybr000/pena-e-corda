@@ -6,7 +6,8 @@ config_version=5
 
 config/name="Pena & Corda"
 config/description="Match-3 RPG de arqueiro — Ato 1: Pedravale"
-config/version="0.6.0"
+config/version="0.7.0"
+config/quit_on_go_back=false
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.6", "GL Compatibility")
 config/icon="res://icon.svg"
@@ -15,17 +16,19 @@ boot_splash/show_image=false
 
 [autoload]
 
+Diag="*res://scripts/diag.gd"
 GameData="*res://scripts/game_data.gd"
 Sfx="*res://scripts/sfx.gd"
 
 [display]
 
-window/size/viewport_width=1600
-window/size/viewport_height=900
-window/size/window_width_override=1600
-window/size/window_height_override=900
+window/size/viewport_width=900
+window/size/viewport_height=1600
+window/size/window_width_override=540
+window/size/window_height_override=960
 window/stretch/mode="canvas_items"
-window/stretch/aspect="keep"
+window/stretch/aspect="keep_width"
+window/handheld/orientation=1
 
 [gui]
 
@@ -37,6 +40,7 @@ pointing/emulate_mouse_from_touch=true
 
 [rendering]
 
+textures/vram_compression/import_etc2_astc=true
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
 environment/defaults/default_clear_color=Color(0.06, 0.09, 0.07, 1)

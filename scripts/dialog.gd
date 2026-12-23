@@ -7,8 +7,10 @@ signal finished
 
 const UiKit = preload("res://scripts/ui_kit.gd")
 
-const BOX_POS := Vector2(250, 640)
-const BOX_SIZE := Vector2(1100, 200)
+const Lay = preload("res://scripts/lay.gd")
+
+var BOX_SIZE := Vector2(852, 330)
+var BOX_POS := Vector2(24, 1200)
 const PORTRAIT := 190.0
 const CPS := 52.0 # letras por segundo
 
@@ -55,6 +57,7 @@ func _ready() -> void:
 	theme = UiKit.get_theme()
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	BOX_POS = Vector2(24, Lay.h() - Lay.bottom() - BOX_SIZE.y - 60.0)
 	if lines.is_empty():
 		lines = [["Narrador", "..."]]
 	dim_rect = ColorRect.new()
@@ -75,7 +78,7 @@ func _ready() -> void:
 	add_child(box)
 
 	normal_settings = LabelSettings.new()
-	normal_settings.font_size = 27
+	normal_settings.font_size = 36
 	normal_settings.font_color = UiKit.CREAM
 	normal_settings.line_spacing = 4
 	italic_settings = LabelSettings.new()
@@ -83,7 +86,7 @@ func _ready() -> void:
 	it.base_font = ThemeDB.fallback_font
 	it.variation_transform = Transform2D(Vector2(1, 0), Vector2(0.24, 1), Vector2.ZERO)
 	italic_settings.font = it
-	italic_settings.font_size = 28
+	italic_settings.font_size = 36
 	italic_settings.font_color = Color("e6dcc4")
 	italic_settings.line_spacing = 4
 
@@ -92,19 +95,19 @@ func _ready() -> void:
 	text_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	text_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	text_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	text_lbl.position = BOX_POS + Vector2(PORTRAIT + 40, 34)
-	text_lbl.size = Vector2(BOX_SIZE.x - PORTRAIT - 80, BOX_SIZE.y - 70)
+	text_lbl.position = BOX_POS + Vector2(36, 48)
+	text_lbl.size = Vector2(BOX_SIZE.x - 72, BOX_SIZE.y - 84)
 	add_child(text_lbl)
 
 	hint_lbl = UiKit.label("▸", 26, UiKit.GOLD, 4)
-	hint_lbl.position = BOX_POS + BOX_SIZE - Vector2(46, 46)
+	hint_lbl.position = BOX_POS + BOX_SIZE - Vector2(50, 60)
 	add_child(hint_lbl)
 
 	name_tab = PanelContainer.new()
 	name_style = UiKit.sb(Color("1d2b21"), UiKit.GOLD, 2, 10, 4.0)
 	name_tab.add_theme_stylebox_override("panel", name_style)
 	name_tab.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	name_tab.position = BOX_POS + Vector2(PORTRAIT + 30, -26)
+	name_tab.position = BOX_POS + Vector2(PORTRAIT + 40, -34)
 	add_child(name_tab)
 	name_lbl = UiKit.label("", 26, UiKit.GOLD, 5)
 	name_tab.add_child(name_lbl)
@@ -112,7 +115,7 @@ func _ready() -> void:
 	avatar = Control.new()
 	avatar.size = Vector2(PORTRAIT, PORTRAIT)
 	avatar.pivot_offset = avatar.size * 0.5
-	avatar.position = BOX_POS + Vector2(22, -48)
+	avatar.position = BOX_POS + Vector2(22, -166)
 	avatar.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	avatar.draw.connect(_draw_avatar)
 	add_child(avatar)
@@ -129,7 +132,7 @@ func _intro() -> void:
 	for c in [box, text_lbl, hint_lbl, name_tab, avatar]:
 		var ctrl: Control = c
 		var target := ctrl.position
-		ctrl.position = target + Vector2(0, 260)
+		ctrl.position = target + Vector2(0, 520)
 		var tw2 := ctrl.create_tween()
 		tw2.tween_property(ctrl, "position", target, 0.45).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	Sfx.play("swap", 0.8, -10.0)
@@ -149,15 +152,15 @@ func _show(i: int) -> void:
 	if narrator:
 		text_lbl.label_settings = italic_settings
 		text_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		text_lbl.position = BOX_POS + Vector2(70, 30)
-		text_lbl.size = Vector2(BOX_SIZE.x - 140, BOX_SIZE.y - 60)
+		text_lbl.position = BOX_POS + Vector2(40, 30)
+		text_lbl.size = Vector2(BOX_SIZE.x - 80, BOX_SIZE.y - 60)
 		box_style.bg_color = Color(0.09, 0.07, 0.05, 0.95)
 		box_style.border_color = Color("8a7550")
 	else:
 		text_lbl.label_settings = normal_settings
 		text_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		text_lbl.position = BOX_POS + Vector2(PORTRAIT + 40, 34)
-		text_lbl.size = Vector2(BOX_SIZE.x - PORTRAIT - 80, BOX_SIZE.y - 70)
+		text_lbl.position = BOX_POS + Vector2(36, 48)
+		text_lbl.size = Vector2(BOX_SIZE.x - 72, BOX_SIZE.y - 84)
 		box_style.bg_color = Color(0.06, 0.09, 0.07, 0.96)
 		box_style.border_color = col.darkened(0.15)
 	name_tab.visible = not narrator

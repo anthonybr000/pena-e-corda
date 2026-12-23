@@ -215,7 +215,7 @@ func _test_map_battle_settings() -> void:
 	_check(b.pause_layer == null and not get_tree().paused, "Esc de novo continua")
 	b.toggle_pause()
 	await _wait(0.3)
-	_press(b.pause_layer, "Configurações")
+	_press(b.pause_layer, "Opções")
 	await _wait(0.5)
 	const SettingsPanel = preload("res://scripts/settings_panel.gd")
 	var sp = _layer_with(SettingsPanel)

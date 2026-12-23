@@ -269,7 +269,7 @@ class SkillButton extends Control:
 		font = UiKit.bold_font()
 		mouse_filter = Control.MOUSE_FILTER_STOP
 		mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-		tooltip_text = "Disparo Certeiro: junte Penas (roxas) para carregar.\nQuando estiver PRONTO, clique ou aperte Espaço."
+		tooltip_text = "Disparo Certeiro: junte Penas (roxas) para carregar.\nQuando estiver PRONTO, toque nele."
 		mouse_entered.connect(func(): hover = true)
 		mouse_exited.connect(func(): hover = false)
 
@@ -332,7 +332,7 @@ class SkillButton extends Control:
 		Piece.draw_icon(self, 0, c, r * 0.62, Color(1, 1, 1, 1.0 if rdy else 0.55))
 		# selo de estado
 		var txt := "PRONTO!" if rdy else "%d%%" % int(round(prog * 100))
-		var fsz := 22 if rdy else 20
+		var fsz := 27 if rdy else 26
 		var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
 		var pill := Rect2(c.x - w * 0.5 - 14, c.y + r + 2, w + 28, fsz + 14)
 		var sbx := StyleBoxFlat.new()
@@ -528,6 +528,7 @@ static func icon(kind: int, r := 14.0, mat := "") -> Icon:
 	var i := Icon.new()
 	i.kind = kind
 	i.mat = mat
+	r *= 1.3
 	i.radius = r
 	i.custom_minimum_size = Vector2(r * 2.4, r * 2.4)
 	return i

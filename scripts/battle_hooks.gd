@@ -78,7 +78,7 @@ func _announce(notes: Array) -> void:
 	if not is_instance_valid(b):
 		return
 	for i in notes.size():
-		b.fx.text(Vector2(800, 560 + i * 44), str(notes[i]), Color("bfe9a0"), 30, 2.0, Vector2(0, -12), 0.6)
+		b.fx.text(Vector2(450, b.board.position.y + 200 + i * 60), str(notes[i]), Color("bfe9a0"), 30, 2.0, Vector2(0, -12), 0.6)
 	Sfx.play("sparkle", 1.2, -4.0)
 
 
@@ -143,7 +143,7 @@ func on_turn_end() -> void:
 		e["dodge"] = int(e["dodge"]) - 1
 		_dodge_hits = 0
 	if int(b.countdown) == 2 and _charge_next():
-		b.fx.text(b._to_fx(b.ENEMY_POS + Vector2(0, -300)), "Vai investir!", Color("ff8a5a"), 34, 1.3)
+		b.fx.text(b._to_fx(b.ENEMY_POS + Vector2(0, -300) * b.ACTOR_S), "Vai investir!", Color("ff8a5a"), 34, 1.3)
 		Sfx.play("roar", 0.7, -6.0)
 
 
@@ -151,7 +151,7 @@ func on_turn_end() -> void:
 func after_attack() -> void:
 	var e: Dictionary = b.enemy
 	e["ab_n"] = int(e.get("ab_n", 0)) + 1
-	var top: Vector2 = b._to_fx(b.ENEMY_POS + Vector2(0, -290))
+	var top: Vector2 = b._to_fx(b.ENEMY_POS + Vector2(0, -290) * b.ACTOR_S)
 	match ability():
 		"esquiva":
 			e["dodge"] = 1

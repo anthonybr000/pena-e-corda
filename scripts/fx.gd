@@ -2,6 +2,7 @@ extends Node2D
 ## Sistema de efeitos: partículas, anéis, raios, feixes, projéteis e números flutuantes.
 ## Tudo desenhado em lote (3 camadas) para rodar leve mesmo com muitos efeitos.
 
+const UiKit = preload("res://scripts/ui_kit.gd")
 const DOT := 0
 const SHARD := 1
 const SPARK := 2
@@ -168,6 +169,13 @@ func bolt(a: Vector2, b: Vector2, color: Color, life := 0.3, jag := 22.0) -> voi
 ## Texto flutuante. Devolve o dicionário da partícula para quem quiser atualizar
 ## (números agregados que "ticam"). glowc: brilho atrás do texto; rot: inclinação.
 func text(pos: Vector2, txt: String, color: Color, size := 40, life := 0.95, vel := Vector2(0, -70), pop := 1.0, rot := 0.0, glowc := Color(0, 0, 0, 0)) -> Dictionary:
+	# retrato: letras mais legíveis, sem sair pelas laterais da tela
+	size = int(size * 1.12 + 5.0)
+	var tw := UiKit.bold_font().get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	if tw > 850.0:
+		size = int(size * 850.0 / tw)
+		tw = 850.0
+	pos.x = clampf(pos.x, 22.0 + tw * 0.5, 878.0 - tw * 0.5)
 	var p := {"ty": TEXT, "pos": pos, "vel": vel, "t": 0.0, "life": life, "txt": txt, "sz": size, "color": color, "drag": 2.2, "grav": 0.0, "pop": pop, "rot": rot, "glowc": glowc, "pt": 0.0}
 	if parts.size() > 2600:
 		parts[0]["gone"] = true

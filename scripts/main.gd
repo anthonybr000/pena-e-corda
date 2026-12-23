@@ -19,6 +19,7 @@ var auto_log := []
 
 func _ready() -> void:
 	get_tree().root.theme = UiKit.get_theme()
+	get_viewport().size_changed.connect(_check_resize, CONNECT_DEFERRED)
 	top = CanvasLayer.new()
 	top.layer = 100
 	top.process_mode = Node.PROCESS_MODE_ALWAYS
@@ -64,14 +65,16 @@ class Iris extends Control:
 			queue_redraw()
 
 	func _draw() -> void:
-		var c := Vector2(800, 450)
-		var r := lerpf(980.0, 0.0, amount)
+		var hh := maxf(size.y, 1600.0)
+		var c := Vector2(450, hh * 0.5)
+		var full := c.length() + 40.0
+		var r := lerpf(full, 0.0, amount)
 		var col := Color(0.06, 0.045, 0.03, 1.0)
 		if r < 2.0:
-			draw_rect(Rect2(0, 0, 1600, 900), col)
+			draw_rect(Rect2(0, 0, 900, hh), col)
 		else:
 			# anel grosso em vez de polígono "com furo" (evita falha de triangulação)
-			var outer := 960.0
+			var outer := full + 20.0
 			draw_arc(c, (r + outer) * 0.5, 0, TAU, 96, col, outer - r + 4.0, false)
 			draw_arc(c, r, 0, TAU, 64, Color("c9a54a"), 6.0, true)
 		if amount > 0.85:
@@ -113,6 +116,7 @@ func _switch(make: Callable) -> void:
 		current = null
 	Engine.time_scale = GameData.base_time_scale
 	await get_tree().process_frame
+	_built_h = get_viewport().get_visible_rect().size.y
 	current = make.call()
 	add_child(current)
 	move_child(top, -1)
@@ -125,6 +129,53 @@ func _switch(make: Callable) -> void:
 		tw3.tween_method(iris.set_amount, 1.0, 0.0, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	switching = false
+
+
+var _back_ms := -10000
+var _built_h := 0.0
+
+
+## Botão/gesto "voltar" do Android: fecha janelas, pausa a batalha, sai da Vila;
+## no mapa, só o segundo toque em seguida fecha o jogo.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
+		go_back()
+	elif what == NOTIFICATION_APPLICATION_PAUSED:
+		# atendeu o telefone ou trocou de app: a batalha espera pausada
+		if is_instance_valid(current) and current.get_script() == Battle and not current.ended and current.pause_layer == null and not get_tree().paused:
+			current.toggle_pause()
+
+
+func go_back() -> void:
+	if switching or not is_instance_valid(current):
+		return
+	var modal := get_children().any(func(c): return c is CanvasLayer and c.layer >= 90 and c != top)
+	if not modal and current.get_script() == Battle and Time.get_ticks_msec() - int(current.board.last_touch) < 700:
+		return   # arrastou uma peça perto da borda: não é um "voltar" de verdade
+	if not modal and current.get_script() == MapScreen and current.popup == null:
+		var now := Time.get_ticks_msec()
+		if now - _back_ms < 2500:
+			get_tree().quit()
+			return
+		_back_ms = now
+		current.fx.text(Vector2(450, current.cam + get_viewport().get_visible_rect().size.y * 0.72), "Toque em voltar de novo para sair", UiKit.CREAM, 28, 2.2, Vector2.ZERO, 0.2)
+		return
+	for down in [true, false]:
+		var e := InputEventKey.new()
+		e.keycode = KEY_ESCAPE
+		e.pressed = down
+		Input.parse_input_event(e)
+
+
+## A tela mudou de tamanho (barras do sistema sumiram, janela redimensionada): refaz mapa ou Vila.
+func _check_resize() -> void:
+	var hh := get_viewport().get_visible_rect().size.y
+	if absf(hh - _built_h) < 6.0 or switching or not is_instance_valid(current) or GameData.args.has("shots"):
+		return
+	if current.get_script() == MapScreen and current.popup == null and current.params.get("story", "") == "":
+		goto_map({})
+	elif current.get_script() == Village:
+		goto_village()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:

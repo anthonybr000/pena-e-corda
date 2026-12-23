@@ -18,8 +18,15 @@ const ENEMY_DEBRIS := {
 	"javali_furioso": Color("6a4430"), "lobo_jovem": Color("b0b4bc"), "lobo_alfa": Color("6a6e78"),
 }
 
-const HERO_POS := Vector2(225, 640)
-const ENEMY_POS := Vector2(1390, 610)
+const Lay = preload("res://scripts/lay.gd")
+const BAR_H := 214.0      # faixa de baixo: vida de Arch + Disparo Certeiro
+const FOE_Y := 98.0       # placa do inimigo, abaixo do cabeçalho
+const FOE_H := 150.0
+
+# retrato: luta em cima, tabuleiro na largura toda embaixo (calculado em _layout)
+var HERO_POS := Vector2(200, 480)
+var ENEMY_POS := Vector2(680, 480)
+var ACTOR_S := 1.0
 const PLURAL := ["Flechas", "Escudos", "Ervas", "Penas", "Moedas"]
 const PRAISE := ["", "", "Bom!", "Ótimo!", "Incrível!", "Espetacular!", "Fenomenal!", "LENDÁRIO!"]
 const ORB_CAP := [4, 7, 10, 16]
@@ -66,10 +73,10 @@ var hooks: Node  # meta-jogo: habilidades inimigas, consumíveis, missões (batt
 var trauma := 0.0
 var _kick := Vector2.ZERO
 var _zoom := 0.0
-var _zoom_focus := Vector2(800, 450)
+var _zoom_focus := Vector2(450, 800)
 var _zoom_hold := 0.0
 var _zoom_hold_target := 0.0
-var _zoom_hold_focus := Vector2(800, 450)
+var _zoom_hold_focus := Vector2(450, 800)
 var _cam_t := 0.0
 var _noise: FastNoiseLite
 var _slow_until := 0
@@ -116,21 +123,30 @@ func setup(main_node: Node, stage_n: int) -> void:
 func _ready() -> void:
 	world = Node2D.new()
 	add_child(world)
+	var size: int = st["size"]
+	var cell := minf(140.0, 860.0 / size)
+	var bs := size * cell
+	var board_y := Lay.h() - Lay.bottom() - BAR_H - 34.0 - bs
+	var ground := board_y - 46.0
+	var foe_end := Lay.top() + FOE_Y + FOE_H
+	# personagens crescem quando a tela é mais comprida
+	ACTOR_S = clampf((ground - foe_end) / 330.0, 0.85, 1.5)
+	HERO_POS = Vector2(120.0 + 70.0 * ACTOR_S, ground)
+	ENEMY_POS = Vector2(900.0 - 95.0 - 100.0 * ACTOR_S, ground - 12.0)
 	bg = Bg.new()
+	bg.fit(ground, Vector2(Lay.CX, board_y + bs * 0.5))
 	world.add_child(bg)
 	bg.setup(GameData.region_of(n))
 	hero = Actor.new()
 	hero.look = "arch"
 	hero.position = HERO_POS
+	hero.scale = Vector2(ACTOR_S, ACTOR_S)
 	world.add_child(hero)
 	board = Board.new()
 	world.add_child(board)
 	fx = Fx.new()
 	world.add_child(fx)
-	var size: int = st["size"]
-	var cell := minf(104.0, 688.0 / size)
-	var bs := size * cell
-	board.position = Vector2(800 - bs * 0.5, 492 - bs * 0.5)
+	board.position = Vector2(Lay.CX - bs * 0.5, board_y)
 	board.setup(size, size, cell, st.kinds, int(st.ice), int(st.collect), fx)
 	board.locked = true
 	_build_ui()
@@ -162,17 +178,19 @@ func _connect_board() -> void:
 
 func _intro() -> void:
 	var title := "Fase %d — %s" % [n, st.title]
-	fx.text(Vector2(800, 380), title, UiKit.CREAM, 54, 1.8, Vector2(0, -15), 0.4)
+	var mid: float = board.position.y + board.board_size().y * 0.42
+	fx.text(Vector2(450, mid), title, UiKit.CREAM, 54, 1.8, Vector2(0, -15), 0.4)
 	if bool(st.hard):
 		await get_tree().create_timer(0.5).timeout
-		fx.text(Vector2(800, 460), "FASE DIFÍCIL · %d jogadas" % int(st.moves), Color("ff7a5a"), 40, 1.8, Vector2(0, -10), 0.8)
+		fx.text(Vector2(450, mid + 90), "FASE DIFÍCIL · %d jogadas" % int(st.moves), Color("ff7a5a"), 40, 1.8, Vector2(0, -10), 0.8)
 		Sfx.play("roar", 0.8)
 		add_shake(8)
 	await get_tree().create_timer(board.intro_duration() + 0.3).timeout
 	intro_done = true
 	board.locked = false
 	if n == 1 and not GameData.autotest:
-		fx.text(Vector2(800, 845), "Arraste uma peça para formar 3 ou mais iguais. Flechas ferem o alvo!", UiKit.CREAM, 26, 6.0, Vector2.ZERO, 0.2)
+		fx.text(Vector2(450, mid - 60), "Arraste uma peça e junte 3 iguais.", UiKit.CREAM, 36, 5.0, Vector2.ZERO, 0.2)
+		fx.text(Vector2(450, mid), "Flechas ferem o alvo!", UiKit.GOLD, 36, 5.0, Vector2.ZERO, 0.2)
 
 
 # ---------------- interface ----------------
@@ -199,20 +217,24 @@ func _build_ui() -> void:
 	dim_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.add_child(dim_rect)
 
-	# título da fase: tábua no topo, centralizada
-	var top := CenterContainer.new()
-	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.position = Vector2(0, 10)
-	top.size = Vector2(1600, 56)
-	root.add_child(top)
-	var tp := PanelContainer.new()
-	tp.add_theme_stylebox_override("panel", UiKit.button_box("danger" if bool(st.hard) else "wood", 0))
-	tp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top.add_child(tp)
-	tp.add_child(UiKit.label("Fase %d · %s" % [n, st.title], 24, Color("fff8e6"), 7, HORIZONTAL_ALIGNMENT_CENTER, true))
+	var y0 := Lay.top()
+	var bar_y := Lay.h() - Lay.bottom() - BAR_H
+	# topo direito: fase (ou jogadas, nas difíceis) e pausa
+	var tr := UiKit.hbox(10, false)
+	tr.alignment = BoxContainer.ALIGNMENT_END
+	tr.position = Vector2(450, y0 + 8)
+	tr.size = Vector2(438, 84)
+	root.add_child(tr)
+	if not bool(st.hard):
+		var tp := PanelContainer.new()
+		tp.add_theme_stylebox_override("panel", UiKit.button_box("wood", 0))
+		tp.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		tp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		tr.add_child(tp)
+		tp.add_child(UiKit.label("Fase %d" % n, 22, Color("fff8e6"), 7, HORIZONTAL_ALIGNMENT_CENTER, true))
 
 	# moedas e objetivos (topo esquerdo)
-	var tl := Hud.plate(Vector2(14, 10), 0)
+	var tl := Hud.plate(Vector2(12, y0 + 8), 0)
 	root.add_child(tl)
 	var row := UiKit.hbox(8, false)
 	tl.add_child(row)
@@ -235,49 +257,35 @@ func _build_ui() -> void:
 
 	# jogadas (só fases difíceis)
 	if bool(st.hard):
-		moves_panel = Hud.plate(Vector2(1376, 8), 120)
+		moves_panel = Hud.plate(Vector2.ZERO, 0)
 		moves_panel.set_meta("box_ok", moves_panel.get_theme_stylebox("panel"))
 		moves_panel.set_meta("box_low", UiKit.sb(Color(0.4, 0.07, 0.04, 0.96), Color("ffb39a"), 3, 16, 8.0))
 		moves_panel.tooltip_text = "Jogadas restantes. Se acabarem antes do inimigo cair, Arch recua."
 		moves_panel.mouse_filter = Control.MOUSE_FILTER_PASS
-		root.add_child(moves_panel)
-		var mv := VBoxContainer.new()
-		mv.add_theme_constant_override("separation", -4)
+		tr.add_child(moves_panel)
+		var mv := UiKit.hbox(10)
 		mv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		moves_panel.add_child(mv)
-		mv.add_child(UiKit.label("JOGADAS", 15, Color("ffd2c0"), 4, HORIZONTAL_ALIGNMENT_CENTER, true))
-		moves_lbl = UiKit.label("", 42, Color.WHITE, 7, HORIZONTAL_ALIGNMENT_CENTER, true)
+		mv.add_child(UiKit.label("Jogadas", 18, Color("ffd2c0"), 4, HORIZONTAL_ALIGNMENT_CENTER, true))
+		moves_lbl = UiKit.label("", 38, Color.WHITE, 7, HORIZONTAL_ALIGNMENT_CENTER, true)
 		mv.add_child(moves_lbl)
 
 	# pausa
-	var pb := UiKit.button("II", Vector2(66, 62), false, 26)
-	pb.position = Vector2(1518, 10)
+	var pb := UiKit.button("II", Vector2(84, 62), false, 26)
 	pb.tooltip_text = "Pausa (Esc)"
 	pb.pressed.connect(toggle_pause)
-	root.add_child(pb)
-	var pk := UiKit.keycap("Esc")
-	pb.add_child(pk)
-	pk.position = Vector2(16, 56)
+	tr.add_child(pb)
 
 	# habilidade (progresso radial; Espaço dispara)
-	var skt := CenterContainer.new()
-	skt.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	skt.position = Vector2(78, 146)
-	skt.size = Vector2(300, 34)
-	root.add_child(skt)
-	skt.add_child(UiKit.label("Disparo Certeiro", 21, Color("e6d8ff"), 6, HORIZONTAL_ALIGNMENT_CENTER, true))
 	skill_btn = Widgets.SkillButton.new()
-	skill_btn.position = Vector2(153, 180)
-	skill_btn.size = Vector2(150, 150)
+	skill_btn.position = Vector2(696, bar_y - 8)
+	skill_btn.size = Vector2(190, 190)
 	skill_btn.fired.connect(_on_skill)
 	root.add_child(skill_btn)
-	var sk := UiKit.keycap("Espaço")
-	skill_btn.add_child(sk)
-	sk.position = Vector2(128, 6)
 	UiKit.keys(root, {KEY_SPACE: skill_btn.try_fire}, false)
 
 	# herói (placa de couro embaixo à esquerda)
-	var hp := Hud.plate(Vector2(14, 664), 428)
+	var hp := Hud.plate(Vector2(12, bar_y + 18), 672)
 	root.add_child(hp)
 	var hv := VBoxContainer.new()
 	hv.add_theme_constant_override("separation", 6)
@@ -290,7 +298,7 @@ func _build_ui() -> void:
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hr.add_child(sp)
-	var sch := Widgets.chip(1, 0, "", "escudo", Color("a9cdff"), 22, "Escudo: bloqueia o próximo ataque. Junte peças azuis.")
+	var sch := Widgets.chip(1, 0, "", "escudo", Color("a9cdff"), 24, "Escudo: bloqueia o próximo ataque. Junte peças azuis.")
 	hr.add_child(sch)
 	shield_icon = sch.icon_node
 	shield_lbl = sch.lbl
@@ -300,18 +308,18 @@ func _build_ui() -> void:
 	var heart := Widgets.icon(Widgets.IC_HEART, 15)
 	heart.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(heart)
-	hp_bar = Widgets.bar(Vector2(364, 36), Color("43c159"))
+	hp_bar = Widgets.bar(Vector2(586, 50), Color("43c159"))
 	hp_bar.max_v = GameData.max_hp()
 	hp_bar.low_warn = 0.25
 	hb.add_child(hp_bar)
 
 	# inimigo (placa embaixo à direita): intenção grande + nome + vida
-	var ep := Hud.plate(Vector2(1158, 664), 428)
+	var ep := Hud.plate(Vector2(12, y0 + FOE_Y), 876)
 	root.add_child(ep)
 	var eh := UiKit.hbox(10, false)
 	ep.add_child(eh)
 	var medal = Hud.Intent.new()
-	medal.custom_minimum_size = Vector2(80, 80)
+	medal.custom_minimum_size = Vector2(108, 108)
 	medal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	eh.add_child(medal)
 	ui.set_meta("intent", medal)
@@ -329,7 +337,7 @@ func _build_ui() -> void:
 	er.add_child(sp2)
 	wave_lbl = UiKit.label("", 18, Color(1, 0.95, 0.85, 0.75), 4, HORIZONTAL_ALIGNMENT_RIGHT, true)
 	er.add_child(wave_lbl)
-	enemy_bar = Widgets.bar(Vector2(300, 32), Color("e5484d"))
+	enemy_bar = Widgets.bar(Vector2(714, 40), Color("e5484d"))
 	ev.add_child(enemy_bar)
 	count_lbl = UiKit.label("", 19, Color("ffcfa8"), 5, HORIZONTAL_ALIGNMENT_LEFT, true)
 	ev.add_child(count_lbl)
@@ -372,8 +380,6 @@ func _update_ui() -> void:
 			count_lbl.text = "—"
 		else:
 			count_lbl.text = ("Ataca em %d turnos · %d de dano" % [countdown, int(enemy.atk)]) if countdown > 1 else "ATACA AGORA! · %d de dano" % int(enemy.atk)
-			count_lbl.custom_minimum_size = Vector2(300, 0)
-			count_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 			count_lbl.label_settings.font_color = Color("ff7a6a") if countdown <= 1 else Color("ffcfa8")
 		var total: int = st.enemies.size()
 		wave_lbl.text = "%d de %d" % [wave + 1, total] if total > 1 else ""
@@ -384,20 +390,23 @@ func _update_ui() -> void:
 			var when := ("Ataca em %d turnos" % countdown) if countdown > 1 else "ATACA AGORA!"
 			count_lbl.text = "%s · Golpe: %d" % [when, int(pv["dmg"])]
 			if str(pv["text"]) != "":
-				count_lbl.text += "\n" + str(pv["text"])
+				count_lbl.text += " · " + str(pv["text"])
 			if bool(pv["warn"]):
 				count_lbl.label_settings.font_color = Color("ff7a6a")
+		# sempre uma linha só: a letra encolhe se a frase for comprida
+		var cw := UiKit.bold_font().get_string_size(count_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x / 100.0
+		count_lbl.label_settings.font_size = mini(UiKit.fs(19), int(708.0 / maxf(cw, 1.0)))
 	skill_btn.meter = meter
 	# dicas de primeira vez (no máximo uma por sessão)
 	if intro_done and not ended:
 		if meter >= 0.999:
-			UiKit.tip(ui, "tip_skill", "Disparo Certeiro pronto! Clique no arco ou aperte Espaço para um tiro forte.", Vector2(228, 372), true)
+			UiKit.tip(ui, "tip_skill", "Disparo Certeiro pronto! Toque no arco para um tiro forte.", Vector2(790, Lay.h() - Lay.bottom() - BAR_H - 6), false)
 		elif bool(st.hard):
-			UiKit.tip(ui, "tip_moves", "Fase difícil: as jogadas são contadas. Peças especiais rendem mais por jogada!", Vector2(1436, 104), true)
+			UiKit.tip(ui, "tip_moves", "Fase difícil: as jogadas são contadas. Peças especiais rendem mais por jogada!", Vector2(700, Lay.top() + 100), true)
 		elif int(st.ice) > 0 and ice_lbl:
 			UiKit.tip(ui, "tip_ice", "Faça conjuntos ao lado das peças congeladas para quebrar o gelo.", ice_lbl.get_global_rect().get_center() + Vector2(0, 30), true)
 		elif int(enemy.get("every", 0)) > 0 and countdown <= 1 and not enemy.get("dead", false):
-			UiKit.tip(ui, "tip_intent", "O medalhão vermelho conta os turnos até o ataque. Junte Escudos azuis antes dele!", Vector2(1200, 660), false)
+			UiKit.tip(ui, "tip_intent", "O medalhão vermelho conta os turnos até o ataque. Junte Escudos azuis antes dele!", Vector2(76, Lay.top() + FOE_Y + FOE_H), true)
 
 
 func _to_fx(screen_pos: Vector2) -> Vector2:
@@ -414,12 +423,12 @@ func _board_top() -> Vector2:
 
 
 func _enemy_hit_pos() -> Vector2:
-	var b := 1.3 if enemy.get("boss", false) else 1.0
-	return fx.to_local(enemy_node.global_position + Vector2(-20, -90 * b)) if enemy_node else fx.to_local(ENEMY_POS)
+	var b := 1.1 if enemy.get("boss", false) else 1.0
+	return fx.to_local(enemy_node.global_position + Vector2(-20, -90 * b) * ACTOR_S) if enemy_node else fx.to_local(ENEMY_POS)
 
 
 func _hero_pos() -> Vector2:
-	return fx.to_local(hero.global_position + Vector2(0, -110))
+	return fx.to_local(hero.global_position + Vector2(0, -110) * ACTOR_S)
 
 
 # ---------------- efeitos de tela ----------------
@@ -942,7 +951,10 @@ func _spawn_enemy(i: int, animated: bool) -> void:
 		enemy_node.queue_free()
 	enemy_node = Actor.new()
 	enemy_node.look = enemy.look
-	enemy_node.big = 1.3 if enemy.get("boss", false) else 1.0
+	enemy_node.big = 1.1 if enemy.get("boss", false) else 1.0
+	enemy_node.scale = Vector2(ACTOR_S, ACTOR_S)
+	# bote curto: herói e inimigo ficam mais perto um do outro no retrato
+	enemy_node.attack_reach = maxf(60.0, (ENEMY_POS.x - HERO_POS.x) / (ACTOR_S * enemy_node.big) - 150.0)
 	world.add_child(enemy_node)
 	world.move_child(enemy_node, hero.get_index() + 1)
 	enemy_bar.max_v = enemy.hp
@@ -953,7 +965,7 @@ func _spawn_enemy(i: int, animated: bool) -> void:
 		tw.tween_property(enemy_node, "position", ENEMY_POS, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_callback(_enemy_landed)
 		Sfx.play("roar", randf_range(0.9, 1.2), -6.0)
-		fx.text(_to_fx(ENEMY_POS + Vector2(0, -280)), enemy.name + "!", Color("ffcfa8"), 34, 1.2)
+		fx.text(_to_fx(ENEMY_POS + Vector2(0, -280) * ACTOR_S), enemy.name + "!", Color("ffcfa8"), 34, 1.2)
 	else:
 		enemy_node.position = ENEMY_POS
 	_refresh_intent()
@@ -971,14 +983,20 @@ func _refresh_intent() -> void:
 	if intent == null:
 		return
 	var alive: bool = not enemy.is_empty() and not enemy.get("dead", false) and int(enemy.get("every", 0)) > 0 and not ended
-	var b := 1.3 if enemy.get("boss", false) else 1.0
+	var b := 1.1 if enemy.get("boss", false) else 1.0
 	intent.big = b
 	if enemy_node:
-		intent.position = enemy_node.position + Vector2(-30, -250 * b - (40 if enemy.get("look", "") == "corvo" else 0))
+		intent.position = enemy_node.position + Vector2(-30, -250 * b - (40 if enemy.get("look", "") == "corvo" else 0)) * ACTOR_S
+		var lim := Lay.top() + FOE_Y + FOE_H + 40.0
+		# tela curta: sem espaço acima do inimigo, a placa do topo já mostra dano e turnos
+		if lim - intent.position.y > 46.0:
+			alive = false
+		intent.position.y = maxf(intent.position.y, lim)
+	var attacks: bool = not enemy.is_empty() and not enemy.get("dead", false) and int(enemy.get("every", 0)) > 0 and not ended
 	var was: bool = intent.urgent
 	intent.set_state(int(_enemy_ability_preview()["dmg"]) if hooks else int(round(float(enemy.get("atk", 0)))), countdown, alive)
 	if enemy_node and enemy_node.has_method("anticipate"):
-		enemy_node.anticipate(alive and countdown <= 1)
+		enemy_node.anticipate(attacks and countdown <= 1)
 	if intent.urgent and not was:
 		Sfx.play("intent", 1.0, -4.0)
 		fx.ring(fx.to_local(intent.global_position), Color(1, 0.35, 0.25), 80, 6, 0.35)
@@ -1017,7 +1035,7 @@ func _enemy_defeated() -> void:
 	fx.feathers(p, deb.lightened(0.2), 6 * k, 280, 12, 1.5)
 	fx.sparks(p, Color(1, 0.95, 0.7), 20 * k, 800, 0.45)
 	fx.dust(_to_fx(ENEMY_POS), 10 * k, 120, 34, 0.9)
-	fx.text(p + Vector2(0, -175), "EXPULSO!" if boss else "Derrotado!", Color("ffe08a"), 60 if boss else 48, 1.6, Vector2(0, -40), 1.3, -0.05, Color(1, 0.75, 0.2, 0.4))
+	fx.text(p + Vector2(0, -130), "EXPULSO!" if boss else "Derrotado!", Color("ffe08a"), 60 if boss else 48, 1.6, Vector2(0, -40), 1.3, -0.05, Color(1, 0.75, 0.2, 0.4))
 	fx.text(p + Vector2(0, 40), "+%d %s" % [amt, GameData.MATERIALS[drop].name], GameData.MATERIALS[drop].color.lightened(0.3), 26, 1.6, Vector2(0, -30), 0.5)
 	Sfx.play("bighit", 0.8)
 	Sfx.play("drum", 0.9, -2.0)
@@ -1137,7 +1155,7 @@ func _enemy_attack() -> void:
 	tw.tween_property(en, "position", start + Vector2(34, 0), 0.12).set_ease(Tween.EASE_OUT)
 	tw.parallel().tween_property(en, "squash", Vector2(1.12, 0.88), 0.12)
 	tw.tween_interval(0.08)
-	tw.tween_property(en, "position", start + Vector2(-240, 0), 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(en, "position", start + Vector2(-190, 0), 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.parallel().tween_property(en, "squash", Vector2(0.9, 1.1), 0.13)
 	await tw.finished
 	_enemy_strike()
@@ -1218,7 +1236,7 @@ func _on_skill() -> void:
 	hooks.on_skill()
 	_update_ui()
 	var target := _enemy_hit_pos()
-	var bow := fx.to_local(hero.global_position + Vector2(58, -118))
+	var bow := fx.to_local(hero.global_position + Vector2(58, -118) * ACTOR_S)
 	# 1) antecipação: tela escurece, Arch puxa a corda, partículas convergem para o arco
 	Sfx.play("charge")
 	var tw := create_tween()
@@ -1339,16 +1357,17 @@ func _victory() -> void:
 	var mh := GameData.max_hp()
 	var bonus_moves := 0
 	# "Chuva de Flechas!" (Sugar Crush): pura celebração; moedas = as já previstas
-	fx.text(Vector2(800, 330), "VITÓRIA!", UiKit.GOLD, 84, 1.6, Vector2(0, -12), 1.6, -0.03, Color(1, 0.75, 0.2, 0.45))
+	var mid: float = board.position.y + board.board_size().y * 0.35
+	fx.text(Vector2(450, mid), "VITÓRIA!", UiKit.GOLD, 84, 1.6, Vector2(0, -12), 1.6, -0.03, Color(1, 0.75, 0.2, 0.45))
 	Sfx.play("fanfare", 1.0, -2.0)
 	edge_flash(Color(1, 0.85, 0.4), 0.4, 0.2)
 	var n_rain := 3 + mini(3, best_combo / 2)
 	if moves_left > 0:
 		bonus_moves = moves_left
 		n_rain = mini(bonus_moves, 14)
-		fx.text(Vector2(800, 420), "Chuva de Flechas! +%d moedas" % (bonus_moves * 3), Color("ffe08a"), 40, 2.0, Vector2(0, -20), 0.9, 0.0, Color(1, 0.7, 0.2, 0.3))
+		fx.text(Vector2(450, mid + 110), "Chuva de Flechas! +%d moedas" % (bonus_moves * 3), Color("ffe08a"), 40, 2.0, Vector2(0, -20), 0.9, 0.0, Color(1, 0.7, 0.2, 0.3))
 	else:
-		fx.text(Vector2(800, 420), "Chuva de Flechas!", Color("ffe08a"), 40, 1.6, Vector2(0, -20), 0.9, 0.0, Color(1, 0.7, 0.2, 0.3))
+		fx.text(Vector2(450, mid + 110), "Chuva de Flechas!", Color("ffe08a"), 40, 1.6, Vector2(0, -20), 0.9, 0.0, Color(1, 0.7, 0.2, 0.3))
 	var rain_t: float = board.finale_blast(n_rain)
 	await get_tree().create_timer(minf(rain_t, 3.2) + 0.25).timeout
 	if bonus_moves > 0:
@@ -1432,10 +1451,10 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, healed: float,
 	if win:
 		var rays = Hud.Rays.new()
 		rays.position = Vector2.ZERO
-		rays.size = Vector2(1600, 900)
+		rays.size = Vector2(900, Lay.h())
 		root.add_child(rays)
 	var head := "Vitória!" if win else "Arch recuou"
-	var panel := UiKit.window(head, 660, "gold" if win else "danger", 44)
+	var panel := UiKit.window(head, 840, "gold" if win else "danger", 44)
 	var cc := UiKit.center_in(root, panel)
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var v := UiKit.body(panel)
@@ -1443,8 +1462,8 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, healed: float,
 	v.add_child(UiKit.ink("Fase %d · %s" % [n, st.title], 20, UiKit.INK_SOFT))
 	var stars_w = Widgets.Stars.new()
 	stars_w.count = 3
-	stars_w.custom_minimum_size = Vector2(320, 92)
-	stars_w.star_size = 36
+	stars_w.custom_minimum_size = Vector2(480, 140)
+	stars_w.star_size = 54
 	stars_w.anim = [1.0, 1.0, 1.0] if not win else [1.0, 1.0, 1.0]
 	stars_w.lit = 0
 	if win:
@@ -1457,10 +1476,10 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, healed: float,
 	v.add_child(crit)
 	for r in reasons:
 		crit.add_child(Hud.check_row(str(r[0]), bool(r[1])))
-	v.add_child(UiKit.divider(560))
+	v.add_child(UiKit.divider(720))
 	# recompensas em chips
 	v.add_child(UiKit.ink("Recompensas" if win else "Você guardou", 21, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true))
-	var rew := UiKit.hbox(10)
+	var rew := UiKit.flow(10)
 	v.add_child(rew)
 	var coin_chip := Widgets.chip(4, "+0", "", "", UiKit.GOLD, 26)
 	rew.add_child(coin_chip)
@@ -1474,7 +1493,7 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, healed: float,
 			pc = UiKit.INK_SOFT
 		var ll := UiKit.ink(str(line[0]), 18, pc, HORIZONTAL_ALIGNMENT_CENTER, true)
 		ll.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ll.custom_minimum_size = Vector2(560, 0)
+		ll.custom_minimum_size = Vector2(720, 0)
 		v.add_child(ll)
 	if win:
 		var all_drops := drops.duplicate()
@@ -1492,26 +1511,26 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, healed: float,
 		if new_unlock > 0 and not act_end:
 			v.add_child(UiKit.ink("Fase %d liberada!" % new_unlock, 19, UiKit.P_ACTION, HORIZONTAL_ALIGNMENT_CENTER, true))
 	else:
-		v.add_child(UiKit.ink("Metade das moedas da fase ficou com você.\nArch se recuperou até 70% da vida.", 19, UiKit.INK))
+		v.add_child(UiKit.ink("Metade das moedas ficou com você.\nArch se recuperou até 70% da vida.", 19, UiKit.INK))
 		var tip_l := UiKit.ink("Dica do Mestre Oren: “Corda tensa, mão calma.” Melhorias na Vila deixam suas peças mais fortes.", 17, UiKit.INK_SOFT)
 		tip_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		tip_l.custom_minimum_size = Vector2(560, 0)
+		tip_l.custom_minimum_size = Vector2(720, 0)
 		v.add_child(tip_l)
 	var btns := UiKit.hbox(14)
 	v.add_child(btns)
 	var primary: Button
 	if win and n < GameData.stages.size():
-		primary = UiKit.button("Próxima fase  ▸", Vector2(290, 74), true, 28)
+		primary = UiKit.button("Próxima fase  ▸", Vector2(360, 74), true, 26)
 		primary.pressed.connect(func(): main.goto_battle(n + 1))
 	elif win:
-		primary = UiKit.button("Ver o final  ▸", Vector2(270, 74), true, 28)
+		primary = UiKit.button("Ver o final  ▸", Vector2(360, 74), true, 26)
 		primary.pressed.connect(func(): main.goto_map({"story": "end"}))
 	else:
-		primary = UiKit.button("Tentar de novo", Vector2(270, 74), true, 28)
+		primary = UiKit.button("Tentar de novo", Vector2(360, 74), true, 26)
 		primary.pressed.connect(func(): main.goto_battle(n))
-	var vila := UiKit.button("Vila", Vector2(130, 64), false, 22)
+	var vila := UiKit.button("Vila", Vector2(150, 74), false, 22)
 	vila.pressed.connect(func(): main.goto_village())
-	var mapa := UiKit.button("Mapa", Vector2(130, 64), false, 22)
+	var mapa := UiKit.button("Mapa", Vector2(150, 74), false, 22)
 	mapa.pressed.connect(func(): main.goto_map({"unlocked": new_unlock}))
 	btns.add_child(mapa)
 	btns.add_child(vila)
@@ -1581,30 +1600,21 @@ func toggle_pause() -> void:
 	pause_layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(pause_layer)
 	UiKit.dim(pause_layer, 0.62, _close_pause)
-	var panel := UiKit.window("Pausado", 470, "wood", 34)
+	var panel := UiKit.window("Pausado", 680, "wood", 34)
 	UiKit.center_in(pause_layer, panel)
 	var v := UiKit.body(panel)
 	v.add_theme_constant_override("separation", 12)
 	v.add_child(UiKit.ink("Fase %d · %s" % [n, st.title], 19, UiKit.INK_SOFT))
-	var b1 := UiKit.button("Continuar", Vector2(380, 70), true, 26)
+	var b1 := UiKit.button("Continuar", Vector2(540, 74), true, 28)
 	b1.pressed.connect(_close_pause)
 	v.add_child(b1)
 	UiKit.add_keycap(b1, "Esc")
-	var b2 := UiKit.button("Configurações", Vector2(380, 60), false, 22)
+	var b2 := UiKit.button("Opções", Vector2(540, 66), false, 24)
 	b2.pressed.connect(func(): main.open_settings())
 	v.add_child(b2)
-	var b3 := UiKit.button("Desistir da fase", Vector2(380, 60), false, 22)
+	var b3 := UiKit.button("Desistir da fase", Vector2(540, 66), false, 24)
 	Hud.arm_confirm(b3, "Toque de novo para desistir", _quit_stage)
 	v.add_child(b3)
-	v.add_child(UiKit.divider(380))
-	v.add_child(UiKit.ink("Atalhos", 19, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true))
-	var keys_box := VBoxContainer.new()
-	keys_box.add_theme_constant_override("separation", 6)
-	keys_box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(keys_box)
-	keys_box.add_child(Hud.shortcut_row("Esc", "pausar / continuar"))
-	keys_box.add_child(Hud.shortcut_row("Espaço", "Disparo Certeiro (quando pronto)"))
-	keys_box.add_child(Hud.shortcut_row("Enter", "botão dourado da tela"))
 	UiKit.keys(pause_layer, {KEY_ESCAPE: b1, KEY_ENTER: b1, KEY_P: b1})
 	UiKit.pop_in(panel)
 

@@ -8,16 +8,26 @@ const Widgets = preload("res://scripts/widgets.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Meta = preload("res://scripts/meta.gd")
 
-const SCENE_H := 452.0
-const BASE_Y := 392.0
-const TABS := [["obras", "Construções"], ["oficina", "Oficina"], ["melhorias", "Melhorias"], ["missoes", "Missões e Baús"]]
+const Lay = preload("res://scripts/lay.gd")
+const BASE_Y := 392.0     # linha do chão no desenho de cada fileira
+const CARD_W := 868.0
+const FOOT_H := 118.0
+const TABS := [["obras", "Obras"], ["oficina", "Oficina"], ["melhorias", "Melhorias"], ["missoes", "Missões"]]
+## Lugar das construções na cena em retrato: [fileira (0 = fundo), x].
+const SPOT := {"torre": [0, 748.0], "estalagem": [0, 160.0], "oficina": [0, 455.0], "horta": [1, 158.0], "curral": [1, 450.0], "campo": [1, 745.0]}
+
+var SCENE_H := 760.0
+var HEAD_H := 250.0
+var row_y := [500.0, 700.0]
+var rows: Array = []
+var scroller: ScrollContainer
 
 var main: Node
 var fx: Node2D
 var scene: Node2D
 var ui: CanvasLayer
 var root: Control
-var res_box: HBoxContainer
+var res_box: HFlowContainer
 var content: Control
 var tab_btns := {}
 var tab := "obras"
@@ -43,6 +53,11 @@ func _ready() -> void:
 	scene = Node2D.new()
 	add_child(scene)
 	scene.draw.connect(_draw_scene)
+	for k in 2:
+		var rn := Node2D.new()
+		add_child(rn)
+		rn.draw.connect(_draw_row.bind(k))
+		rows.append(rn)
 	ui = CanvasLayer.new()
 	ui.layer = 10
 	add_child(ui)
@@ -58,11 +73,16 @@ func _ready() -> void:
 	fx_layer.add_child(fx)
 	_build_top()
 	_build_tabs()
-	content = Control.new()
-	content.position = Vector2(40, SCENE_H + 66)
-	content.size = Vector2(1520, 900 - SCENE_H - 76)
-	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(content)
+	scroller = ScrollContainer.new()
+	scroller.position = Vector2(16, SCENE_H + 98)
+	scroller.size = Vector2(CARD_W, Lay.h() - Lay.bottom() - FOOT_H - SCENE_H - 104)
+	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroller.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	scroller.scroll_deadzone = 14
+	root.add_child(scroller)
+	content = VBoxContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	scroller.add_child(content)
 	if Meta.chests_ready() > 0 or Meta.quests_ready() > 0:
 		tab = "missoes"
 	_refresh(true)
@@ -72,53 +92,60 @@ func _ready() -> void:
 # ======================= topo =======================
 
 func _build_top() -> void:
-	var title := UiKit.label("Vila de Pedravale", 40, UiKit.GOLD, 8)
-	title.position = Vector2(30, 10)
+	var y := Lay.top() + 8.0
+	var title := UiKit.label("Vila de Pedravale", 34, UiKit.GOLD, 8)
+	title.position = Vector2(20, y)
 	root.add_child(title)
-	var sh := HBoxContainer.new()
-	sh.position = Vector2(34, 62)
-	sh.add_theme_constant_override("separation", 6)
+	var sh := UiKit.hbox(8, false)
+	sh.alignment = BoxContainer.ALIGNMENT_END
+	sh.position = Vector2(520, y + 6)
+	sh.size = Vector2(360, 44)
 	root.add_child(sh)
-	sh.add_child(_star_icon(13))
-	star_lbl = UiKit.label("", 22, UiKit.GOLD, 5)
+	sh.add_child(_star_icon(16))
+	star_lbl = UiKit.label("", 21, UiKit.GOLD, 5)
 	sh.add_child(star_lbl)
-	res_box = HBoxContainer.new()
-	res_box.position = Vector2(34, 96)
-	res_box.add_theme_constant_override("separation", 4)
-	root.add_child(res_box)
-	# empilha as linhas pelo tamanho real do texto (opção "Tamanho do texto")
-	sh.position.y = maxf(62.0, 10.0 + title.get_combined_minimum_size().y - 4.0)
-	res_box.position.y = maxf(96.0, sh.position.y + sh.get_combined_minimum_size().y + 2.0)
-
-	var back := UiKit.button("◂ Mapa", Vector2(140, 56))
-	back.position = Vector2(1200, 14)
-	back.pressed.connect(_go_map)
-	root.add_child(back)
-	var nxt := UiKit.button("Jogar fase %d ▸" % mini(GameData.unlocked, GameData.stages.size()), Vector2(210, 56), true, 22)
-	nxt.position = Vector2(1356, 14)
-	nxt.pressed.connect(_go_play)
-	root.add_child(nxt)
 	# estalagem (descanso) sempre à mão
-	var inn := HBoxContainer.new()
-	inn.position = Vector2(1006, 82)
-	inn.add_theme_constant_override("separation", 10)
+	var inn := UiKit.hbox(10, false)
+	inn.position = Vector2(18, y + 62)
 	root.add_child(inn)
 	inn.add_child(Widgets.icon(5, 13))
-	hp_bar = Widgets.bar(Vector2(260, 30), Color("43c159"))
+	hp_bar = Widgets.bar(Vector2(400, 44), Color("43c159"))
 	hp_bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	inn.add_child(hp_bar)
-	rest_btn = UiKit.button("", Vector2(250, 46), false, 18)
+	rest_btn = UiKit.button("", Vector2(406, 62), false, 20)
 	rest_btn.pressed.connect(_rest)
 	inn.add_child(rest_btn)
+	# materiais (quebra em mais linhas quando preciso)
+	res_box = UiKit.flow(4, 864.0)
+	res_box.alignment = FlowContainer.ALIGNMENT_BEGIN
+	res_box.position = Vector2(20, y + 156)
+	root.add_child(res_box)
+	HEAD_H = y + 156.0 + 82.0
+	var gap := clampf((Lay.h() - 1600.0) * 0.12, 0.0, 40.0)
+	row_y = [HEAD_H + 212.0 + gap, HEAD_H + 212.0 + 222.0 + gap * 1.6]
+	SCENE_H = row_y[1] + 74.0
+	for k in 2:
+		rows[k].position = Vector2(0, row_y[k] - BASE_Y)
+	# barra de baixo
+	var by := Lay.h() - Lay.bottom() - FOOT_H + 12.0
+	var back := UiKit.button("◂ Mapa", Vector2(260, 72), false, 26)
+	back.position = Vector2(16, by)
+	back.pressed.connect(_go_map)
+	root.add_child(back)
+	var nxt := UiKit.button("Jogar fase %d" % mini(GameData.unlocked, GameData.stages.size()), Vector2(592, 72), true, 30)
+	nxt.position = Vector2(292, by)
+	nxt.pressed.connect(_go_play)
+	root.add_child(nxt)
 
 
 func _build_tabs() -> void:
 	var row := HBoxContainer.new()
-	row.position = Vector2(40, SCENE_H + 8)
-	row.add_theme_constant_override("separation", 10)
+	row.position = Vector2(16, SCENE_H + 6)
+	row.add_theme_constant_override("separation", 6)
 	root.add_child(row)
 	for tb in TABS:
-		var b := UiKit.button(tb[1], Vector2(230, 50), false, 21)
+		var b := UiKit.button(tb[1], Vector2(212, 60), false, 16)
+		b.add_theme_font_size_override("font_size", 26)  # as 4 abas precisam caber na largura
 		b.pressed.connect(_set_tab.bind(tb[0]))
 		row.add_child(b)
 		tab_btns[tb[0]] = b
@@ -126,6 +153,7 @@ func _build_tabs() -> void:
 
 func _set_tab(id: String) -> void:
 	tab = id
+	scroller.scroll_vertical = 0
 	_refresh(true)
 
 
@@ -149,16 +177,13 @@ func _star_icon(r: float) -> Control:
 # ======================= atualização =======================
 
 func _refresh(first := false) -> void:
-	star_lbl.text = "%d estrelas para construir   (total %d · gastas %d)" % [GameData.build_stars(), GameData.total_stars(), GameData.stars_spent]
+	star_lbl.text = "%d para obras" % GameData.build_stars()
 	for c in res_box.get_children():
 		c.queue_free()
-	res_box.add_child(Widgets.icon(4, 11))
-	res_box.add_child(UiKit.label(UiKit.fmt_int(GameData.coins) + "  ", 20, UiKit.GOLD, 4))
+	_res_item(Widgets.icon(4, 11), UiKit.fmt_int(GameData.coins), UiKit.GOLD)
 	for k in GameData.MATERIAL_ORDER + GameData.CRAFT_ORDER:
-		if GameData.mat(k) <= 0 and GameData.MATERIALS[k]["cat"] == "craft":
-			continue
-		res_box.add_child(Widgets.icon(0, 9, k))
-		res_box.add_child(UiKit.label("%d  " % GameData.mat(k), 18, GameData.MATERIALS[k]["color"].lightened(0.3), 4))
+		if GameData.mat(k) > 0:
+			_res_item(Widgets.icon(0, 10, k), str(GameData.mat(k)), GameData.MATERIALS[k]["color"].lightened(0.3))
 	for id in tab_btns:
 		var b: Button = tab_btns[id]
 		b.theme_type_variation = "Primary" if id == tab else ""
@@ -167,13 +192,14 @@ func _refresh(first := false) -> void:
 		for tb in TABS:
 			if tb[0] == id:
 				base_txt = tb[1]
-		b.text = base_txt + ("  (%d!)" % badge if badge > 0 else "")
+		b.text = base_txt + (" (%d)" % badge if badge > 0 else "")
 	hp_bar.max_v = GameData.max_hp()
 	hp_bar.set_value(GameData.hp, first)
 	var full := GameData.hp >= GameData.max_hp() - 0.5
 	rest_btn.text = "Vida cheia" if full else "Descansar +%d%% (%d)" % [int(GameData.rest_ratio() * 100), GameData.rest_cost()]
 	rest_btn.disabled = full or GameData.coins < GameData.rest_cost()
 	for c in content.get_children():
+		content.remove_child(c)
 		c.queue_free()
 	chest_ctrl = null
 	match tab:
@@ -181,7 +207,23 @@ func _refresh(first := false) -> void:
 		"oficina": _build_oficina(first)
 		"melhorias": _build_melhorias(first)
 		"missoes": _build_missoes(first)
+	_pass_touch(content)
 	scene.queue_redraw()
+
+
+func _res_item(ic: Control, txt: String, col: Color) -> void:
+	var h := UiKit.hbox(3, false)
+	h.add_child(ic)
+	h.add_child(UiKit.label(txt + " ", 18, col, 4))
+	res_box.add_child(h)
+
+
+## Deixa o dedo rolar a lista mesmo começando em cima de um cartão ou botão.
+func _pass_touch(c: Node) -> void:
+	if c is Control and c.mouse_filter == Control.MOUSE_FILTER_STOP:
+		c.mouse_filter = Control.MOUSE_FILTER_PASS
+	for k in c.get_children():
+		_pass_touch(k)
 
 
 func _tab_badge(id: String) -> int:
@@ -211,30 +253,30 @@ func _grid(cols: int) -> GridContainer:
 	g.add_theme_constant_override("h_separation", 16)
 	g.add_theme_constant_override("v_separation", 12)
 	content.add_child(g)
-	g.resized.connect(_fit_content.bind(g))
 	return g
 
 
-## Com texto grande os cartões crescem: encolhe o bloco para caber no painel.
-func _fit_content(c: Control) -> void:
-	UiKit.fit_into(c, content.size)
-
-
 ## Linha de custo: ícone + "tem/precisa" em verde ou vermelho.
-func _cost_row(cost: Dictionary, stars := 0) -> HBoxContainer:
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 3)
+func _cost_row(cost: Dictionary, stars := 0) -> HFlowContainer:
+	var row := HFlowContainer.new()
+	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_theme_constant_override("h_separation", 3)
 	if stars > 0:
-		row.add_child(_star_icon(9))
+		var hs := UiKit.hbox(3, false)
+		row.add_child(hs)
+		hs.add_child(_star_icon(12))
 		var ok_s := GameData.build_stars() >= stars
-		row.add_child(UiKit.label("%d/%d  " % [GameData.build_stars(), stars], 17, Color("cfe8c0") if ok_s else Color("ff8a7a"), 3))
+		hs.add_child(UiKit.label("%d/%d  " % [GameData.build_stars(), stars], 17, Color("cfe8c0") if ok_s else Color("ff8a7a"), 3))
 	for k in cost:
 		var have := GameData.coins if k == "coins" else GameData.mat(k)
 		var ok := have >= int(cost[k])
-		row.add_child(Widgets.icon(4, 9) if k == "coins" else Widgets.icon(0, 9, k))
+		var hc := UiKit.hbox(3, false)
+		row.add_child(hc)
+		hc.add_child(Widgets.icon(4, 9) if k == "coins" else Widgets.icon(0, 9, k))
 		var nm: String = "" if k == "coins" else " " + str(GameData.MATERIALS[k]["name"])
 		var txt := "%d%s  " % [int(cost[k]), nm] if k == "coins" else "%d/%d%s  " % [have, int(cost[k]), nm]
-		row.add_child(UiKit.label(txt, 16, Color("cfe8c0") if ok else Color("ff8a7a"), 3))
+		hc.add_child(UiKit.label(txt, 16, Color("cfe8c0") if ok else Color("ff8a7a"), 3))
 	return row
 
 
@@ -248,7 +290,7 @@ func _spacer() -> Control:
 # ======================= aba: construções =======================
 
 func _build_obras(first: bool) -> void:
-	var g := _grid(3)
+	var g := _grid(1)
 	var i := 0
 	for b in Meta.BUILDINGS:
 		var card := _building_card(b)
@@ -263,7 +305,7 @@ func _building_card(b: Dictionary) -> Control:
 	var lv := GameData.bld(id)
 	var levels: Array = b["levels"]
 	var state := Meta.build_state(b)
-	var p := UiKit.panel(Vector2(496, 180))
+	var p := UiKit.panel(Vector2(CARD_W, 0))
 	if id == selected:
 		p.modulate = Color(1.12, 1.08, 0.9)
 	var v := VBoxContainer.new()
@@ -281,7 +323,7 @@ func _building_card(b: Dictionary) -> Control:
 		var cur: Dictionary = levels[lv - 1]
 		var have := UiKit.label("✔ " + str(cur["perk"]), 15, Color("9be3a0"))
 		have.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		have.custom_minimum_size = Vector2(450, 0)
+		have.custom_minimum_size = Vector2(800, 0)
 		v.add_child(have)
 	if state == "max":
 		v.add_child(UiKit.label("Totalmente restaurada!", 18, Color("9be3a0"), 3))
@@ -289,7 +331,7 @@ func _building_card(b: Dictionary) -> Control:
 	var nl: Dictionary = levels[lv]
 	var perk := UiKit.label(("Restaurar: " if lv == 0 else "Próximo: ") + str(nl["perk"]), 16, UiKit.CREAM)
 	perk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	perk.custom_minimum_size = Vector2(450, 0)
+	perk.custom_minimum_size = Vector2(800, 0)
 	v.add_child(perk)
 	if state == "locked":
 		v.add_child(UiKit.label("Chegue à fase %d para liberar esta obra." % int(nl["req"]), 16, Color("ffb39a"), 3))
@@ -297,9 +339,8 @@ func _building_card(b: Dictionary) -> Control:
 	var row := HBoxContainer.new()
 	v.add_child(row)
 	row.add_child(_cost_row(nl["cost"], int(nl["stars"])))
-	row.add_child(_spacer())
 	var ok := state == "ok"
-	var btn := UiKit.button("Restaurar" if lv == 0 else "Ampliar", Vector2(130, 44), ok, 18)
+	var btn := UiKit.button("Restaurar" if lv == 0 else "Ampliar", Vector2(220, 60), ok, 21)
 	btn.disabled = not ok
 	btn.pressed.connect(_do_build.bind(id))
 	row.add_child(btn)
@@ -313,7 +354,7 @@ func _do_build(id: String) -> void:
 	Sfx.play("upgrade")
 	Sfx.play("fanfare", 1.0, -4.0)
 	var b := Meta.building(id)
-	var c := Vector2(float(b["x"]), BASE_Y - 80)
+	var c := _spot(id) + Vector2(0, -80)
 	fx.ring(c, UiKit.GOLD, 220, 12, 0.6)
 	fx.burst(c, Color("ffe08a"), 40, 480, 12, 0.9)
 	fx.sparkles(c, Color(1, 0.95, 0.7), 30, 140)
@@ -325,7 +366,7 @@ func _do_build(id: String) -> void:
 # ======================= aba: oficina =======================
 
 func _build_oficina(first: bool) -> void:
-	var g := _grid(3)
+	var g := _grid(1)
 	var i := 0
 	for r in Meta.RECIPES:
 		var card := _recipe_card(r)
@@ -339,7 +380,7 @@ func _recipe_card(r: Dictionary) -> Control:
 	var out: String = r["out"]
 	var m: Dictionary = GameData.MATERIALS[out]
 	var is_booster := str(m["cat"]) == "booster"
-	var p := UiKit.panel(Vector2(496, 112))
+	var p := UiKit.panel(Vector2(CARD_W, 0))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	p.add_child(h)
@@ -355,14 +396,14 @@ func _recipe_card(r: Dictionary) -> Control:
 	if is_booster:
 		var d := UiKit.label("Consumível · " + str(m["desc"]), 14, Color("bfe9a0"))
 		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		d.custom_minimum_size = Vector2(300, 0)
+		d.custom_minimum_size = Vector2(500, 0)
 		v.add_child(d)
 	if not Meta.recipe_open(r):
 		v.add_child(UiKit.label(Meta.need_text(r), 15, Color("ffb39a")))
 		return p
 	v.add_child(_cost_row(r["in"]))
 	var ok := Meta.can_craft(r)
-	var btn := UiKit.button("Fazer", Vector2(96, 44), ok, 18)
+	var btn := UiKit.button("Fazer", Vector2(150, 60), ok, 21)
 	btn.disabled = not ok
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	btn.pressed.connect(_do_craft.bind(out, p))
@@ -403,7 +444,7 @@ func _next_text(id: String) -> String:
 
 
 func _build_melhorias(first: bool) -> void:
-	var g := _grid(3)
+	var g := _grid(1)
 	var i := 0
 	for u in GameData.UPGRADES:
 		var card := _upgrade_card(u)
@@ -418,7 +459,7 @@ func _upgrade_card(u: Dictionary) -> Control:
 	var maxed := lvl >= int(u.max)
 	var cost := GameData.upgrade_cost(u)
 	var afford := GameData.can_afford(cost) and not maxed
-	var p := UiKit.panel(Vector2(496, 180))
+	var p := UiKit.panel(Vector2(CARD_W, 0))
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 4)
 	p.add_child(v)
@@ -436,7 +477,7 @@ func _upgrade_card(u: Dictionary) -> Control:
 	hv.add_child(UiKit.label("Nível %d/%d  %s" % [lvl, int(u.max), dots], 14, Color(1, 1, 1, 0.7)))
 	var desc := UiKit.label(u.desc, 15, UiKit.CREAM)
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.custom_minimum_size = Vector2(450, 0)
+	desc.custom_minimum_size = Vector2(800, 0)
 	v.add_child(desc)
 	var stat := _stat_text(u.id)
 	if not maxed:
@@ -446,8 +487,9 @@ func _upgrade_card(u: Dictionary) -> Control:
 	v.add_child(row)
 	if not maxed:
 		row.add_child(_cost_row(cost))
-	row.add_child(_spacer())
-	var b := UiKit.button("Máximo" if maxed else "Melhorar", Vector2(124, 42), afford, 18)
+	else:
+		row.add_child(_spacer())
+	var b := UiKit.button("Máximo" if maxed else "Melhorar", Vector2(220, 60), afford, 21)
 	b.disabled = not afford
 	b.pressed.connect(_buy.bind(u.id, p))
 	row.add_child(b)
@@ -470,24 +512,23 @@ func _buy(id: String, card: Control) -> void:
 # ======================= aba: missões e baús =======================
 
 func _build_missoes(first: bool) -> void:
-	var h := HBoxContainer.new()
+	var h := VBoxContainer.new()
 	h.add_theme_constant_override("separation", 16)
 	content.add_child(h)
-	h.resized.connect(_fit_content.bind(h))
 	# missões
-	var qp := UiKit.panel(Vector2(900, 360))
+	var qp := UiKit.panel(Vector2(CARD_W, 0))
 	h.add_child(qp)
 	var qv := VBoxContainer.new()
 	qv.add_theme_constant_override("separation", 8)
 	qp.add_child(qv)
 	qv.add_child(UiKit.label("Missões de Oren", 26, UiKit.GOLD, 4))
-	qv.add_child(UiKit.label("Pedidos curtos, sempre na mesma ordem. Conclua jogando qualquer fase (as já vencidas também valem).", 15, Color(1, 1, 1, 0.65)))
+	qv.add_child(UiKit.wrap(UiKit.label("Pedidos curtos, sempre na mesma ordem. Conclua jogando qualquer fase (as já vencidas também valem).", 15, Color(1, 1, 1, 0.65)), 800.0))
 	for i in GameData.quests.size():
 		qv.add_child(_quest_row(i))
 	if GameData.bld("campo") < 1:
-		qv.add_child(UiKit.label("Restaure o Campo de Tiro para ter 3 missões ao mesmo tempo.", 15, Color("ffcfa8")))
+		qv.add_child(UiKit.wrap(UiKit.label("Restaure o Campo de Tiro para ter 3 missões ao mesmo tempo.", 15, Color("ffcfa8")), 800.0))
 	# baú + sequência
-	var cp := UiKit.panel(Vector2(604, 360))
+	var cp := UiKit.panel(Vector2(CARD_W, 0))
 	h.add_child(cp)
 	var cv := VBoxContainer.new()
 	cv.add_theme_constant_override("separation", 6)
@@ -506,26 +547,26 @@ func _build_missoes(first: bool) -> void:
 	var n_ready := Meta.chests_ready()
 	var k := GameData.chests_opened
 	var need := Meta.chest_threshold(k)
-	civ.add_child(UiKit.label("Um baú a cada %d estrelas de fase." % Meta.CHEST_STEP, 15, Color(1, 1, 1, 0.65)))
-	var bar = Widgets.bar(Vector2(300, 28), UiKit.GOLD)
+	civ.add_child(UiKit.wrap(UiKit.label("Um baú a cada %d estrelas de fase." % Meta.CHEST_STEP, 15, Color(1, 1, 1, 0.65)), 610.0))
+	var bar = Widgets.bar(Vector2(600, 40), UiKit.GOLD)
 	bar.max_v = float(Meta.CHEST_STEP)
 	bar.set_value(float(clampi(GameData.total_stars() - (need - Meta.CHEST_STEP), 0, Meta.CHEST_STEP)), true)
 	civ.add_child(bar)
-	civ.add_child(UiKit.label("Baú %d: %s" % [k + 1, Meta.cost_text(Meta.chest_content(k))], 15, UiKit.CREAM))
-	var ob := UiKit.button("Abrir baú" + (" (%d)" % n_ready if n_ready > 1 else "") if n_ready > 0 else "Faltam %d estrelas" % maxi(0, need - GameData.total_stars()), Vector2(250, 48), n_ready > 0, 19)
+	civ.add_child(UiKit.wrap(UiKit.label("Baú %d: %s" % [k + 1, Meta.cost_text(Meta.chest_content(k))], 15, UiKit.CREAM), 610.0))
+	var ob := UiKit.button("Abrir baú" + (" (%d)" % n_ready if n_ready > 1 else "") if n_ready > 0 else "Faltam %d estrelas" % maxi(0, need - GameData.total_stars()), Vector2(400, 60), n_ready > 0, 19)
 	ob.disabled = n_ready <= 0
 	ob.pressed.connect(_open_chest)
 	civ.add_child(ob)
 	var nxt := UiKit.label("Depois: " + Meta.cost_text(Meta.chest_content(k + 1)), 14, Color(1, 1, 1, 0.55))
 	nxt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	nxt.custom_minimum_size = Vector2(540, 0)
+	nxt.custom_minimum_size = Vector2(800, 0)
 	cv.add_child(nxt)
 	var sp := Meta.streak_specials()
 	var stxt := "Vitórias seguidas: %d. " % GameData.streak
 	stxt += ("A próxima fase começa com %d Perfurante." % sp) if sp > 0 else ("Com %d seguidas, a fase começa com 1 Perfurante." % Meta.STREAK_STEP)
 	var sl := UiKit.label(stxt, 16, Color("ffd27a"))
 	sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sl.custom_minimum_size = Vector2(540, 0)
+	sl.custom_minimum_size = Vector2(800, 0)
 	cv.add_child(sl)
 	if first:
 		UiKit.pop_in(qp)
@@ -540,15 +581,15 @@ func _quest_row(i: int) -> Control:
 	v.add_theme_constant_override("separation", 2)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(v)
-	v.add_child(UiKit.label(str(d["text"]), 20, UiKit.CREAM, 3))
-	v.add_child(UiKit.label("Recompensa: " + Meta.cost_text(d["rew"]), 15, Color("cfe8c0")))
-	var bar = Widgets.bar(Vector2(220, 26), Color("43c159") if d["done"] else Color("3b8cf2"))
+	v.add_child(UiKit.wrap(UiKit.label(str(d["text"]), 20, UiKit.CREAM, 3), 560.0))
+	v.add_child(UiKit.wrap(UiKit.label("Recompensa: " + Meta.cost_text(d["rew"]), 15, Color("cfe8c0")), 560.0))
+	var bar = Widgets.bar(Vector2(560, 36), Color("43c159") if d["done"] else Color("3b8cf2"))
 	bar.max_v = float(d["goal"])
 	bar.set_value(float(d["prog"]), true)
-	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_child(bar)
-	var b := UiKit.button("Pegar" if d["done"] else "Em curso", Vector2(120, 46), bool(d["done"]), 18)
+	v.add_child(bar)
+	var b := UiKit.button("Pegar" if d["done"] else "Em curso", Vector2(200, 60), bool(d["done"]), 20)
 	b.disabled = not bool(d["done"])
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.pressed.connect(_claim.bind(i, row))
 	row.add_child(b)
 	return row
@@ -645,14 +686,9 @@ func _process(delta: float) -> void:
 			var lv := GameData.bld(b["id"])
 			if lv > 0 and (b["id"] == "estalagem" or b["id"] == "oficina") and randf() < 0.5:
 				var off := Vector2(34, -150) if b["id"] == "estalagem" else Vector2(-40, -128)
-				smoke.append({"p": Vector2(float(b["x"]), BASE_Y) + off, "a": 0.5, "r": 6.0})
-	var mp := get_viewport().get_mouse_position()
-	var h := -1
-	if mp.y < SCENE_H - 20 and mp.y > 130:
-		for i in Meta.BUILDINGS.size():
-			if absf(mp.x - float(Meta.BUILDINGS[i]["x"])) < 110:
-				h = i
-	hover = h
+				smoke.append({"p": _spot(b["id"]) + off, "a": 0.5, "r": 6.0})
+	for rn in rows:
+		rn.queue_redraw()
 	scene.queue_redraw()
 	if chest_ctrl and is_instance_valid(chest_ctrl):
 		chest_ctrl.queue_redraw()
@@ -662,85 +698,113 @@ func _alive(s: Dictionary) -> bool:
 	return float(s["a"]) > 0.0
 
 
+func _spot(id: String) -> Vector2:
+	return Vector2(float(SPOT[id][1]), row_y[int(SPOT[id][0])])
+
+
+func _building_at(p: Vector2) -> int:
+	for i in Meta.BUILDINGS.size():
+		var s := _spot(Meta.BUILDINGS[i]["id"])
+		if absf(p.x - s.x) < 135 and p.y < s.y + 50 and p.y > s.y - 160:
+			return i
+	return -1
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and hover >= 0:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		var h := _building_at(event.position)
+		if h >= 0:
+			hover = h
+		if hover < 0:
+			return
 		selected = Meta.BUILDINGS[hover]["id"]
+		var i := hover
+		hover = -1
 		Sfx.play("click")
 		tab = "obras"
 		_refresh()
+		await get_tree().process_frame
+		await get_tree().process_frame
+		if content.get_child_count() > 0 and content.get_child(0).get_child_count() > i:
+			var card: Control = content.get_child(0).get_child(i)
+			create_tween().tween_property(scroller, "scroll_vertical", int(card.position.y), 0.25).set_trans(Tween.TRANS_QUAD)
 
 
 func _draw_scene() -> void:
 	var d := scene
-	# céu e fundo do painel
-	d.draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(1600, 0), Vector2(1600, SCENE_H), Vector2(0, SCENE_H)]),
+	var hz: float = row_y[0]
+	d.draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(900, 0), Vector2(900, hz), Vector2(0, hz)]),
 		PackedColorArray([Color("7cc4e8"), Color("7cc4e8"), Color("f3e2b6"), Color("f3e2b6")]))
-	d.draw_rect(Rect2(0, SCENE_H, 1600, 900 - SCENE_H), Color("14211a"))
-	d.draw_rect(Rect2(0, 0, 1600, top_band_h()), Color(0.05, 0.09, 0.07, 0.82))
 	# Serra Branca
-	var serra := PackedVector2Array([Vector2(0, 330)])
-	var peaks := [[0, 300], [140, 230], [260, 290], [420, 180], [560, 270], [700, 200], [820, 150], [960, 260], [1100, 190], [1260, 280], [1380, 210], [1600, 290]]
+	var peaks := [[0, 90], [90, 160], [200, 100], [330, 205], [450, 120], [560, 190], [680, 110], [790, 200], [900, 90]]
+	var serra := PackedVector2Array([Vector2(0, hz - 40)])
 	for pk in peaks:
-		serra.append(Vector2(pk[0], pk[1]))
-	serra.append(Vector2(1600, 330))
+		serra.append(Vector2(pk[0], hz - 40 - pk[1]))
+	serra.append(Vector2(900, hz - 40))
 	d.draw_colored_polygon(serra, Color("8c9bb3"))
 	for pk in peaks:
-		if pk[1] < 240:
-			var px: float = pk[0]
-			var py: float = pk[1]
-			d.draw_colored_polygon(PackedVector2Array([Vector2(px, py), Vector2(px + 30, py + 26), Vector2(px + 10, py + 20), Vector2(px - 6, py + 30), Vector2(px - 30, py + 26)]), Color("eef4fa"))
-	# colinas
-	_hill(d, 330, 22, 0.006, Color("7fb36a"), 0.0)
-	_hill(d, 372, 16, 0.009, Color("5f9a50"), 2.0)
-	d.draw_rect(Rect2(0, BASE_Y, 1600, SCENE_H - BASE_Y), Color("4e8a44"))
-	# trilha
-	d.draw_polyline(PackedVector2Array([Vector2(0, BASE_Y + 34), Vector2(400, BASE_Y + 26), Vector2(800, BASE_Y + 38), Vector2(1200, BASE_Y + 28), Vector2(1600, BASE_Y + 36)]), Color("b8955a"), 18, true)
-	# nuvens
-	for i in 4:
-		var cx := fmod(120.0 + i * 430.0 + t * (8.0 + i * 2.0), 1800.0) - 100.0
-		var cy := 150.0 + (i % 2) * 34.0
+		if pk[1] > 150:
+			var p := Vector2(pk[0], hz - 40 - pk[1])
+			d.draw_colored_polygon(PackedVector2Array([p, p + Vector2(24, 32), p + Vector2(8, 24), p + Vector2(-6, 36), p + Vector2(-22, 32)]), Color("eef4fa"))
+	for i in 3:
+		var cx := fmod(120.0 + i * 380.0 + t * (8.0 + i * 2.0), 1100.0) - 100.0
 		for k in 3:
-			d.draw_circle(Vector2(cx + k * 26, cy - (k % 2) * 10), 22 - (k % 2) * 4, Color(1, 1, 1, 0.75))
+			d.draw_circle(Vector2(cx + k * 26, HEAD_H + 44.0 + (i % 2) * 30.0 - (k % 2) * 10), 22 - (k % 2) * 4, Color(1, 1, 1, 0.75))
+	_hill(d, hz - 62, 20, 0.008, Color("7fb36a"), 0.0, hz + 10)
+	_hill(d, hz - 20, 14, 0.011, Color("5f9a50"), 2.0, hz + 10)
+	d.draw_rect(Rect2(0, hz, 900, SCENE_H - hz), Color("4e8a44"))
+	for k in 2:
+		var y: float = row_y[k] + 26.0
+		d.draw_polyline(PackedVector2Array([Vector2(0, y), Vector2(230, y - 8), Vector2(450, y + 6), Vector2(680, y - 6), Vector2(900, y + 4)]), Color("b8955a") if k == 1 else Color("a08850"), 16, true)
+	# cabeçalho e fundo dos painéis
+	d.draw_rect(Rect2(0, 0, 900, HEAD_H), Color(0.05, 0.09, 0.07, 0.94))
+	d.draw_rect(Rect2(0, HEAD_H - 4, 900, 4), Color("c9a54a"))
+	d.draw_rect(Rect2(0, SCENE_H, 900, Lay.h() - SCENE_H), Color("14211a"))
+	d.draw_rect(Rect2(0, SCENE_H, 900, 3), Color("c9a54a"))
+
+
+## Uma fileira de construções. O nó da fileira já está posicionado: aqui o chão é BASE_Y.
+func _draw_row(k: int) -> void:
+	var d: Node2D = rows[k]
 	for i in Meta.BUILDINGS.size():
 		var b: Dictionary = Meta.BUILDINGS[i]
-		var x := float(b["x"])
+		if int(SPOT[b["id"]][0]) != k:
+			continue
+		var x := float(SPOT[b["id"]][1])
 		var lv := GameData.bld(b["id"])
 		var st := Meta.build_state(b)
-		if i == hover or b["id"] == selected:
-			d.draw_circle(Vector2(x, BASE_Y - 70), 110, Color(1, 0.95, 0.6, 0.12 if i == hover else 0.08))
+		if b["id"] == selected:
+			d.draw_circle(Vector2(x, BASE_Y - 60), 120, Color(1, 0.95, 0.6, 0.16))
 		match str(b["id"]):
 			"estalagem": _draw_inn(d, x, lv)
 			"oficina": _draw_workshop(d, x, lv)
 			"horta": _draw_garden(d, x, lv)
 			"curral": _draw_pen(d, x, lv)
 			"campo": _draw_range(d, x, lv)
-			"torre": _draw_tower(d, x, lv)
+			"torre":
+				# a torre é alta: um pouco menor para não entrar no cabeçalho
+				d.draw_set_transform(Vector2(x, BASE_Y) * 0.2, 0.0, Vector2(0.8, 0.8))
+				_draw_tower(d, x, lv)
+				d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if st == "ok":
-			var by := BASE_Y - 230 - absf(sin(t * 4.0 + i)) * 10
-			d.draw_circle(Vector2(x, by), 17, Color("2a1d0a"))
-			d.draw_circle(Vector2(x, by), 14, UiKit.GOLD)
-			_txt(d, Vector2(x, by + 7), "!", 22, Color("2a1d0a"), false)
-		# placa com o nome
-		var nm := str(b["name"])
-		var lbl := nm + ("  ·  Nv %d" % lv if lv > 0 else ("  ·  ruína" if st != "locked" else "  ·  fase %d" % int(Meta.next_level(b).get("req", 0))))
-		_txt(d, Vector2(x, SCENE_H - 14), lbl, 16, Color.WHITE if lv > 0 else Color(1, 1, 1, 0.7), true)
-	for s in smoke:
-		d.draw_circle(s["p"], float(s["r"]), Color(0.92, 0.92, 0.95, float(s["a"])))
+			var by := BASE_Y - (150 if k == 0 else 112) - absf(sin(t * 4.0 + i)) * 10
+			d.draw_circle(Vector2(x, by), 25, Color("2a1d0a"))
+			d.draw_circle(Vector2(x, by), 21, UiKit.GOLD)
+			_txt(d, Vector2(x, by + 11), "!", 32, Color("2a1d0a"), false)
+		var info := "Nível %d" % lv if lv > 0 else ("ruína" if st != "locked" else "na fase %d" % int(Meta.next_level(b).get("req", 0)))
+		_txt(d, Vector2(x, BASE_Y + 34), str(b["name"]), 26, Color.WHITE if lv > 0 else Color(1, 1, 1, 0.85), true)
+		_txt(d, Vector2(x, BASE_Y + 62), info, 23, Color("ffe08a") if lv > 0 else Color(1, 1, 1, 0.7), true)
+	if k == 1:
+		for s in smoke:
+			d.draw_circle(s["p"] - d.position, float(s["r"]), Color(0.92, 0.92, 0.95, float(s["a"])))
 
 
-## Altura da faixa escura do topo: cresce com o tamanho do texto.
-func top_band_h() -> float:
-	if res_box == null:
-		return 128.0
-	return maxf(128.0, res_box.position.y + res_box.get_combined_minimum_size().y + 6.0)
-
-
-func _hill(d: Node2D, base_y: float, amp: float, freq: float, col: Color, ph: float) -> void:
-	var pts := PackedVector2Array([Vector2(0, BASE_Y + 10)])
-	for i in 41:
-		var x := i * 40.0
+func _hill(d: Node2D, base_y: float, amp: float, freq: float, col: Color, ph: float, floor_y: float) -> void:
+	var pts := PackedVector2Array([Vector2(0, floor_y)])
+	for i in 31:
+		var x := i * 30.0
 		pts.append(Vector2(x, base_y + sin(x * freq + ph) * amp))
-	pts.append(Vector2(1600, BASE_Y + 10))
+	pts.append(Vector2(900, floor_y))
 	d.draw_colored_polygon(pts, col)
 
 
