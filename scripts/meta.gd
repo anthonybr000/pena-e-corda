@@ -22,8 +22,8 @@ const BUILDINGS := [
 		{"stars": 5, "req": 12, "cost": {"bolota": 3, "couro": 1, "coins": 50}, "perk": "Cada Erva cura +15%."},
 	]},
 	{"id": "curral", "name": "Curral do Tomé", "x": 905.0, "levels": [
-		{"stars": 3, "req": 5, "cost": {"palha": 4, "pelagem": 2}, "perk": "As ovelhas voltam: +1 Lã garantida por vitória. Receita: Manta de Lã."},
-		{"stars": 6, "req": 15, "cost": {"couro": 3, "la": 4, "coins": 80}, "perk": "+10 de vida máxima. Receita: Capa de Lã."},
+		{"stars": 3, "req": 5, "cost": {"palha": 4, "pelagem": 2}, "perk": "As ovelhas voltam: 1 Lã por vitória, para colher no Curral (cabem 6). Receita: Manta de Lã."},
+		{"stars": 6, "req": 15, "cost": {"couro": 3, "la": 4, "coins": 80}, "perk": "+10 de vida máxima. Cabem 10 Lãs. Receita: Capa de Lã."},
 	]},
 	{"id": "campo", "name": "Campo de Tiro", "x": 1150.0, "levels": [
 		{"stars": 3, "req": 7, "cost": {"palha": 5, "penas": 1}, "perk": "Receita: Isca de Fumaça. +1 missão ativa (3)."},
@@ -308,9 +308,39 @@ static func streak_specials() -> int:
 	return mini(GameData.streak / STREAK_STEP, cap)
 
 
-## Lã garantida por vitória (Curral).
-static func wool_per_win() -> int:
-	return 1 if GameData.bld("curral") >= 1 else 0
+## Lã que cabe no Curral (ganha 1 por vitória, colhida na Vila).
+static func wool_cap() -> int:
+	return [0, 6, 10][clampi(GameData.bld("curral"), 0, 2)]
+
+
+## Colhe a lã guardada no Curral. Devolve quantas.
+static func collect_wool() -> int:
+	var n := GameData.wool
+	if n <= 0:
+		return 0
+	GameData.wool = 0
+	GameData.add_mat("la", n)
+	GameData.save_game()
+	GameData.data_changed.emit()
+	return n
+
+
+## Colheita rápida: repete na hora uma fase já vencida e entrega os itens das estrelas que você tem nela.
+static func quick_farm(n: int) -> Dictionary:
+	var s := GameData.stage_stars(n)
+	if s <= 0 or GameData.folego_now() <= 0:
+		return {}
+	GameData.folego -= 1
+	var out := {"coins": 8 + 2 * n}
+	var loot := GameData.stage_loot(n, s)
+	for k in loot:
+		if int(loot[k]) > 0:
+			out[k] = int(loot[k])
+	_give(out)
+	GameData.count("farm")
+	GameData.save_game()
+	GameData.data_changed.emit()
+	return out
 
 
 static func on_win() -> void:
@@ -318,6 +348,7 @@ static func on_win() -> void:
 	if GameData.streak % STREAK_STEP == 0:
 		GameData.count("streak3")
 	GameData.count("wins")
+	GameData.wool = mini(wool_cap(), GameData.wool + 1)
 
 
 static func on_loss() -> void:
@@ -342,6 +373,8 @@ static func village_alert() -> String:
 		return "Baú pronto!"
 	if quests_ready() > 0:
 		return "Missão concluída!"
+	if GameData.wool >= wool_cap() and GameData.wool > 0:
+		return "Lã para colher!"
 	for b in BUILDINGS:
 		if build_state(b) == "ok":
 			return "Construção disponível!"
@@ -358,6 +391,7 @@ static func auto_step(next_stage: int) -> void:
 	fill_quests()
 	for i in range(GameData.quests.size() - 1, -1, -1):
 		claim_quest(i)
+	collect_wool()
 	while chests_ready() > 0:
 		open_chest()
 	var built := true

@@ -4,6 +4,7 @@ extends RefCounted
 const Piece = preload("res://scripts/piece.gd")
 const Actor = preload("res://scripts/actor.gd")
 const UiKit = preload("res://scripts/ui_kit.gd")
+const Art = preload("res://scripts/art.gd")
 
 # ícones especiais (além das peças 0-6 e dos materiais)
 const IC_ICE := 99
@@ -147,6 +148,15 @@ class Icon extends Control:
 		var c := size * 0.5
 		var r := radius * (1.0 + 0.35 * pulse)
 		var ink := Color(0.12, 0.07, 0.03, 0.9)
+		if mat != "" and Art.has("it_" + mat):
+			# item ilustrado (art/it_*.svg), um pouco maior que o raio pedido
+			var s := r * 2.5
+			draw_texture_rect(Art.tex("it_" + mat), Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), false)
+			return
+		if kind == 4 and mat == "":
+			var s4 := r * 2.35
+			draw_texture_rect(Art.tex("it_moeda"), Rect2(c - Vector2(s4, s4) * 0.5, Vector2(s4, s4)), false)
+			return
 		if mat != "":
 			var col: Color = GameData.MATERIALS[mat]["color"] if GameData.MATERIALS.has(mat) else Color.GRAY
 			_mat(c, r, col, ink)
@@ -532,3 +542,50 @@ static func icon(kind: int, r := 14.0, mat := "") -> Icon:
 	i.radius = r
 	i.custom_minimum_size = Vector2(r * 2.4, r * 2.4)
 	return i
+
+
+## Quadradinho de item: ícone grande e quantidade embaixo. need >= 0 mostra "tem/precisa" em verde ou
+## vermelho; tocar abre a ficha do item (para que serve e onde conseguir).
+static func tile(key: String, txt: String, state := 0, d := 92.0, on_tap := Callable(), paper := false) -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 0)
+	v.custom_minimum_size = Vector2(d, 0)
+	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var slot := PanelContainer.new()
+	var border: Color = [Color("8a6a3a"), Color("6fbf5a"), Color("d0584a")][clampi(state, 0, 2)]
+	slot.add_theme_stylebox_override("panel", UiKit.sb(Color("3b2d20") if state != 2 else Color("3f241e"), border, 3, 14, 4.0))
+	slot.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	v.add_child(slot)
+	var ic: Control
+	if key == "coins":
+		ic = icon(4, d * 0.22)
+	elif key == "stars":
+		ic = icon(IC_STAR, d * 0.2)
+	else:
+		ic = icon(0, d * 0.27, key)
+	ic.custom_minimum_size = Vector2(d - 22, d - 26)
+	slot.add_child(ic)
+	var col: Color = [UiKit.CREAM, Color("b9f0a0"), Color("ff9a8a")][clampi(state, 0, 2)]
+	if paper:
+		v.add_child(UiKit.ink(txt, 18, [UiKit.INK, UiKit.P_BUY, UiKit.P_LACK][clampi(state, 0, 2)], HORIZONTAL_ALIGNMENT_CENTER, true))
+	else:
+		v.add_child(UiKit.label(txt, 17, col, 4, HORIZONTAL_ALIGNMENT_CENTER, true))
+	if on_tap.is_valid():
+		slot.mouse_filter = Control.MOUSE_FILTER_PASS
+		slot.gui_input.connect(_tap_input.bind(slot, on_tap))
+	return v
+
+
+## Toque simples que não atrapalha a rolagem da lista.
+static func _tap_input(e: InputEvent, c: Control, cb: Callable) -> void:
+	if e is InputEventMouseButton and e.button_index == MOUSE_BUTTON_LEFT:
+		if e.pressed:
+			c.set_meta("tap", e.global_position)
+		elif c.has_meta("tap"):
+			var p: Vector2 = c.get_meta("tap")
+			c.remove_meta("tap")
+			if p.distance_to(e.global_position) < 18.0:
+				Sfx.play("click", 1.2, -6.0)
+				cb.call()

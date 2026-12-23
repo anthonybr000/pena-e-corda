@@ -326,7 +326,92 @@ func _snap(file_name: String) -> void:
 	img.save_png(GameData.args.shots.path_join(file_name + ".png"))
 
 
+func _wait_real(s: float) -> void:
+	await get_tree().create_timer(s).timeout
+
+
+## Capturas da versão 0.8: guia, ficha de item, baú, obra, colheita e desafios de toque.
+func _shots_novo() -> void:
+	GameData.unlocked = 13
+	for i in range(1, 13):
+		GameData.stars[str(i)] = 1 + (i % 3)
+	GameData.coins = 640
+	GameData.mats = {"palha": 19, "pelagem": 9, "penas": 4, "couro": 3, "la": 2, "corda": 1, "b_cha": 1}
+	GameData.buildings = {"estalagem": 1, "oficina": 2, "curral": 1, "campo": 1}
+	GameData.stars_spent = 8
+	GameData.wool = 4
+	GameData.folego = 3
+	GameData.folego_t = int(Time.get_unix_time_from_system()) - 300
+	Meta.fill_quests()
+	GameData.hp = 78
+	goto_village()
+	await _wait_real(1.4)
+	var v = current
+	await _snap("40_vila")
+	v._farm_guide()
+	for i in 4:
+		await _wait_real(0.6)
+		await _snap("41_guia%d" % i)
+		for c in v.get_children():
+			if c.has_method("next"):
+				c.next()
+	await _wait_real(0.3)
+	for k in ["pelagem", "la", "corda_ref"]:
+		v._info(k)
+		await _wait_real(0.6)
+		await _snap("42_item_" + k)
+		v.get_child(v.get_child_count() - 1)._close()
+		await _wait_real(0.1)
+	v._set_tab("oficina")
+	await _wait_real(0.6)
+	await _snap("43_oficina")
+	v._set_tab("missoes")
+	await _wait_real(0.6)
+	await _snap("44_missoes")
+	v._open_chest()
+	var r = v.get_child(v.get_child_count() - 1)
+	for i in 3:
+		await _wait_real(0.25)
+		await _snap("45_bau_a%d" % i)
+	await _wait_real(1.0)
+	await _snap("45_bau_b")
+	r._tap()
+	for i in 9:
+		await _wait_real(0.16)
+		await _snap("45_bau_c%d" % i)
+	await _wait_real(1.0)
+	await _snap("45_bau_d")
+	for i in 8:
+		if r.state == "item":
+			r._tap()
+			await _wait_real(0.8)
+			await _snap("45_bau_e%d" % i)
+	await _wait_real(0.8)
+	await _snap("45_bau_f")
+	r._close()
+	v._set_tab("obras")
+	await _wait_real(0.5)
+	v._do_build("horta")
+	for i in 6:
+		await _wait_real(0.3)
+		await _snap("46_obra%d" % i)
+	await _wait_real(1.5)
+	await _snap("46_obra_fim")
+	goto_map({})
+	await _wait_real(1.4)
+	current._open_stage(7)
+	await _wait_real(0.6)
+	await _snap("47_popup")
+	current._quick(7)
+	await _wait_real(1.3)
+	await _snap("48_colheita")
+	get_tree().quit()
+
+
 func _shots_run() -> void:
+	if GameData.args.has("novo"):
+		await _shots_novo()
+		return
 	GameData.unlocked = 12
 	for i in range(1, 12):
 		GameData.stars[str(i)] = 1 + (i % 3)

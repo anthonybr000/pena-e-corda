@@ -30,13 +30,14 @@ const MATERIAL_ORDER := ["palha", "pelagem", "penas", "couro", "bolota", "presa"
 const CRAFT_ORDER := ["corda", "corda_ref", "couro_cur", "manta", "corda_arq"]
 const BOOSTER_ORDER := ["b_perf", "b_cha", "b_capa", "b_isca"]
 
-# drop_n = quantidade GARANTIDA do material ao derrotar (farm justo, sem sorteio).
+# drop_n = quantidade GARANTIDA do material ao derrotar (farm justo, sem sorteio). Cada bicho solta
+# só UM tipo de item, sempre o mesmo; a região e as estrelas aumentam a quantidade (ver stage_loot).
 # ability: "" (nenhuma), "esquiva", "rouba", "investida", "uivo", "fases" — ver scripts/battle_hooks.gd.
 const ENEMIES := {
 	"alvo": {"name": "Alvo de Palha", "hp": 90, "atk": 0, "every": 0, "drop": "palha", "drop_n": 1, "look": "alvo", "ability": ""},
 	"alvo_movel": {"name": "Alvo de Balanço", "hp": 125, "atk": 0, "every": 0, "drop": "palha", "drop_n": 2, "look": "alvo2", "ability": ""},
 	"coelho": {"name": "Coelho Arisco", "hp": 144, "atk": 11, "every": 3, "drop": "pelagem", "drop_n": 2, "look": "coelho", "ability": ""},
-	"raposa": {"name": "Raposa Ladina", "hp": 180, "atk": 14, "every": 3, "drop": "pelagem", "drop_n": 2, "look": "raposa", "ability": "esquiva"},
+	"raposa": {"name": "Raposa Ladina", "hp": 180, "atk": 14, "every": 3, "drop": "pelagem", "drop_n": 3, "look": "raposa", "ability": "esquiva"},
 	"corvo": {"name": "Corvo Ladrão", "hp": 150, "atk": 10, "every": 2, "drop": "penas", "drop_n": 2, "look": "corvo", "ability": "rouba"},
 	"javali": {"name": "Javali", "hp": 262, "atk": 16, "every": 4, "drop": "couro", "drop_n": 2, "look": "javali", "ability": "investida"},
 	"javali_furioso": {"name": "Javali Furioso", "hp": 520, "atk": 19, "every": 3, "drop": "couro", "drop_n": 6, "look": "javali_rei", "boss": true, "ability": "investida"},
@@ -196,11 +197,14 @@ var quests: Array = []        # missões ativas: [{"q": índice, "base": contado
 var quest_next := 0           # próxima missão da lista fixa
 var chests_opened := 0        # baús de progresso já abertos (ordem fixa)
 var streak := 0               # vitórias seguidas
+var wool := 0                 # lã pronta no Curral, esperando a colheita
+var folego := 5               # usos da colheita rápida
+var folego_t := 0             # hora (unix) em que o fôlego atual começou a recarregar
 var next_booster := ""        # consumível escolhido para a próxima fase
 
 var settings := {
 	"resolution": 1, "window_mode": 0, "vsync": true, "fx_quality": 2, "shake": true,
-	"sfx_volume": 0.8, "music_volume": 0.45, "fps_cap": 0, "msaa": 0, "hint": true, "flashes": true,
+	"sfx_volume": 0.8, "music_volume": 0.45, "fps_cap": 0, "msaa": 0, "hint": true, "flashes": true, "touch_qte": 0,
 }
 
 
@@ -270,8 +274,77 @@ func enemy_stats(id: String, n: int) -> Dictionary:
 	return e
 
 
-func drop_amount(e: Dictionary) -> int:
-	return int(e.get("drop_n", 1))
+func drop_amount(e: Dictionary, n := 1) -> int:
+	# na Colina (região 3) os bichos comuns soltam 1 a mais: fases avançadas rendem mais
+	var plus := 1 if region_of(n) >= 2 and not bool(e.get("boss", false)) and int(e.get("every", 0)) > 0 else 0
+	return int(e.get("drop_n", 1)) + plus
+
+
+## Itens a mais pelas estrelas: 1 = nada, 2 = metade do bônus, 3 = bônus cheio (+50%, no mínimo 1).
+func star_bonus(base: int, s: int) -> int:
+	var full := maxi(1, int(ceil(base * 0.5)))
+	return full if s >= 3 else (full / 2 if s == 2 else 0)
+
+
+## O que a fase rende com "s" estrelas: {material: quantidade}. Sem sorteio.
+func stage_loot(n: int, s: int) -> Dictionary:
+	var st := stage(n)
+	var out := {}
+	for id in st.enemies:
+		var e: Dictionary = ENEMIES[id]
+		out[e["drop"]] = int(out.get(e["drop"], 0)) + drop_amount(e, n)
+	out["palha"] = int(out.get("palha", 0)) + 1
+	for k in out:
+		out[k] = int(out[k]) + star_bonus(int(out[k]), s)
+	if int(st.collect) > 0:
+		out["bolota"] = int(st.collect) if s >= 3 else int(st.collect) / 2
+	return out
+
+
+## Faixa mínima e máxima da fase: {material: [mín, máx]} (1 estrela → 3 estrelas).
+func stage_range(n: int) -> Dictionary:
+	var a := stage_loot(n, 1)
+	var b := stage_loot(n, 3)
+	var out := {}
+	for k in MATERIAL_ORDER:
+		if b.has(k):
+			out[k] = [int(a.get(k, 0)) if k != "bolota" else 0, int(b[k])]
+	return out
+
+
+## Fases que dão o material, da que rende mais para a que rende menos.
+func sources(mat_id: String) -> Array:
+	var out := []
+	for n in range(1, stages.size() + 1):
+		var r := stage_range(n)
+		if r.has(mat_id):
+			out.append({"n": n, "min": int(r[mat_id][0]), "max": int(r[mat_id][1])})
+	out.sort_custom(func(x, y): return x["max"] > y["max"] if x["max"] != y["max"] else x["n"] < y["n"])
+	return out
+
+
+# ---------- fôlego (colheita rápida) ----------
+
+const FOLEGO_MAX := 5
+const FOLEGO_SECS := 1200     # 1 de fôlego a cada 20 minutos
+
+func folego_now() -> int:
+	var now := int(Time.get_unix_time_from_system())
+	if folego >= FOLEGO_MAX or folego_t <= 0 or folego_t > now:
+		folego_t = now
+	else:
+		var gain := (now - folego_t) / FOLEGO_SECS
+		if gain > 0:
+			folego = mini(FOLEGO_MAX, folego + gain)
+			folego_t += gain * FOLEGO_SECS
+	return folego
+
+
+func folego_wait() -> String:
+	if folego_now() >= FOLEGO_MAX:
+		return "cheio"
+	var left := FOLEGO_SECS - (int(Time.get_unix_time_from_system()) - folego_t)
+	return "+1 em %d:%02d" % [left / 60, left % 60]
 
 
 # ---------- melhorias e atributos ----------
@@ -432,6 +505,9 @@ func reset_progress(save := true) -> void:
 	chests_opened = 0
 	streak = 0
 	next_booster = ""
+	wool = 0
+	folego = FOLEGO_MAX
+	folego_t = 0
 	if save:
 		save_game()
 	data_changed.emit()
@@ -443,6 +519,7 @@ func save_game() -> void:
 		"upgrades": upgrades, "hp": hp, "seen_story": seen_story, "best_combo": best_combo, "act_done": act_done,
 		"stars_spent": stars_spent, "buildings": buildings, "counters": counters, "quests": quests,
 		"quest_next": quest_next, "chests_opened": chests_opened, "streak": streak, "next_booster": next_booster,
+		"wool": wool, "folego": folego, "folego_t": folego_t,
 	}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
@@ -484,6 +561,9 @@ func load_game() -> void:
 	quest_next = maxi(0, _num(d, "quest_next", 0))
 	chests_opened = maxi(0, _num(d, "chests_opened", 0))
 	streak = maxi(0, _num(d, "streak", 0))
+	wool = clampi(_num(d, "wool", 0), 0, 99)
+	folego = clampi(_num(d, "folego", FOLEGO_MAX), 0, FOLEGO_MAX)
+	folego_t = maxi(0, _num(d, "folego_t", 0))
 	next_booster = str(d.get("next_booster", ""))
 	if not MATERIALS.has(next_booster):
 		next_booster = ""

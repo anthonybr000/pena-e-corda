@@ -104,6 +104,16 @@ func attack_damage() -> float:
 	return roundf(dmg)
 
 
+## Desafio de toque do próximo golpe (cada ataque de cada bicho tem o seu, ver qte.gd).
+func qte_id() -> String:
+	var id := str(b.enemy.get("id", "coelho"))
+	if ability() == "investida":
+		return "investida" if _charge_next() else "javali"
+	if bool(b.enemy.get("phase2", false)):
+		return "alfa_furia"
+	return id
+
+
 ## Texto curto + dano previsto, para a telegrafia (ícone de intenção / contador).
 func preview() -> Dictionary:
 	var e: Dictionary = b.enemy
@@ -201,7 +211,7 @@ func on_enemy_damaged() -> void:
 func on_enemy_defeated() -> int:
 	var e: Dictionary = b.enemy
 	GameData.count("k_" + str(e.get("id", "")))
-	return GameData.drop_amount(e)
+	return GameData.drop_amount(e, int(b.n))
 
 
 # ---------------- contadores de missões ----------------
@@ -234,9 +244,6 @@ func on_skill() -> void:
 # ---------------- fim de fase ----------------
 
 func on_victory(stars: int) -> void:
-	var wool := Meta.wool_per_win()
-	if wool > 0:
-		b.drops["la"] = int(b.drops.get("la", 0)) + wool
 	if stars >= 3:
 		GameData.count("wins3")
 	Meta.on_win()
@@ -260,6 +267,8 @@ func result_lines(win: bool) -> Array:
 			else:
 				txt += " · com %d, a próxima começa com 1 Perfurante" % Meta.STREAK_STEP
 			out.append([txt, Color("ffd27a")])
+		if GameData.wool > 0:
+			out.append(["Curral: %d de %d Lãs para colher na Vila" % [GameData.wool, Meta.wool_cap()], Color("9be3a0")])
 		var q := Meta.quests_ready()
 		var c := Meta.chests_ready()
 		if c > 0:

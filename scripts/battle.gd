@@ -2,6 +2,9 @@ extends Node2D
 ## Tela de batalha: une tabuleiro, combate por turnos, efeitos e recompensas.
 
 const Board = preload("res://scripts/board.gd")
+const Qte = preload("res://scripts/qte.gd")
+const Guide = preload("res://scripts/guide.gd")
+const Art = preload("res://scripts/art.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Actor = preload("res://scripts/actor.gd")
 const Bg = preload("res://scripts/bg.gd")
@@ -38,6 +41,9 @@ var world: Node2D
 var bg: Node2D
 var board: Node2D
 var fx: Node2D
+var qte: Node2D            # desafio de toque em andamento
+var skill_mult := 1.0      # bônus do toque no Disparo Certeiro
+var star_extra := {}      # itens a mais ganhos pelas estrelas
 var hero: Node2D
 var enemy_node: Node2D
 var ui: CanvasLayer
@@ -1135,6 +1141,7 @@ func _enemy_attack() -> void:
 	if en.has_method("anticipate"):
 		en.anticipate(false)
 	Sfx.play("roar", randf_range(0.85, 1.1), -2.0)
+	await _defense_qte(en)
 	if en.has_method("play_attack") and en.has_signal("hit_frame"):
 		en.connect("hit_frame", _enemy_strike, CONNECT_ONE_SHOT)
 		var d = en.play_attack()
@@ -1171,6 +1178,14 @@ func _enemy_strike() -> void:
 		return
 	_struck = true
 	var dmg: float = hooks.attack_damage() if hooks else float(enemy.atk)
+	var saved := roundf(dmg * _qte_block())
+	if saved > 0.0:
+		dmg -= saved
+		var dp := _hero_pos()
+		fx.ring(dp, Color("9be3ff"), 190, 16, 0.4)
+		fx.shards(dp + Vector2(70, 0), Color("cfefff"), 14, 420, 11, 0.6, Vector2(1, -0.4), 1.1)
+		fx.text(dp + Vector2(150, -210), "Defesa! -%d" % int(saved), Color("b8ecff"), 38, 1.2, Vector2(0, -50), 1.2, -0.04, Color(0.3, 0.7, 1.0, 0.35))
+		Sfx.play("shield", 1.25)
 	var had_block := block
 	var absorbed := minf(block, dmg)
 	block -= absorbed
@@ -1226,6 +1241,61 @@ func _enemy_ability_preview() -> Dictionary:
 	return hooks.preview()
 
 
+# ---------------- desafios de toque ----------------
+
+## Opções > Desafios de toque: 0 = normal, 1 = fácil, 2 = desligado (metade do bônus, sem tocar).
+func _qte_mode() -> int:
+	return int(GameData.settings.get("touch_qte", 0))
+
+
+func _qte_robot() -> bool:
+	return GameData.autotest or _demo
+
+
+func _start_qte(id: String, pos: Vector2, strike_lead: float, slow := 1.0) -> Node2D:
+	var q = Qte.new()
+	q.setup(id, strike_lead, _qte_mode() == 1, slow)
+	q.position = pos
+	if _qte_robot():
+		q.robot = 1.0
+	fx.get_parent().add_child(q)
+	return q
+
+
+## Explica o desafio na primeira vez, com o jogo parado.
+func _qte_tutorial(key: String, title: String, text: String, art: String) -> bool:
+	if GameData.seen_story.has(key) or _qte_robot() or _qte_mode() == 2:
+		return false
+	GameData.seen_story[key] = true
+	GameData.save_game()
+	var g = Guide.open(self, [{"title": title, "text": text, "art": Art.rect(art, Vector2(150, 150)), "ok": "Vamos lá!"}])
+	await g.closed
+	return true
+
+
+func _defense_qte(en: Node2D) -> void:
+	qte = null
+	if _qte_mode() == 2 or (GameData.autotest and not GameData.args.has("qte")):
+		return
+	var first: bool = await _qte_tutorial("qte_def", "Defenda-se!", "O bicho vai atacar! Um anel dourado se fecha em volta do escudo.\nToque na tela quando ele encostar: você bloqueia 20% do golpe.\nCada bicho ataca num ritmo diferente. Errar não piora nada.", "q_escudo")
+	var lead := 0.45
+	if en.has_method("attack_lead"):
+		lead = en.attack_lead()
+	qte = _start_qte(hooks.qte_id(), _hero_pos() + Vector2(20, -20), lead, 1.5 if first else 1.0)
+	await qte.lead
+
+
+## Parte do golpe bloqueada pelo toque (0 = errou).
+func _qte_block() -> float:
+	if _qte_mode() == 2:
+		return Qte.BLOCK * 0.5
+	if qte and is_instance_valid(qte):
+		if not qte.resolved:
+			qte._resolve(false, 0)
+		return Qte.BLOCK if qte.ok else 0.0
+	return 0.0
+
+
 # ---------------- habilidade ----------------
 
 func _on_skill() -> void:
@@ -1255,11 +1325,20 @@ func _on_skill() -> void:
 	_zoom_hold_focus = (bow + target) * 0.5
 	_zoom_hold_target = 0.03
 	await get_tree().create_timer(0.3).timeout
-	# 2) linha de mira
+	# 2) mira: o toque no momento certo solta uma flecha mais forte (errar não tira nada)
+	skill_mult = 1.0
+	if _qte_mode() == 2:
+		skill_mult = 1.15
+	elif not GameData.autotest or GameData.args.has("qte"):
+		var first: bool = await _qte_tutorial("qte_sk", "Disparo Certeiro", "Agora a flecha é com você!\nToque quando o anel dourado encostar na mira:\nbom = +20% de dano, perfeito = +35%.\nSe errar, a flecha sai com a força normal.", "q_mira")
+		var q := _start_qte("mira", target, 0.0, 1.5 if first else 1.0)
+		q.color = Color("c9a6ff")
+		await q.done
+		skill_mult = [1.0, 1.2, 1.35][clampi(q.best, 0, 2)]
 	fx.aim_line(bow, target, Color(1, 0.85, 0.45), 0.55)
 	if enemy_node and enemy_node.has_method("anticipate"):
 		enemy_node.anticipate(false)
-	await get_tree().create_timer(0.25).timeout
+	await get_tree().create_timer(0.12).timeout
 	# 3) disparo: recuo de Arch, câmera lenta curta, flecha gigante com rastro
 	hero.pull = 0.0
 	Sfx.play("arrow", 0.6, 2.0)
@@ -1307,7 +1386,9 @@ func _skill_hit() -> void:
 	var twd := create_tween()
 	twd.tween_interval(0.12)
 	twd.tween_property(dim_rect, "color:a", 0.0, 0.35)
-	var dmg := GameData.skill_dmg()
+	var dmg := roundf(GameData.skill_dmg() * skill_mult)
+	if skill_mult > 1.0:
+		fx.text(p + Vector2(0, -215), "Tiro perfeito! +35%" if skill_mult > 1.3 else "Boa mira! +%d%%" % int(round((skill_mult - 1.0) * 100)), Color("ffe08a"), 40, 1.3, Vector2(0, -40), 1.2, -0.03, Color(1, 0.75, 0.2, 0.4))
 	var lethal := float(enemy.get("hp_cur", 0.0)) <= dmg
 	_damage_enemy(dmg, true)
 	if not lethal:
@@ -1401,7 +1482,11 @@ func _victory() -> void:
 		GameData.hp = mh
 		GameData.act_done = true
 	GameData.coins += reward_coins
-	drops["palha"] = int(drops.get("palha", 0)) + (2 if s == 3 else 1)
+	drops["palha"] = int(drops.get("palha", 0)) + 1
+	star_extra = {}
+	for k in drops:
+		star_extra[k] = GameData.star_bonus(int(drops[k]), s)
+		drops[k] = int(drops[k]) + int(star_extra[k])
 	for k in drops:
 		GameData.add_mat(k, drops[k])
 	if collected > 0:

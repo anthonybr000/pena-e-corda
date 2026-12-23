@@ -91,6 +91,94 @@ func _key(code: Key) -> void:
 	await get_tree().process_frame
 
 
+## Fecha os cartões de tutorial como um jogador faria e conta quantos apareceram.
+var guides := 0
+
+func _process(_d: float) -> void:
+	for g in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		if g.get_script() == preload("res://scripts/guide.gd") and not g.has_meta("qa"):
+			g.set_meta("qa", true)
+			guides += 1
+			await get_tree().create_timer(0.25).timeout
+			while is_instance_valid(g) and not g.is_queued_for_deletion():
+				g.next()
+				await get_tree().process_frame
+
+
+func _finger(p: Vector2) -> void:
+	for down in [true, false]:
+		var e := InputEventScreenTouch.new()
+		e.index = 0
+		e.position = p
+		e.pressed = down
+		Input.parse_input_event(e)
+
+
+## Desafio de toque com dedo simulado: delay = desvio em relação ao momento certo.
+func _play_qte(id: String, delay: float, easy := false) -> Array:
+	var q = preload("res://scripts/qte.gd").new()
+	q.setup(id, 0.4, easy)
+	main.add_child(q)
+	var i := 0
+	while not q.resolved:
+		if q.mash > 0:
+			if delay < 1.0 and q.t > 0.18 * (i + 1):
+				i += 1
+				_finger(Vector2(300, 900))
+		elif i < q.beats.size() and q.t >= float(q.beats[i]) + delay:
+			i += 1
+			_finger(Vector2(300, 900))
+		await get_tree().process_frame
+	return [q.ok, q.best]
+
+
+func _test_qte() -> void:
+	for id in ["coelho", "raposa", "corvo", "javali", "investida", "lobo_jovem", "lobo_alfa", "alfa_furia", "mira"]:
+		var a: Array = await _play_qte(id, 0.0)
+		_check(a[0], "toque na hora acerta: " + id)
+		var b: Array = await _play_qte(id, 2.0 if id == "investida" else -0.4)
+		_check(not b[0], "toque fora da hora não acerta: " + id)
+
+
+func _test_farm() -> void:
+	var bad := 0
+	for n in range(1, GameData.stages.size() + 1):
+		var r := GameData.stage_range(n)
+		for s in [1, 2, 3]:
+			var l := GameData.stage_loot(n, s)
+			for k in l:
+				if int(l[k]) < int(r[k][0]) or int(l[k]) > int(r[k][1]):
+					bad += 1
+			if l.has("la"):
+				bad += 1
+	_check(bad == 0, "toda fase rende dentro da faixa mostrada e nenhum bicho solta lã")
+	_rich_state()
+	_check(GameData.folego_now() == 5, "fôlego começa cheio")
+	var p0 := GameData.mat("pelagem")
+	var got := Meta.quick_farm(7)
+	_check(int(got.get("pelagem", 0)) == int(GameData.stage_range(7)["pelagem"][1]) and GameData.mat("pelagem") == p0 + int(got["pelagem"]), "colheita com 3 estrelas dá o máximo")
+	_check(GameData.folego == 4, "colheita gasta 1 de fôlego")
+	_check(Meta.quick_farm(12).is_empty(), "fase não vencida não pode ser colhida")
+	GameData.folego_t -= GameData.FOLEGO_SECS + 5
+	_check(GameData.folego_now() == 5, "fôlego volta com o tempo")
+	GameData.folego = 0
+	GameData.folego_t = int(Time.get_unix_time_from_system())
+	_check(Meta.quick_farm(7).is_empty(), "sem fôlego não há colheita")
+	GameData.buildings["curral"] = 1
+	for i in 9:
+		Meta.on_win()
+	_check(GameData.wool == 6, "Curral enche até o limite")
+	var la0 := GameData.mat("la")
+	_check(Meta.collect_wool() == 6 and GameData.mat("la") == la0 + 6 and GameData.wool == 0, "lã colhida")
+	GameData.wool = 3
+	GameData.folego = 2
+	GameData.save_game()
+	GameData.wool = 0
+	GameData.folego = 5
+	GameData.load_game()
+	_check(GameData.wool == 3 and GameData.folego == 2, "lã e fôlego ficam salvos")
+
+
 func _layer_with(script) -> Node:
 	for c in main.find_children("*", "", true, false):
 		if c.get_script() == script:
@@ -118,9 +206,12 @@ func _run() -> void:
 	await _wait(0.8)
 	await _test_old_saves()
 	await _test_map_battle_settings()
+	_test_farm()
+	await _test_qte()
 	await _test_village()
 	await _test_story()
 	await _test_reset()
+	_check(guides >= 2, "tutoriais novos aparecem (%d)" % guides)
 	print("QA done fails=%d" % fails)
 	get_tree().quit()
 
@@ -303,6 +394,13 @@ func _test_village() -> void:
 	_press(v.content, "Abrir baú")
 	await _wait(1.4)
 	_check(GameData.chests_opened == stars0 + 1, "baú aberto")
+	var shows: Array = v.get_children().filter(func(c): return c is CanvasLayer and c.layer == 36)
+	_check(shows.size() == 1, "abertura em tela cheia aparece")
+	for i in 60:
+		if shows.is_empty() or not is_instance_valid(shows[0]):
+			break
+		await _wait(0.2)
+	_check(shows.is_empty() or not is_instance_valid(shows[0]), "abertura termina e devolve a Vila")
 	# missão
 	var q0 := GameData.quest_next
 	_press(v.content, "Pegar")

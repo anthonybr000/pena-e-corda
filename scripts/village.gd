@@ -7,6 +7,11 @@ const UiKit = preload("res://scripts/ui_kit.gd")
 const Widgets = preload("res://scripts/widgets.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Meta = preload("res://scripts/meta.gd")
+const Art = preload("res://scripts/art.gd")
+const Guide = preload("res://scripts/guide.gd")
+const ItemInfo = preload("res://scripts/item_info.gd")
+const RewardShow = preload("res://scripts/reward_show.gd")
+
 
 const Lay = preload("res://scripts/lay.gd")
 const BASE_Y := 392.0     # linha do chão no desenho de cada fileira
@@ -40,7 +45,22 @@ var hover := -1
 var selected := ""
 var smoke: Array = []
 var chest_ctrl: Control
-var chest_shake := 0.0
+var res_items := {}
+var works := {}               # obra em andamento: id -> {"t": tempo, "from": nível antigo}
+var birds: Array = []
+var folk: Array = []          # moradores andando
+var flock: Array = []         # ovelhas do Curral
+var busy := false
+
+## O que cada construção faz, em palavras simples (cartão mostrado logo após a obra e no botão "?").
+const INFO := {
+	"estalagem": {"what": "É aqui que Arch descansa e recupera vida.", "how": "Depois de uma fase difícil, toque em Descansar, no alto da Vila. Custa poucas moedas.", "go": ""},
+	"oficina": {"what": "Oren transforma o que os bichos soltam em itens melhores.", "how": "Na aba Oficina, junte os ingredientes e toque em Fazer. Cordas e Couro Curtido servem para obras e melhorias; consumíveis ajudam numa fase.", "go": "oficina"},
+	"horta": {"what": "Marta planta as ervas e ensina o Chá de Bolota.", "how": "Faça o chá na Oficina e escolha-o antes de jogar: ele cura no começo da fase.", "go": "oficina"},
+	"curral": {"what": "As ovelhas dão lã. Nenhum bicho das fases solta lã.", "how": "Cada vitória enche o Curral com 1 Lã. Toque nas ovelhas aqui na Vila para colher antes de lotar.", "go": ""},
+	"campo": {"what": "Um lugar para treinar: você ganha mais uma missão ao mesmo tempo.", "how": "Veja a aba Missões. Aqui também se aprende a Isca de Fumaça, feita na Oficina.", "go": "missoes"},
+	"torre": {"what": "Os Vigias voltam ao posto e já deixam o arco preparado.", "how": "Não precisa fazer nada: toda fase começa com parte do Disparo Certeiro carregada.", "go": ""},
+}
 
 
 func setup(main_node: Node) -> void:
@@ -85,8 +105,10 @@ func _ready() -> void:
 	scroller.add_child(content)
 	if Meta.chests_ready() > 0 or Meta.quests_ready() > 0:
 		tab = "missoes"
+	_make_folk()
 	_refresh(true)
 	Sfx.play_music("calm")
+	_welcome.call_deferred()
 
 
 # ======================= topo =======================
@@ -183,7 +205,7 @@ func _refresh(first := false) -> void:
 	_res_item(Widgets.icon(4, 11), UiKit.fmt_int(GameData.coins), UiKit.GOLD)
 	for k in GameData.MATERIAL_ORDER + GameData.CRAFT_ORDER:
 		if GameData.mat(k) > 0:
-			_res_item(Widgets.icon(0, 10, k), str(GameData.mat(k)), GameData.MATERIALS[k]["color"].lightened(0.3))
+			_res_item(Widgets.icon(0, 12, k), str(GameData.mat(k)), UiKit.CREAM, k)
 	for id in tab_btns:
 		var b: Button = tab_btns[id]
 		b.theme_type_variation = "Primary" if id == tab else ""
@@ -211,11 +233,18 @@ func _refresh(first := false) -> void:
 	scene.queue_redraw()
 
 
-func _res_item(ic: Control, txt: String, col: Color) -> void:
-	var h := UiKit.hbox(3, false)
+func _res_item(ic: Control, txt: String, col: Color, key := "") -> void:
+	var h := UiKit.hbox(4, false)
 	h.add_child(ic)
 	h.add_child(UiKit.label(txt + " ", 18, col, 4))
+	if key != "":
+		h.mouse_filter = Control.MOUSE_FILTER_STOP
+		h.gui_input.connect(Widgets._tap_input.bind(h, _info.bind(key)))
 	res_box.add_child(h)
+
+
+func _info(key: String) -> void:
+	ItemInfo.open(self, key, main, _refresh)
 
 
 ## Deixa o dedo rolar a lista mesmo começando em cima de um cartão ou botão.
@@ -261,22 +290,17 @@ func _cost_row(cost: Dictionary, stars := 0) -> HFlowContainer:
 	var row := HFlowContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	row.add_theme_constant_override("h_separation", 3)
+	row.add_theme_constant_override("h_separation", 6)
 	if stars > 0:
-		var hs := UiKit.hbox(3, false)
-		row.add_child(hs)
-		hs.add_child(_star_icon(12))
-		var ok_s := GameData.build_stars() >= stars
-		hs.add_child(UiKit.label("%d/%d  " % [GameData.build_stars(), stars], 17, Color("cfe8c0") if ok_s else Color("ff8a7a"), 3))
+		var st := GameData.build_stars()
+		row.add_child(Widgets.tile("stars", "%d/%d" % [st, stars], 1 if st >= stars else 2))
 	for k in cost:
 		var have := GameData.coins if k == "coins" else GameData.mat(k)
 		var ok := have >= int(cost[k])
-		var hc := UiKit.hbox(3, false)
-		row.add_child(hc)
-		hc.add_child(Widgets.icon(4, 9) if k == "coins" else Widgets.icon(0, 9, k))
-		var nm: String = "" if k == "coins" else " " + str(GameData.MATERIALS[k]["name"])
-		var txt := "%d%s  " % [int(cost[k]), nm] if k == "coins" else "%d/%d%s  " % [have, int(cost[k]), nm]
-		hc.add_child(UiKit.label(txt, 16, Color("cfe8c0") if ok else Color("ff8a7a"), 3))
+		if k == "coins":
+			row.add_child(Widgets.tile("coins", UiKit.fmt_int(int(cost[k])), 1 if ok else 2))
+		else:
+			row.add_child(Widgets.tile(k, "%d/%d" % [mini(have, 999), int(cost[k])], 1 if ok else 2, 92.0, _info.bind(k)))
 	return row
 
 
@@ -309,32 +333,47 @@ func _building_card(b: Dictionary) -> Control:
 	if id == selected:
 		p.modulate = Color(1.12, 1.08, 0.9)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 4)
+	v.add_theme_constant_override("separation", 6)
 	p.add_child(v)
+	var outer := HBoxContainer.new()
+	outer.add_theme_constant_override("separation", 14)
+	v.add_child(outer)
+	var pic := Art.rect("v_%s_%d" % [id, lv], Vector2(168, 160))
+	if lv == 0:
+		pic.modulate = Color(0.8, 0.8, 0.85)
+	outer.add_child(pic)
+	var top := VBoxContainer.new()
+	top.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	outer.add_child(top)
 	var h := HBoxContainer.new()
-	v.add_child(h)
+	top.add_child(h)
 	h.add_child(UiKit.label(str(b["name"]), 24, UiKit.GOLD, 4))
 	h.add_child(_spacer())
+	if lv > 0:
+		var qm := UiKit.button("?", Vector2(62, 52), false, 22)
+		qm.pressed.connect(_explain.bind(id))
+		h.add_child(qm)
 	var dots := ""
 	for k in levels.size():
 		dots += "●" if k < lv else "○"
-	h.add_child(UiKit.label("Nível %d/%d %s" % [lv, levels.size(), dots], 16, Color(1, 1, 1, 0.7)))
+	top.add_child(UiKit.label("Nível %d/%d %s" % [lv, levels.size(), dots], 16, Color(1, 1, 1, 0.7)))
 	if lv > 0:
 		var cur: Dictionary = levels[lv - 1]
 		var have := UiKit.label("✔ " + str(cur["perk"]), 15, Color("9be3a0"))
 		have.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		have.custom_minimum_size = Vector2(800, 0)
-		v.add_child(have)
+		have.custom_minimum_size = Vector2(620, 0)
+		top.add_child(have)
 	if state == "max":
-		v.add_child(UiKit.label("Totalmente restaurada!", 18, Color("9be3a0"), 3))
+		top.add_child(UiKit.label("Totalmente restaurada!", 18, Color("9be3a0"), 3))
 		return p
 	var nl: Dictionary = levels[lv]
 	var perk := UiKit.label(("Restaurar: " if lv == 0 else "Próximo: ") + str(nl["perk"]), 16, UiKit.CREAM)
 	perk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	perk.custom_minimum_size = Vector2(800, 0)
-	v.add_child(perk)
+	perk.custom_minimum_size = Vector2(620, 0)
+	top.add_child(perk)
 	if state == "locked":
-		v.add_child(UiKit.label("Chegue à fase %d para liberar esta obra." % int(nl["req"]), 16, Color("ffb39a"), 3))
+		top.add_child(UiKit.label("Chegue à fase %d para liberar." % int(nl["req"]), 16, Color("ffb39a"), 3))
 		return p
 	var row := HBoxContainer.new()
 	v.add_child(row)
@@ -348,62 +387,199 @@ func _building_card(b: Dictionary) -> Control:
 
 
 func _do_build(id: String) -> void:
+	if busy:
+		return
+	var from := GameData.bld(id)
 	if not Meta.build(id):
 		Sfx.play("nope")
 		return
+	selected = id
+	scroller.scroll_vertical = 0
+	var quick := (GameData.autotest or GameData.args.has("qa")) and not GameData.args.has("novo")
+	if quick:
+		_refresh()
+		return
+	# obra: poeira e marteladas, a construção salta do chão pronta e vem a explicação
+	busy = true
+	works[id] = {"t": 0.0, "from": from}
+	_refresh()
+	var c := _spot(id) + Vector2(0, -70)
+	for i in 5:
+		Sfx.play("drum" if i % 2 == 0 else "thud", 1.2 + i * 0.08, -4.0)
+		fx.dust(c + Vector2(randf_range(-80, 80), 60), 7, 90, 34, 0.7, Color(0.9, 0.82, 0.68, 0.7), 90)
+		fx.sparks(c + Vector2(randf_range(-60, 60), randf_range(-30, 30)), Color("ffe08a"), 7, 420, 0.25)
+		await get_tree().create_timer(0.24).timeout
+	works[id]["t"] = 10.0
 	Sfx.play("upgrade")
 	Sfx.play("fanfare", 1.0, -4.0)
-	var b := Meta.building(id)
-	var c := _spot(id) + Vector2(0, -80)
+	fx.dust(c + Vector2(0, 60), 16, 140, 44, 0.9, Color(1, 0.95, 0.85, 0.7), 120)
 	fx.ring(c, UiKit.GOLD, 220, 12, 0.6)
 	fx.burst(c, Color("ffe08a"), 40, 480, 12, 0.9)
 	fx.sparkles(c, Color(1, 0.95, 0.7), 30, 140)
-	fx.text(c + Vector2(0, -120), "Restaurada!" if GameData.bld(id) == 1 else "Ampliada!", UiKit.GOLD, 40, 1.4)
-	selected = id
-	_refresh()
+	fx.text(c + Vector2(0, -120), "Restaurada!" if GameData.bld(id) == 1 else "Ampliada!", UiKit.GOLD, 44, 1.5)
+	await get_tree().create_timer(1.1).timeout
+	works.erase(id)
+	busy = false
+	if GameData.bld(id) == 1:
+		_explain(id)
+
+
+## Cartão que explica a construção: o que faz e como usar.
+func _explain(id: String) -> void:
+	var b := Meta.building(id)
+	var lv := GameData.bld(id)
+	var inf: Dictionary = INFO[id]
+	GameData.seen_story["ex_" + id] = true
+	var ex := VBoxContainer.new()
+	ex.add_theme_constant_override("separation", 6)
+	ex.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ex.add_child(UiKit.divider(700))
+	ex.add_child(UiKit.ink("Como usar", 21, UiKit.P_ACTION, HORIZONTAL_ALIGNMENT_CENTER, true))
+	ex.add_child(UiKit.wrap(UiKit.ink(str(inf["how"]), 20), 730.0))
+	var pages := [{"title": str(b["name"]), "art": Art.rect("v_%s_%d" % [id, maxi(1, lv)], Vector2(330, 310)), "text": str(inf["what"]), "extra": ex}]
+	var go := str(inf["go"])
+	Guide.open(self, pages, func():
+		if go != "" and go != tab:
+			_set_tab(go))
+
+
+## Primeira visita depois da fase 6: como funcionam os itens das fases e a colheita.
+func _welcome() -> void:
+	if GameData.autotest and not GameData.args.has("guia"):
+		return
+	if GameData.unlocked >= 7 and not GameData.seen_story.has("farm"):
+		GameData.seen_story["farm"] = true
+		GameData.save_game()
+		_farm_guide()
+	elif GameData.wool > 0 and not GameData.seen_story.has("ex_la"):
+		GameData.seen_story["ex_la"] = true
+		UiKit.tip(root, "wool", "Tem lã pronta! Toque nas ovelhas para colher.", _spot("curral") + Vector2(0, -130))
+
+
+func _farm_guide() -> void:
+	var g1 := GridContainer.new()
+	g1.columns = 5
+	g1.add_theme_constant_override("h_separation", 16)
+	g1.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	g1.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for id in ["coelho", "raposa", "corvo", "javali", "lobo_jovem"]:
+		var e: Dictionary = GameData.ENEMIES[id]
+		var c := VBoxContainer.new()
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var pc := CenterContainer.new()
+		pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		pc.add_child(Widgets.portrait(str(e["look"]), 124.0))
+		c.add_child(pc)
+		c.add_child(Widgets.tile(str(e["drop"]), str(GameData.MATERIALS[e["drop"]]["name"]).split(" ")[0], 0, 116.0, Callable(), true))
+		g1.add_child(c)
+	var ex := 7
+	var r := GameData.stage_range(ex)
+	var g2 := UiKit.hbox(26)
+	for s in [1, 3]:
+		var c2 := VBoxContainer.new()
+		c2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var sw = Widgets.Stars.new()
+		sw.count = 3
+		sw.lit = s
+		sw.star_size = 30
+		sw.custom_minimum_size = Vector2(300, 80)
+		c2.add_child(sw)
+		var rowt := UiKit.hbox(8)
+		var loot := GameData.stage_loot(ex, s)
+		for k in r:
+			rowt.add_child(Widgets.tile(k, "x%d" % int(loot[k]), 1 if s == 3 else 0, 110.0, Callable(), true))
+		c2.add_child(rowt)
+		g2.add_child(c2)
+	var g3 := UiKit.hbox(20)
+	g3.add_child(Art.rect("it_folego", Vector2(150, 150)))
+	var g3b := UiKit.button("Colheita rápida", Vector2(330, 66), false, 23, "buy")
+	g3b.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	g3b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	g3.add_child(g3b)
+	var g4 := UiKit.hbox(20)
+	g4.add_child(Widgets.tile("couro", "1/3", 2, 150.0, Callable(), true))
+	g4.add_child(UiKit.ink("▸", 50, UiKit.P_ACTION))
+	g4.add_child(Art.rect("it_couro", Vector2(130, 130)))
+	Guide.open(self, [
+		{"title": "Cada bicho, um item", "art": g1, "text": "Cada bicho solta sempre o mesmo item. Quer pelagem? Vá atrás de coelhos e raposas. A lã é a exceção: ela vem das ovelhas do Curral."},
+		{"title": "Mais estrelas, mais itens", "art": g2, "text": "Exemplo da fase 7. A quantidade é certa, sem sorteio: veja no mapa quanto cada fase rende e escolha a melhor para o que falta."},
+		{"title": "Colheita rápida", "art": g3, "text": "Já venceu a fase? Pegue os itens dela na hora, sem jogar de novo. Cada colheita gasta 1 de fôlego; você tem até 5, e 1 volta a cada 20 minutos."},
+		{"title": "Falta um item?", "art": g4, "text": "Toque no desenho de qualquer item, na Vila ou no mapa, para ver para que serve e quais fases rendem mais."},
+	])
 
 
 # ======================= aba: oficina =======================
 
 func _build_oficina(first: bool) -> void:
-	var g := _grid(1)
+	# explicação curta sempre visível no alto
+	var ip := UiKit.panel(Vector2(CARD_W, 0))
+	var iv := VBoxContainer.new()
+	iv.add_theme_constant_override("separation", 6)
+	ip.add_child(iv)
+	content.add_child(ip)
+	if GameData.bld("oficina") < 1:
+		iv.add_child(UiKit.label("A Oficina ainda está em ruínas", 24, UiKit.GOLD, 4))
+		iv.add_child(UiKit.wrap(UiKit.label("Restaure a Oficina de Oren na aba Obras. Depois, aqui você transforma itens simples em cordas, couro e consumíveis.", 17, UiKit.CREAM), 800.0))
+		var gb := UiKit.button("Ver a obra", Vector2(280, 58), true, 21)
+		gb.pressed.connect(_set_tab.bind("obras"))
+		iv.add_child(gb)
+	else:
+		iv.add_child(UiKit.wrap(UiKit.label("Junte os ingredientes e toque em Fazer. Toque num item para ver onde achá-lo.", 18, UiKit.CREAM), 800.0))
+	var groups := [["Peças para obras e melhorias", false], ["Consumíveis: escolha 1 antes de jogar", true]]
 	var i := 0
-	for r in Meta.RECIPES:
-		var card := _recipe_card(r)
-		g.add_child(card)
-		if first:
-			UiKit.pop_in(card, i * 0.03)
-		i += 1
+	for gr in groups:
+		content.add_child(UiKit.label("  " + str(gr[0]), 22, UiKit.GOLD, 4))
+		var g := _grid(1)
+		# primeiro as receitas já abertas
+		for want_open in [true, false]:
+			for r in Meta.RECIPES:
+				if (str(GameData.MATERIALS[r["out"]]["cat"]) == "booster") != bool(gr[1]) or Meta.recipe_open(r) != want_open:
+					continue
+				var card := _recipe_card(r)
+				g.add_child(card)
+				if first:
+					UiKit.pop_in(card, i * 0.03)
+				i += 1
 
 
 func _recipe_card(r: Dictionary) -> Control:
 	var out: String = r["out"]
 	var m: Dictionary = GameData.MATERIALS[out]
 	var is_booster := str(m["cat"]) == "booster"
+	var open := Meta.recipe_open(r)
 	var p := UiKit.panel(Vector2(CARD_W, 0))
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
-	p.add_child(h)
-	h.add_child(Widgets.icon(0, 18, out))
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 2)
-	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	h.add_child(v)
+	v.add_theme_constant_override("separation", 6)
+	p.add_child(v)
 	var top := HBoxContainer.new()
 	v.add_child(top)
-	top.add_child(UiKit.label(str(m["name"]), 21, m["color"].lightened(0.35), 4))
-	top.add_child(UiKit.label("   tem %d" % GameData.mat(out), 16, Color(1, 1, 1, 0.65)))
-	if is_booster:
-		var d := UiKit.label("Consumível · " + str(m["desc"]), 14, Color("bfe9a0"))
-		d.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		d.custom_minimum_size = Vector2(500, 0)
-		v.add_child(d)
-	if not Meta.recipe_open(r):
-		v.add_child(UiKit.label(Meta.need_text(r), 15, Color("ffb39a")))
+	top.add_child(UiKit.label(str(m["name"]), 23, UiKit.GOLD if open else Color(1, 1, 1, 0.6), 4))
+	top.add_child(_spacer())
+	top.add_child(UiKit.label("você tem %d" % GameData.mat(out), 17, Color(1, 1, 1, 0.75)))
+	var d := UiKit.label(str(m["desc"]) if is_booster else str(ItemInfo.USES[out]), 16, Color("bfe9a0") if is_booster else UiKit.CREAM)
+	v.add_child(UiKit.wrap(d, 800.0))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	v.add_child(h)
+	if not open:
+		var pic := Art.rect("it_" + out, Vector2(84, 84))
+		pic.modulate = Color(0.35, 0.35, 0.4)
+		h.add_child(pic)
+		var nt := UiKit.wrap(UiKit.label(Meta.need_text(r), 18, Color("ffb39a"), 3), 640.0)
+		nt.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(nt)
 		return p
-	v.add_child(_cost_row(r["in"]))
+	var ins := _cost_row(r["in"])
+	ins.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	ins.custom_minimum_size = Vector2((r["in"] as Dictionary).size() * 98.0, 0)
+	h.add_child(ins)
+	var ar := UiKit.label("▸", 40, UiKit.GOLD, 5)
+	ar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(ar)
+	h.add_child(Widgets.tile(out, "+1", 0, 104.0, _info.bind(out)))
+	h.add_child(_spacer())
 	var ok := Meta.can_craft(r)
-	var btn := UiKit.button("Fazer", Vector2(150, 60), ok, 21)
+	var btn := UiKit.button("Fazer", Vector2(190, 66), ok, 24)
 	btn.disabled = not ok
 	btn.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	btn.pressed.connect(_do_craft.bind(out, p))
@@ -412,14 +588,30 @@ func _recipe_card(r: Dictionary) -> Control:
 
 
 func _do_craft(out: String, card: Control) -> void:
+	var r := Meta.recipe_for(out)
 	if not Meta.craft(out):
 		Sfx.play("nope")
 		return
 	Sfx.play("upgrade", 1.2)
-	var c := card.get_global_rect().get_center()
-	fx.ring(c, GameData.MATERIALS[out]["color"], 160, 8, 0.4)
-	fx.sparkles(c, Color(1, 0.95, 0.7), 14, 120)
-	fx.text(c + Vector2(0, -40), "+1 " + str(GameData.MATERIALS[out]["name"]), GameData.MATERIALS[out]["color"].lightened(0.4), 30, 1.0)
+	Sfx.play("drum", 1.4, -6.0)
+	# os ingredientes voam para a peça pronta
+	var rc := card.get_global_rect()
+	var c := Vector2(rc.position.x + 60.0 + (r["in"] as Dictionary).size() * 98.0 + 60.0, rc.end.y - 80.0)
+	var i := 0
+	for k in r["in"]:
+		var ic := Widgets.icon(4 if k == "coins" else 0, 22, "" if k == "coins" else k)
+		fx.get_parent().add_child(ic)
+		ic.position = Vector2(rc.position.x + 60.0 + i * 98.0, rc.end.y - 80.0) - ic.size * 0.5
+		var tw := ic.create_tween()
+		tw.tween_property(ic, "position", c - ic.size * 0.5, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		tw.parallel().tween_property(ic, "scale", Vector2(0.4, 0.4), 0.28)
+		tw.tween_callback(ic.queue_free)
+		i += 1
+	var col: Color = GameData.MATERIALS[out]["color"]
+	fx.ring(c, col, 130, 8, 0.45)
+	fx.glow_flash(c, Color("ffe08a"), 130, 0.35)
+	fx.sparkles(c, Color(1, 0.95, 0.7), 18, 90)
+	fx.text(c + Vector2(0, -60), "+1 " + str(GameData.MATERIALS[out]["name"]), col.lightened(0.4), 32, 1.1)
 	_refresh()
 
 
@@ -538,7 +730,7 @@ func _build_missoes(first: bool) -> void:
 	ch.add_theme_constant_override("separation", 14)
 	cv.add_child(ch)
 	chest_ctrl = Control.new()
-	chest_ctrl.custom_minimum_size = Vector2(150, 120)
+	chest_ctrl.custom_minimum_size = Vector2(180, 170)
 	chest_ctrl.draw.connect(_draw_chest)
 	ch.add_child(chest_ctrl)
 	var civ := VBoxContainer.new()
@@ -552,7 +744,11 @@ func _build_missoes(first: bool) -> void:
 	bar.max_v = float(Meta.CHEST_STEP)
 	bar.set_value(float(clampi(GameData.total_stars() - (need - Meta.CHEST_STEP), 0, Meta.CHEST_STEP)), true)
 	civ.add_child(bar)
-	civ.add_child(UiKit.wrap(UiKit.label("Baú %d: %s" % [k + 1, Meta.cost_text(Meta.chest_content(k))], 15, UiKit.CREAM), 610.0))
+	var inside := UiKit.hbox(8, false)
+	civ.add_child(inside)
+	var cont := Meta.chest_content(k)
+	for ck in cont:
+		inside.add_child(Widgets.tile(ck, "x%d" % int(cont[ck]), 0, 92.0, Callable() if ck == "coins" else _info.bind(ck)))
 	var ob := UiKit.button("Abrir baú" + (" (%d)" % n_ready if n_ready > 1 else "") if n_ready > 0 else "Faltam %d estrelas" % maxi(0, need - GameData.total_stars()), Vector2(400, 60), n_ready > 0, 19)
 	ob.disabled = n_ready <= 0
 	ob.pressed.connect(_open_chest)
@@ -582,7 +778,11 @@ func _quest_row(i: int) -> Control:
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(v)
 	v.add_child(UiKit.wrap(UiKit.label(str(d["text"]), 20, UiKit.CREAM, 3), 560.0))
-	v.add_child(UiKit.wrap(UiKit.label("Recompensa: " + Meta.cost_text(d["rew"]), 15, Color("cfe8c0")), 560.0))
+	var rwr := UiKit.hbox(8, false)
+	v.add_child(rwr)
+	for k in d["rew"]:
+		rwr.add_child(Widgets.icon(4 if k == "coins" else 0, 13, "" if k == "coins" else k))
+		rwr.add_child(UiKit.label("%d  " % int(d["rew"][k]), 18, Color("cfe8c0"), 3))
 	var bar = Widgets.bar(Vector2(560, 36), Color("43c159") if d["done"] else Color("3b8cf2"))
 	bar.max_v = float(d["goal"])
 	bar.set_value(float(d["prog"]), true)
@@ -595,67 +795,47 @@ func _quest_row(i: int) -> Control:
 	return row
 
 
-func _claim(i: int, row: Control) -> void:
+func _claim(i: int, _row: Control) -> void:
 	var rew := Meta.claim_quest(i)
 	if rew.is_empty():
 		Sfx.play("nope")
 		return
-	Sfx.play("fanfare", 1.1, -2.0)
-	var c := row.get_global_rect().get_center()
-	fx.burst(c, Color("9be3a0"), 24, 380, 10, 0.7)
-	fx.text(c + Vector2(0, -30), Meta.cost_text(rew), Color("cfe8c0"), 28, 1.4)
 	_refresh()
+	if GameData.args.has("qa"):
+		return
+	RewardShow.open(self, rew, false, "Missão cumprida!")
 
 
 func _open_chest() -> void:
-	if Meta.chests_ready() <= 0 or chest_ctrl == null:
+	if Meta.chests_ready() <= 0 or busy:
 		return
-	# antecipação: o baú treme 3 vezes, cada vez mais forte
-	for i in 3:
-		chest_shake = 0.35 + 0.3 * i
-		Sfx.play("click", 0.8 + 0.15 * i, -2.0)
-		await get_tree().create_timer(0.28).timeout
-	chest_shake = 0.0
-	var c := chest_ctrl.get_global_rect().get_center()
+	var k := GameData.chests_opened + 1
 	var got := Meta.open_chest()
-	Sfx.play("win", 1.1, -4.0)
-	fx.glow_flash(c, Color("ffe08a"), 260, 0.4)
-	fx.ring(c, Color.WHITE, 240, 14, 0.5)
-	fx.burst(c, UiKit.GOLD, 50, 560, 12, 1.0)
-	var i := 0
-	for k in got:
-		var txt := "+%d %s" % [int(got[k]), "moedas" if k == "coins" else str(GameData.MATERIALS[k]["name"])]
-		var col: Color = UiKit.GOLD if k == "coins" else GameData.MATERIALS[k]["color"].lightened(0.35)
-		var ang := -PI / 2.0 + (i - (got.size() - 1) * 0.5) * 0.55
-		fx.text(c + Vector2(cos(ang), sin(ang)) * 70, txt, col, 28, 1.8, Vector2(cos(ang), sin(ang)) * 90, 0.8)
-		i += 1
-	_refresh()
+	var r = RewardShow.open(self, got, true, "Baú de Estrelas %d" % k)
+	r.auto = GameData.args.has("qa")
+	r.closed.connect(_refresh)
 
 
 func _draw_chest() -> void:
 	var ci := chest_ctrl
-	var c := ci.size * 0.5 + Vector2(0, 8)
-	var has_chest := Meta.chests_ready() > 0
+	var c := ci.size * 0.5 + Vector2(0, 64)
+	var ready_ := Meta.chests_ready() > 0
+	var hop := 0.0
 	var wob := 0.0
-	if chest_shake > 0.0:
-		wob = sin(t * 60.0) * 0.12 * chest_shake
-	elif has_chest:
-		wob = sin(t * 5.0) * 0.04
-	ci.draw_set_transform(c, wob, Vector2.ONE)
-	if has_chest:
-		ci.draw_circle(Vector2(0, -6), 64 + 4 * sin(t * 4.0), Color(1, 0.85, 0.3, 0.18))
-	ci.draw_rect(Rect2(-56, -6, 112, 52), Color("6b4423"))
-	ci.draw_rect(Rect2(-56, -6, 112, 52), Color("3a2412"), false, 3.0)
-	var lid := PackedVector2Array()
-	for k in 13:
-		var a := PI + PI * k / 12.0
-		lid.append(Vector2(cos(a) * 56, -6 + sin(a) * 30))
-	ci.draw_colored_polygon(lid, Color("8a5a30"))
-	ci.draw_rect(Rect2(-60, -10, 120, 8), Color("c9a54a"))
-	for x in [-36.0, 36.0]:
-		ci.draw_rect(Rect2(x - 5, -36, 10, 82), Color("c9a54a"))
-	ci.draw_rect(Rect2(-10, -2, 20, 22), Color("f2c94c"))
-	ci.draw_circle(Vector2(0, 8), 4, Color("3a2412"))
+	if ready_:
+		var ph := fmod(t, 1.6)
+		if ph < 0.4:
+			hop = sin(ph / 0.4 * PI) * 14.0
+			wob = sin(ph * 34.0) * 0.05
+		for i in 10:
+			var a := t * 0.5 + TAU * i / 10.0
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -50), c + Vector2(0, -50) + Vector2.from_angle(a) * 110.0, c + Vector2(0, -50) + Vector2.from_angle(a + 0.2) * 110.0]), Color(1, 0.85, 0.35, 0.16))
+	var k := 0.56
+	var tint := Color.WHITE if ready_ else Color(0.72, 0.72, 0.78)
+	ci.draw_set_transform(c + Vector2(0, -hop), wob, Vector2(k, k))
+	ci.draw_texture_rect(Art.tex("bau_base"), Rect2(-150, -236, 300, 260), false, tint)
+	ci.draw_texture_rect(Art.tex("bau_tampa"), Rect2(-150, -236, 300, 130), false, tint)
+	ci.draw_texture_rect(Art.tex("bau_fecho"), Rect2(-36, -150, 72, 80), false, tint)
 	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -675,23 +855,62 @@ func _rest() -> void:
 
 func _process(delta: float) -> void:
 	t += delta
-	# fumaça das chaminés
 	for s in smoke:
 		s["p"] += Vector2(8, -26) * delta
 		s["a"] -= delta * 0.35
 		s["r"] += delta * 5.0
 	smoke = smoke.filter(_alive)
 	if int(t * 10.0) != int((t - delta) * 10.0):
-		for b in Meta.BUILDINGS:
-			var lv := GameData.bld(b["id"])
-			if lv > 0 and (b["id"] == "estalagem" or b["id"] == "oficina") and randf() < 0.5:
-				var off := Vector2(34, -150) if b["id"] == "estalagem" else Vector2(-40, -128)
-				smoke.append({"p": _spot(b["id"]) + off, "a": 0.5, "r": 6.0})
+		for id in ["estalagem", "oficina"]:
+			if GameData.bld(id) > 0 and not works.has(id) and randf() < 0.45:
+				var off := Vector2(60, -170) if id == "estalagem" else Vector2(-55, -160)
+				smoke.append({"p": _spot(id) + off, "a": 0.55, "r": 5.0})
+	for id in works:
+		works[id]["t"] = float(works[id]["t"]) + delta
+	for f in folk:
+		_walk(f, delta)
+	for s in flock:
+		_walk(s, delta)
 	for rn in rows:
 		rn.queue_redraw()
 	scene.queue_redraw()
 	if chest_ctrl and is_instance_valid(chest_ctrl):
 		chest_ctrl.queue_redraw()
+
+
+## Moradores e ovelhas: andam, param um pouco e voltam.
+func _make_folk() -> void:
+	var names := ["nino"]
+	if GameData.bld("estalagem") > 0:
+		names.append("tome")
+	if GameData.bld("horta") > 0:
+		names.append("marta")
+	if GameData.bld("oficina") > 0:
+		names.append("ilda")
+	var i := 0
+	for n in names:
+		folk.append({"n": n, "row": i % 2, "x": 160.0 + i * 190.0, "to": 700.0 - i * 120.0, "wait": i * 0.8, "v": 34.0 + i * 5.0, "dir": 1.0, "a": 60.0, "b": 840.0, "ph": i * 1.3, "mv": 0.0})
+		i += 1
+	var cx := _spot("curral").x
+	for k in 4:
+		flock.append({"x": cx - 90.0 + k * 55.0, "to": cx, "wait": 0.6 * k, "v": 16.0 + k * 3.0, "dir": 1.0, "a": cx - 112.0, "b": cx + 104.0, "ph": k * 0.9, "mv": 0.0, "hop": 0.0})
+
+
+func _walk(f: Dictionary, delta: float) -> void:
+	if f.has("hop"):
+		f["hop"] = maxf(0.0, float(f["hop"]) - delta * 2.4)
+	if float(f["wait"]) > 0.0:
+		f["wait"] = float(f["wait"]) - delta
+		f["mv"] = 0.0
+		return
+	var dx := float(f["to"]) - float(f["x"])
+	if absf(dx) < 3.0:
+		f["wait"] = randf_range(0.8, 3.2)
+		f["to"] = randf_range(float(f["a"]), float(f["b"]))
+		return
+	f["dir"] = signf(dx)
+	f["mv"] = 1.0
+	f["x"] = float(f["x"]) + signf(dx) * float(f["v"]) * delta
 
 
 func _alive(s: Dictionary) -> bool:
@@ -715,7 +934,12 @@ func _unhandled_input(event: InputEvent) -> void:
 		var h := _building_at(event.position)
 		if h >= 0:
 			hover = h
-		if hover < 0:
+		if hover < 0 or busy:
+			hover = -1
+			return
+		if Meta.BUILDINGS[hover]["id"] == "curral" and GameData.wool > 0:
+			hover = -1
+			_collect_wool()
 			return
 		selected = Meta.BUILDINGS[hover]["id"]
 		var i := hover
@@ -728,6 +952,26 @@ func _unhandled_input(event: InputEvent) -> void:
 		if content.get_child_count() > 0 and content.get_child(0).get_child_count() > i:
 			var card: Control = content.get_child(0).get_child(i)
 			create_tween().tween_property(scroller, "scroll_vertical", int(card.position.y), 0.25).set_trans(Tween.TRANS_QUAD)
+
+
+func _collect_wool() -> void:
+	var c := _spot("curral") + Vector2(0, -60)
+	var n := Meta.collect_wool()
+	Sfx.play("sparkle", 1.2)
+	Sfx.play("coin", 0.9)
+	for s in flock:
+		s["hop"] = 1.0
+	fx.ring(c, Color.WHITE, 170, 10, 0.45)
+	for i in mini(n, 8):
+		var ic := Widgets.icon(0, 22, "la")
+		fx.get_parent().add_child(ic)
+		ic.position = c + Vector2(randf_range(-90, 90), randf_range(-10, 30)) - ic.size * 0.5
+		var tw := ic.create_tween()
+		tw.tween_property(ic, "position", ic.position + Vector2(0, -80), 0.25 + i * 0.03).set_ease(Tween.EASE_OUT)
+		tw.tween_property(ic, "position", res_box.position + Vector2(200, 20), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_callback(ic.queue_free)
+	fx.text(c + Vector2(0, -90), "+%d Lã" % n, Color.WHITE, 44, 1.3)
+	_refresh()
 
 
 func _draw_scene() -> void:
@@ -746,16 +990,51 @@ func _draw_scene() -> void:
 		if pk[1] > 150:
 			var p := Vector2(pk[0], hz - 40 - pk[1])
 			d.draw_colored_polygon(PackedVector2Array([p, p + Vector2(24, 32), p + Vector2(8, 24), p + Vector2(-6, 36), p + Vector2(-22, 32)]), Color("eef4fa"))
+	# sol com raios suaves
+	var sun := Vector2(108, HEAD_H + 58.0)
+	for k in 5:
+		d.draw_circle(sun, 30.0 + k * 16.0 + sin(t * 1.2 + k) * 3.0, Color(1, 0.95, 0.7, 0.12))
+	d.draw_circle(sun, 27.0, Color("fff3b8"))
 	for i in 3:
 		var cx := fmod(120.0 + i * 380.0 + t * (8.0 + i * 2.0), 1100.0) - 100.0
-		for k in 3:
-			d.draw_circle(Vector2(cx + k * 26, HEAD_H + 44.0 + (i % 2) * 30.0 - (k % 2) * 10), 22 - (k % 2) * 4, Color(1, 1, 1, 0.75))
-	_hill(d, hz - 62, 20, 0.008, Color("7fb36a"), 0.0, hz + 10)
-	_hill(d, hz - 20, 14, 0.011, Color("5f9a50"), 2.0, hz + 10)
-	d.draw_rect(Rect2(0, hz, 900, SCENE_H - hz), Color("4e8a44"))
+		var cy := HEAD_H + 44.0 + (i % 2) * 34.0
+		d.draw_circle(Vector2(cx + 26, cy + 8), 24, Color(0.82, 0.9, 0.96, 0.8))
+		for k in 4:
+			d.draw_circle(Vector2(cx + k * 24, cy - (k % 2) * 12), 20 + (k % 3) * 4, Color(1, 1, 1, 0.92))
+	# pássaros
+	for i in 4:
+		var bx := fmod(i * 60.0 + (float(i) / 2.0) * 340.0 + t * 42.0, 1200.0) - 140.0
+		var by := HEAD_H + 60.0 + (i % 3) * 22.0 + sin(t * 1.4 + i) * 9.0
+		var wing := sin(t * 9.0 + i * 1.7) * 9.0
+		d.draw_polyline(PackedVector2Array([Vector2(bx - 13, by - wing), Vector2(bx, by), Vector2(bx + 13, by - wing)]), Color("3b4a5c"), 3.5, true)
+	_hill(d, hz - 62, 20, 0.008, Color("8fc47a"), 0.0, hz + 10)
+	for tr in [[40, 0], [250, 1], [330, 1], [590, 0], [650, 1], [868, 1]]:
+		_tree(d, Vector2(tr[0], hz - 44 + sin(tr[0] * 0.02) * 8), 0.62, int(tr[1]), float(tr[0]))
+	_hill(d, hz - 20, 14, 0.011, Color("74b05e"), 2.0, hz + 10)
+	d.draw_polygon(PackedVector2Array([Vector2(0, hz), Vector2(900, hz), Vector2(900, SCENE_H), Vector2(0, SCENE_H)]),
+		PackedColorArray([Color("6aa955"), Color("6aa955"), Color("4a8a3e"), Color("4a8a3e")]))
+	# estradas de terra com borda
 	for k in 2:
-		var y: float = row_y[k] + 26.0
-		d.draw_polyline(PackedVector2Array([Vector2(0, y), Vector2(230, y - 8), Vector2(450, y + 6), Vector2(680, y - 6), Vector2(900, y + 4)]), Color("b8955a") if k == 1 else Color("a08850"), 16, true)
+		var y: float = row_y[k] + 18.0
+		var path := PackedVector2Array()
+		for i in 19:
+			path.append(Vector2(i * 50.0, y + sin(i * 0.8 + k * 2.0) * 6.0))
+		d.draw_polyline(path, Color("9a7a48"), 36, true)
+		d.draw_polyline(path, Color("cda868"), 28, true)
+		for i in 16:
+			d.draw_circle(Vector2(20 + i * 57.0, y + sin(i * 2.7) * 9.0), 3.0, Color("b08c52"))
+	# moitas e flores do gramado (posições fixas)
+	for i in 26:
+		var gx := fmod(i * 137.5, 900.0)
+		var gy: float = row_y[0] + 62.0 + fmod(i * 53.0, maxf(30.0, SCENE_H - row_y[0] - 76.0))
+		var sw := sin(t * 1.8 + i) * 2.0
+		if i % 3 == 0:
+			d.draw_line(Vector2(gx, gy), Vector2(gx + sw, gy - 11), Color("3f7a36"), 2.5)
+			d.draw_circle(Vector2(gx + sw, gy - 13), 5, [Color("ff8fb0"), Color("ffe08a"), Color("ffffff")][i % 9 / 3])
+			d.draw_circle(Vector2(gx + sw, gy - 13), 2, Color("e2a02c"))
+		else:
+			for q in 3:
+				d.draw_line(Vector2(gx + q * 4 - 4, gy), Vector2(gx + q * 7 - 7 + sw, gy - 10), Color("3f7a36"), 2.5)
 	# cabeçalho e fundo dos painéis
 	d.draw_rect(Rect2(0, 0, 900, HEAD_H), Color(0.05, 0.09, 0.07, 0.94))
 	d.draw_rect(Rect2(0, HEAD_H - 4, 900, 4), Color("c9a54a"))
@@ -763,40 +1042,151 @@ func _draw_scene() -> void:
 	d.draw_rect(Rect2(0, SCENE_H, 900, 3), Color("c9a54a"))
 
 
+func _tree(d: Node2D, p: Vector2, s: float, kind: int, ph: float) -> void:
+	var tx := Art.tex("v_arvore" if kind == 0 else "v_pinheiro")
+	var w := 120.0 if kind == 0 else 90.0
+	d.draw_set_transform(p, sin(t * 0.9 + ph) * 0.02, Vector2(s, s))
+	d.draw_texture_rect(tx, Rect2(-w * 0.5, -144, w, 150), false)
+	d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
 ## Uma fileira de construções. O nó da fileira já está posicionado: aqui o chão é BASE_Y.
 func _draw_row(k: int) -> void:
 	var d: Node2D = rows[k]
 	for i in Meta.BUILDINGS.size():
 		var b: Dictionary = Meta.BUILDINGS[i]
-		if int(SPOT[b["id"]][0]) != k:
+		var id: String = b["id"]
+		if int(SPOT[id][0]) != k:
+			continue
+		var x := float(SPOT[id][1])
+		var lv := GameData.bld(id)
+		var st := Meta.build_state(b)
+		if id == selected and not works.has(id):
+			for q in 4:
+				d.draw_circle(Vector2(x, BASE_Y - 70), 70.0 + q * 18.0, Color(1, 0.95, 0.6, 0.07))
+		_draw_building(d, id, x, lv)
+		if works.has(id):
+			continue
+		if st == "ok":
+			_bubble(d, Vector2(x + 72, BASE_Y - (150 if k == 0 else 118)), i, "!")
+		if id == "curral" and GameData.wool > 0:
+			_bubble(d, Vector2(x - 62, BASE_Y - 128), i, "la")
+	for f in folk:
+		if int(f["row"]) == k:
+			_draw_folk(d, f)
+	for b in Meta.BUILDINGS:
+		if int(SPOT[b["id"]][0]) != k or works.has(b["id"]):
 			continue
 		var x := float(SPOT[b["id"]][1])
 		var lv := GameData.bld(b["id"])
-		var st := Meta.build_state(b)
-		if b["id"] == selected:
-			d.draw_circle(Vector2(x, BASE_Y - 60), 120, Color(1, 0.95, 0.6, 0.16))
-		match str(b["id"]):
-			"estalagem": _draw_inn(d, x, lv)
-			"oficina": _draw_workshop(d, x, lv)
-			"horta": _draw_garden(d, x, lv)
-			"curral": _draw_pen(d, x, lv)
-			"campo": _draw_range(d, x, lv)
-			"torre":
-				# a torre é alta: um pouco menor para não entrar no cabeçalho
-				d.draw_set_transform(Vector2(x, BASE_Y) * 0.2, 0.0, Vector2(0.8, 0.8))
-				_draw_tower(d, x, lv)
-				d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-		if st == "ok":
-			var by := BASE_Y - (150 if k == 0 else 112) - absf(sin(t * 4.0 + i)) * 10
-			d.draw_circle(Vector2(x, by), 25, Color("2a1d0a"))
-			d.draw_circle(Vector2(x, by), 21, UiKit.GOLD)
-			_txt(d, Vector2(x, by + 11), "!", 32, Color("2a1d0a"), false)
-		var info := "Nível %d" % lv if lv > 0 else ("ruína" if st != "locked" else "na fase %d" % int(Meta.next_level(b).get("req", 0)))
+		var locked := Meta.build_state(b) == "locked"
+		var info := "Nível %d" % lv if lv > 0 else ("em ruínas" if not locked else "na fase %d" % int(Meta.next_level(b).get("req", 0)))
 		_txt(d, Vector2(x, BASE_Y + 34), str(b["name"]), 26, Color.WHITE if lv > 0 else Color(1, 1, 1, 0.85), true)
-		_txt(d, Vector2(x, BASE_Y + 62), info, 23, Color("ffe08a") if lv > 0 else Color(1, 1, 1, 0.7), true)
+		_txt(d, Vector2(x, BASE_Y + 62), info, 23, Color("ffe08a") if lv > 0 else Color(1, 1, 1, 0.75), true)
 	if k == 1:
 		for s in smoke:
-			d.draw_circle(s["p"] - d.position, float(s["r"]), Color(0.92, 0.92, 0.95, float(s["a"])))
+			d.draw_circle(s["p"] - d.position, float(s["r"]), Color(0.95, 0.95, 0.98, float(s["a"])))
+
+
+## Balão que pede um toque (obra disponível ou lã pronta).
+func _bubble(d: Node2D, p: Vector2, i: int, what: String) -> void:
+	p.y -= absf(sin(t * 3.4 + i)) * 10.0
+	d.draw_colored_polygon(PackedVector2Array([p + Vector2(-9, 26), p + Vector2(9, 26), p + Vector2(0, 44)]), Color("3a2312"))
+	d.draw_circle(p, 34, Color("3a2312"))
+	d.draw_circle(p, 29, UiKit.GOLD if what == "!" else Color("fff8e6"))
+	if what == "!":
+		_txt(d, p + Vector2(0, 13), "!", 38, Color("3a2312"), false)
+	else:
+		d.draw_texture_rect(Art.tex("it_la"), Rect2(p - Vector2(24, 26), Vector2(48, 48)), false)
+		_txt(d, p + Vector2(0, -40), "%d/%d" % [GameData.wool, Meta.wool_cap()], 22, Color.WHITE, true)
+
+
+## Construção ilustrada (art/v_<id>_<nível>.svg) com as partes vivas por cima.
+func _draw_building(d: Node2D, id: String, x: float, lv: int) -> void:
+	var s := Vector2.ONE
+	var off := Vector2.ZERO
+	var show_lv := lv
+	if works.has(id):
+		var w: Dictionary = works[id]
+		var wt := float(w["t"])
+		if wt < 10.0:
+			show_lv = int(w["from"])
+			off.x = sin(wt * 60.0) * 3.0
+		else:
+			# salta do chão com mola
+			var q := clampf((wt - 10.0) / 0.7, 0.0, 1.0)
+			var e := 1.0 - pow(2.0, -9.0 * q) * cos(q * 15.0)
+			s = Vector2(2.0 - lerpf(1.55, 1.0, e), lerpf(0.35, 1.0, e))
+	if s == Vector2.ONE and show_lv > 0:
+		s.y = 1.0 + sin(t * 1.6 + x) * 0.006
+	var tx := Art.tex("v_%s_%d" % [id, show_lv])
+	var k := 1.0 if id != "torre" else 0.94
+	d.draw_set_transform(Vector2(x, BASE_Y) + off, 0.0, s * k)
+	d.draw_texture_rect(tx, Rect2(-130, -226, 260, 250), false)
+	d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if show_lv <= 0 or works.has(id):
+		return
+	var fl := 0.5 + 0.5 * sin(t * 7.0 + sin(t * 3.1) * 2.0)
+	match id:
+		"estalagem":
+			for wx in [-60.0, 0.0, 60.0]:
+				d.draw_circle(Vector2(x + wx, BASE_Y - 91), 22, Color(1, 0.85, 0.4, 0.1 + 0.05 * fl))
+		"oficina":
+			for q in 3:
+				d.draw_circle(Vector2(x - 10, BASE_Y - 12), 22.0 + q * 14.0, Color(1, 0.55, 0.15, 0.1 + 0.08 * fl))
+			for q in 4:
+				var ph := fmod(t * 0.9 + q * 0.25, 1.0)
+				d.draw_circle(Vector2(x - 24 + q * 10 + sin(t * 3 + q) * 4, BASE_Y - 16 - ph * 44.0), 2.6 * (1.0 - ph) + 0.6, Color(1, 0.75, 0.3, 1.0 - ph))
+		"horta":
+			# borboletas
+			for q in 2:
+				var bp := Vector2(x + sin(t * 0.7 + q * 2.6) * 80.0, BASE_Y - 88 + cos(t * 1.3 + q) * 20.0)
+				var wg := absf(sin(t * 12.0 + q)) * 8.0 + 2.0
+				var bc: Color = [Color("ffd34f"), Color("9fd4ff")][q]
+				d.draw_circle(bp + Vector2(-wg * 0.6, 0), 5, bc)
+				d.draw_circle(bp + Vector2(wg * 0.6, 0), 5, bc)
+				d.draw_line(bp + Vector2(0, -5), bp + Vector2(0, 6), Color("3a2312"), 2.0)
+		"curral":
+			for q in mini(2 * show_lv, flock.size()):
+				_draw_sheep(d, flock[q], q)
+			d.draw_texture_rect(Art.tex("v_cerca"), Rect2(x - 130, BASE_Y - 34, 260, 60), false)
+		"torre":
+			var tp := Vector2(x, BASE_Y - (190 if show_lv == 1 else 158))
+			for q in 4:
+				d.draw_circle(tp, 14.0 + q * 11.0, Color(1, 0.65, 0.2, 0.12 + 0.06 * fl))
+			d.draw_colored_polygon(PackedVector2Array([tp + Vector2(-11, 10), tp + Vector2(-8, -6), tp + Vector2(sin(t * 8.0) * 4.0, -24 - 6 * fl), tp + Vector2(8, -6), tp + Vector2(11, 10)]), Color("ff8a2a"))
+			d.draw_colored_polygon(PackedVector2Array([tp + Vector2(-6, 10), tp + Vector2(sin(t * 9.0) * 2.0, -10 - 4 * fl), tp + Vector2(6, 10)]), Color("ffe08a"))
+
+
+func _draw_folk(d: Node2D, f: Dictionary) -> void:
+	var p := Vector2(float(f["x"]), BASE_Y + 22.0)
+	var mv := float(f["mv"])
+	var st := sin(t * 9.0 + float(f["ph"])) * 7.0 * mv
+	d.draw_set_transform(p, 0.0, Vector2(1, 0.3))
+	d.draw_circle(Vector2.ZERO, 17, Color(0, 0, 0, 0.25))
+	d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	for q in [-1.0, 1.0]:
+		var a := p + Vector2(q * 5.0, -13)
+		var b := p + Vector2(q * 5.0 + st * q, -1)
+		d.draw_line(a, b, Color("3a2312"), 8.0)
+		d.draw_line(a, b, Color("6b4a30"), 4.5)
+	var bob := absf(st) * 0.28 + (0.0 if mv > 0.0 else sin(t * 2.0 + float(f["ph"])) * 1.0)
+	var small := 0.82 if f["n"] == "nino" else 1.0
+	d.draw_set_transform(p + Vector2(0, -8 - bob), 0.0, Vector2(float(f["dir"]) * small, small))
+	d.draw_texture_rect(Art.tex("v_gente_" + str(f["n"])), Rect2(-26, -52, 52, 56), false)
+	d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+func _draw_sheep(d: Node2D, s: Dictionary, q: int) -> void:
+	var y := BASE_Y - 2.0 - (q % 2) * 12.0 - sin(float(s["hop"]) * PI) * 26.0
+	var x := float(s["x"])
+	var st := sin(t * 10.0 + float(s["ph"])) * 4.0 * float(s["mv"])
+	for lx in [-11.0, -4.0, 8.0, 14.0]:
+		d.draw_line(Vector2(x + lx, y - 10), Vector2(x + lx + (st if int(lx) % 2 == 0 else -st), y + 2), Color("3a2312"), 4.5)
+	var graze := 0.0 if float(s["mv"]) > 0.0 else maxf(0.0, sin(t * 1.1 + q * 2.0)) * 0.12
+	d.draw_set_transform(Vector2(x, y - 18), graze * float(s["dir"]), Vector2(float(s["dir"]), 1.0) * (1.05 if GameData.wool > 0 else 0.92))
+	d.draw_texture_rect(Art.tex("v_ovelha"), Rect2(-30, -24, 64, 48), false)
+	d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _hill(d: Node2D, base_y: float, amp: float, freq: float, col: Color, ph: float, floor_y: float) -> void:
@@ -812,248 +1202,5 @@ func _txt(d: Node2D, p: Vector2, s: String, fs: int, col: Color, outline: bool) 
 	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var pos := Vector2(p.x - w * 0.5, p.y)
 	if outline:
-		d.draw_string_outline(font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 5, Color(0, 0, 0, 0.75))
+		d.draw_string_outline(font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 7, Color(0, 0, 0, 0.75))
 	d.draw_string(font, pos, s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, col)
-
-
-func _q(d: Node2D, pts: Array, col: Color) -> void:
-	var pa := PackedVector2Array(pts)
-	d.draw_colored_polygon(pa, col)
-
-
-func _shadow(d: Node2D, x: float, w: float) -> void:
-	_q(d, [Vector2(x - w, BASE_Y + 4), Vector2(x + w, BASE_Y + 4), Vector2(x + w * 0.9, BASE_Y + 12), Vector2(x - w * 0.9, BASE_Y + 12)], Color(0, 0, 0, 0.2))
-
-
-## Parede de pedra; ruined = metade da altura com borda quebrada.
-func _wall(d: Node2D, r: Rect2, ruined: bool) -> void:
-	var stone := Color("b9b2a3") if not ruined else Color("8d877c")
-	if ruined:
-		var top := r.position.y + r.size.y * 0.45
-		var pts := [Vector2(r.position.x, r.end.y), Vector2(r.position.x, top + 10)]
-		var n := 6
-		for k in range(1, n):
-			pts.append(Vector2(r.position.x + r.size.x * k / n, top + (18.0 if k % 2 == 0 else -4.0)))
-		pts.append(Vector2(r.end.x, top + 26))
-		pts.append(Vector2(r.end.x, r.end.y))
-		_q(d, pts, stone)
-		# pedras caídas e musgo
-		d.draw_circle(Vector2(r.end.x + 12, r.end.y - 4), 7, stone.darkened(0.2))
-		d.draw_circle(Vector2(r.position.x - 8, r.end.y - 3), 5, stone.darkened(0.2))
-		d.draw_circle(Vector2(r.position.x + 10, top + 14), 6, Color("5e8a3e"))
-		return
-	d.draw_rect(r, stone)
-	for row in int(r.size.y / 14.0):
-		var y := r.position.y + 14.0 * (row + 1)
-		d.draw_line(Vector2(r.position.x, y), Vector2(r.end.x, y), stone.darkened(0.15), 1.0)
-	d.draw_rect(r, stone.darkened(0.4), false, 2.0)
-
-
-func _roof(d: Node2D, x: float, y: float, w: float, h: float, col: Color) -> void:
-	_q(d, [Vector2(x - w, y), Vector2(x + w, y), Vector2(x, y - h)], col)
-	d.draw_line(Vector2(x - w, y), Vector2(x, y - h), col.darkened(0.3), 3.0, true)
-	d.draw_line(Vector2(x + w, y), Vector2(x, y - h), col.darkened(0.3), 3.0, true)
-
-
-func _window(d: Node2D, p: Vector2, lit: bool) -> void:
-	var glow := 0.85 + 0.15 * sin(t * 3.0 + p.x)
-	d.draw_rect(Rect2(p, Vector2(18, 16)), Color(1, 0.86, 0.45, glow) if lit else Color("3a3328"))
-	d.draw_line(p + Vector2(9, 0), p + Vector2(9, 16), Color("5a3a26"), 2.0)
-
-
-func _beams(d: Node2D, x: float, y: float, w: float) -> void:
-	# andaime/vigas soltas de uma ruína
-	d.draw_line(Vector2(x - w, y), Vector2(x + w * 0.3, y - 60), Color("6b4423"), 5.0)
-	d.draw_line(Vector2(x + w * 0.6, y), Vector2(x - w * 0.1, y - 48), Color("5a3a1e"), 4.0)
-
-
-func _draw_inn(d: Node2D, x: float, lv: int) -> void:
-	_shadow(d, x, 90)
-	var r := Rect2(x - 80, BASE_Y - 110, 160, 110)
-	if lv == 0:
-		_wall(d, r, true)
-		_beams(d, x, BASE_Y - 40, 70)
-		return
-	_wall(d, r, false)
-	_roof(d, x, BASE_Y - 108, 98, 64, Color("d8b35a") if lv == 1 else Color("9b4a34"))
-	d.draw_rect(Rect2(x + 24, BASE_Y - 176, 20, 40), Color("8d877c"))
-	d.draw_rect(Rect2(x - 14, BASE_Y - 48, 28, 48), Color("5a3a26"))
-	_window(d, Vector2(x - 60, BASE_Y - 92), true)
-	_window(d, Vector2(x + 40, BASE_Y - 92), true)
-	_window(d, Vector2(x - 60, BASE_Y - 44), true)
-	# placa com caneca
-	d.draw_line(Vector2(x + 80, BASE_Y - 70), Vector2(x + 112, BASE_Y - 70), Color("5a3a26"), 3.0)
-	var sw := sin(t * 2.0) * 3.0
-	d.draw_rect(Rect2(x + 94 + sw, BASE_Y - 66, 30, 22), Color("c9a054"))
-	d.draw_rect(Rect2(x + 102 + sw, BASE_Y - 62, 12, 14), Color("f5ecd7"))
-	if lv >= 2:
-		# varanda e flores
-		for k in 5:
-			d.draw_circle(Vector2(x - 70 + k * 12, BASE_Y - 2), 5, [Color("e5484d"), Color("f2c037"), Color("a56ef0")][k % 3])
-		d.draw_rect(Rect2(x - 100, BASE_Y - 30, 20, 30), Color("8a5a34"))
-
-
-func _draw_workshop(d: Node2D, x: float, lv: int) -> void:
-	_shadow(d, x, 100)
-	var r := Rect2(x - 90, BASE_Y - 92, 180, 92)
-	if lv == 0:
-		_wall(d, r, true)
-		_beams(d, x - 20, BASE_Y - 30, 80)
-		d.draw_rect(Rect2(x + 30, BASE_Y - 20, 30, 20), Color("4a4a48"))
-		return
-	_wall(d, r, false)
-	_roof(d, x, BASE_Y - 90, 108, 56, Color("6b4423"))
-	d.draw_rect(Rect2(x - 50, BASE_Y - 140, 18, 40), Color("8d877c"))
-	d.draw_rect(Rect2(x - 26, BASE_Y - 62, 52, 62), Color("4a3020"))
-	d.draw_arc(Vector2(x, BASE_Y - 62), 26, PI, TAU, 16, Color("4a3020"), 6.0)
-	# brasa da forja
-	var g := 0.6 + 0.4 * sin(t * 6.0)
-	d.draw_circle(Vector2(x, BASE_Y - 16), 10, Color(1, 0.5, 0.15, g))
-	_window(d, Vector2(x + 48, BASE_Y - 70), true)
-	# arcos pendurados
-	for k in mini(lv, 3):
-		var ax := x - 76 + k * 14
-		d.draw_arc(Vector2(ax, BASE_Y - 50), 18, -PI / 2.0 - 0.9, -PI / 2.0 + 0.9, 10, Color("8a5a30"), 3.0)
-	if lv >= 2:
-		d.draw_rect(Rect2(x + 96, BASE_Y - 34, 34, 34), Color("a8794a"))
-		d.draw_circle(Vector2(x + 113, BASE_Y - 17), 11, Color("c8a064"))
-	if lv >= 3:
-		var fl := sin(t * 3.0) * 6.0
-		d.draw_line(Vector2(x, BASE_Y - 146), Vector2(x, BASE_Y - 196), Color("5a3a26"), 3.0)
-		_q(d, [Vector2(x, BASE_Y - 196), Vector2(x + 40, BASE_Y - 186 + fl), Vector2(x, BASE_Y - 174)], Color("2f5a3a"))
-
-
-func _draw_garden(d: Node2D, x: float, lv: int) -> void:
-	_shadow(d, x, 100)
-	_q(d, [Vector2(x - 100, BASE_Y), Vector2(x + 100, BASE_Y), Vector2(x + 84, BASE_Y - 46), Vector2(x - 84, BASE_Y - 46)], Color("7a5230"))
-	for row in 3:
-		var y := BASE_Y - 8 - row * 15
-		d.draw_line(Vector2(x - 92 + row * 6, y), Vector2(x + 92 - row * 6, y), Color("5a3a1e"), 3.0)
-		for k in 7:
-			var px := x - 78 + k * 26 + row * 3
-			if lv == 0:
-				if (k + row) % 3 == 0:
-					d.draw_line(Vector2(px, y), Vector2(px + 4, y - 10), Color("8a8a40"), 2.0)
-			else:
-				var sway := sin(t * 2.0 + k + row) * 2.0
-				d.draw_circle(Vector2(px + sway, y - 7), 7, Color("4fa64a"))
-				if lv >= 2 and (k + row) % 2 == 0:
-					d.draw_circle(Vector2(px + sway, y - 9), 4, [Color("e5484d"), Color("f2a03a"), Color("f2c037")][(k + row) % 3])
-	# cerca
-	for k in 9:
-		var fx2 := x - 104 + k * 26
-		var broken := lv == 0 and k % 3 == 1
-		d.draw_line(Vector2(fx2, BASE_Y + 2), Vector2(fx2 + (12.0 if broken else 0.0), BASE_Y - (14.0 if broken else 28.0)), Color("8a5a34"), 4.0)
-	if lv > 0:
-		d.draw_line(Vector2(x - 104, BASE_Y - 20), Vector2(x + 104, BASE_Y - 20), Color("8a5a34"), 3.0)
-		# espantalho
-		d.draw_line(Vector2(x + 70, BASE_Y - 40), Vector2(x + 70, BASE_Y - 110), Color("6b4423"), 4.0)
-		d.draw_line(Vector2(x + 46, BASE_Y - 90), Vector2(x + 94, BASE_Y - 90), Color("6b4423"), 4.0)
-		d.draw_circle(Vector2(x + 70, BASE_Y - 116), 12, Color("d8b35a"))
-		_q(d, [Vector2(x + 52, BASE_Y - 122), Vector2(x + 88, BASE_Y - 122), Vector2(x + 70, BASE_Y - 142)], Color("c9a054"))
-	else:
-		d.draw_line(Vector2(x + 50, BASE_Y - 30), Vector2(x + 90, BASE_Y - 60), Color("6b4423"), 4.0)
-
-
-func _draw_pen(d: Node2D, x: float, lv: int) -> void:
-	_shadow(d, x, 100)
-	# celeiro
-	var r := Rect2(x - 40, BASE_Y - 96, 100, 96)
-	if lv == 0:
-		_q(d, [Vector2(x - 40, BASE_Y), Vector2(x - 40, BASE_Y - 50), Vector2(x + 10, BASE_Y - 70), Vector2(x + 60, BASE_Y - 40), Vector2(x + 60, BASE_Y)], Color("7a3a2a"))
-		_beams(d, x + 20, BASE_Y - 20, 50)
-	else:
-		d.draw_rect(r, Color("a84a34"))
-		_roof(d, x + 10, BASE_Y - 94, 62, 44, Color("5a3a26"))
-		d.draw_rect(Rect2(x - 6, BASE_Y - 56, 32, 56), Color("e8dcc0"))
-		d.draw_line(Vector2(x - 6, BASE_Y - 56), Vector2(x + 26, BASE_Y), Color("a84a34"), 3.0)
-		d.draw_line(Vector2(x + 26, BASE_Y - 56), Vector2(x - 6, BASE_Y), Color("a84a34"), 3.0)
-	# cerca
-	for k in 8:
-		var px := x - 104 + k * 30
-		var broken := lv == 0 and k % 2 == 1
-		if not broken:
-			d.draw_line(Vector2(px, BASE_Y + 4), Vector2(px, BASE_Y - 26), Color("c9a27e"), 4.0)
-	if lv > 0:
-		d.draw_line(Vector2(x - 104, BASE_Y - 18), Vector2(x + 106, BASE_Y - 18), Color("c9a27e"), 3.0)
-		d.draw_line(Vector2(x - 104, BASE_Y - 6), Vector2(x + 106, BASE_Y - 6), Color("c9a27e"), 3.0)
-		# ovelhas (Dona Lã, Neve, Bolinha...)
-		var n := 2 if lv == 1 else 4
-		for k in n:
-			var sx := x - 80 + fmod(k * 47.0 + t * (6.0 + k * 2.0), 70.0) + (k % 2) * 10
-			var sy := BASE_Y - 14 + (k % 2) * 6
-			_sheep(d, Vector2(sx, sy), 1.0 if k > 0 else 1.15)
-	else:
-		d.draw_line(Vector2(x - 104, BASE_Y - 18), Vector2(x - 20, BASE_Y - 4), Color("c9a27e"), 3.0)
-
-
-func _sheep(d: Node2D, p: Vector2, s: float) -> void:
-	for k in 4:
-		d.draw_circle(p + Vector2(-8 + k * 6, -6 - (k % 2) * 3) * s, 7 * s, Color("f4f1e6"))
-	d.draw_circle(p + Vector2(14, -6) * s, 5 * s, Color("3a3328"))
-	d.draw_line(p + Vector2(-6, 0) * s, p + Vector2(-6, 6) * s, Color("3a3328"), 2.0)
-	d.draw_line(p + Vector2(6, 0) * s, p + Vector2(6, 6) * s, Color("3a3328"), 2.0)
-
-
-func _draw_range(d: Node2D, x: float, lv: int) -> void:
-	_shadow(d, x, 100)
-	var n := 1 if lv <= 1 else (2 if lv == 2 else 3)
-	if lv == 0:
-		# postes caídos e palha espalhada
-		d.draw_line(Vector2(x - 60, BASE_Y), Vector2(x - 10, BASE_Y - 24), Color("6b4423"), 6.0)
-		d.draw_line(Vector2(x + 20, BASE_Y), Vector2(x + 70, BASE_Y - 8), Color("6b4423"), 6.0)
-		d.draw_circle(Vector2(x + 40, BASE_Y - 10), 16, Color("b8955a"))
-		d.draw_circle(Vector2(x - 30, BASE_Y - 6), 10, Color("b8955a"))
-		return
-	for k in n:
-		var tx := x - 60 + k * 60.0 if n > 1 else x
-		var sw := sin(t * 1.6 + k) * 0.08 if lv >= 2 else 0.0
-		d.draw_line(Vector2(tx, BASE_Y), Vector2(tx, BASE_Y - 60), Color("6b4423"), 5.0)
-		d.draw_set_transform(Vector2(tx, BASE_Y - 80), sw, Vector2.ONE)
-		d.draw_circle(Vector2.ZERO, 24, Color("d8b35a"))
-		d.draw_circle(Vector2.ZERO, 18, Color("f5ecd7"))
-		d.draw_circle(Vector2.ZERO, 12, Color("e5484d"))
-		d.draw_circle(Vector2.ZERO, 5, Color("f2c037"))
-		d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	# fardo de palha e flechas no chão
-	d.draw_rect(Rect2(x + 60, BASE_Y - 24, 40, 24), Color("d8b35a"))
-	d.draw_line(Vector2(x + 72, BASE_Y - 24), Vector2(x + 86, BASE_Y - 44), Color("e5484d"), 2.0)
-	if lv >= 3:
-		for k in 3:
-			var fl := sin(t * 3.0 + k) * 5.0
-			var bx := x - 90 + k * 90
-			d.draw_line(Vector2(bx, BASE_Y), Vector2(bx, BASE_Y - 130), Color("5a3a26"), 3.0)
-			_q(d, [Vector2(bx, BASE_Y - 130), Vector2(bx + 30, BASE_Y - 122 + fl), Vector2(bx, BASE_Y - 110)], Color("2f5a3a"))
-
-
-func _draw_tower(d: Node2D, x: float, lv: int) -> void:
-	_shadow(d, x, 80)
-	# morrinho
-	_q(d, [Vector2(x - 120, BASE_Y + 6), Vector2(x - 60, BASE_Y - 22), Vector2(x + 60, BASE_Y - 22), Vector2(x + 120, BASE_Y + 6)], Color("5f9a50"))
-	var top := BASE_Y - 230.0
-	if lv == 0:
-		_q(d, [Vector2(x - 44, BASE_Y - 20), Vector2(x - 40, top + 90), Vector2(x - 18, top + 70), Vector2(x - 2, top + 100), Vector2(x + 22, top + 80), Vector2(x + 40, top + 120), Vector2(x + 44, BASE_Y - 20)], Color("8d877c"))
-		d.draw_rect(Rect2(x - 10, BASE_Y - 70, 20, 50), Color("3a3328"))
-		for k in 4:
-			d.draw_circle(Vector2(x - 30 + k * 18, top + 112 + (k % 2) * 30), 8, Color("5e8a3e"))
-		# a pena quebrada de Oren nas pedras
-		d.draw_line(Vector2(x + 26, top + 96), Vector2(x + 40, top + 84), Color("c9ccd2"), 3.0)
-		return
-	d.draw_rect(Rect2(x - 40, top + 40, 80, BASE_Y - 20 - top - 40), Color("b9b2a3"))
-	for row in 9:
-		d.draw_line(Vector2(x - 40, top + 60 + row * 18), Vector2(x + 40, top + 60 + row * 18), Color("9a9384"), 1.0)
-	for k in 4:
-		d.draw_rect(Rect2(x - 48 + k * 26, top + 22, 18, 22), Color("b9b2a3"))
-	d.draw_rect(Rect2(x - 50, top + 38, 100, 8), Color("8d877c"))
-	d.draw_rect(Rect2(x - 10, BASE_Y - 70, 20, 50), Color("5a3a26"))
-	_window(d, Vector2(x - 9, top + 80), true)
-	# farol dos Vigias
-	var g := 0.6 + 0.4 * sin(t * 5.0)
-	d.draw_circle(Vector2(x, top + 14), 30, Color(1, 0.7, 0.25, 0.18 * g))
-	d.draw_circle(Vector2(x, top + 14), 10 + 3 * g, Color(1, 0.65, 0.2, 0.9))
-	d.draw_circle(Vector2(x, top + 12), 5, Color(1, 0.95, 0.6))
-	if lv >= 2:
-		var fl := sin(t * 3.0) * 6.0
-		d.draw_line(Vector2(x + 36, top + 22), Vector2(x + 36, top - 30), Color("5a3a26"), 3.0)
-		_q(d, [Vector2(x + 36, top - 30), Vector2(x + 82, top - 20 + fl), Vector2(x + 36, top - 6)], Color("2f5a3a"))
-		d.draw_line(Vector2(x + 52, top - 20 + fl * 0.6), Vector2(x + 66, top - 14 + fl * 0.8), Color("c9ccd2"), 3.0)

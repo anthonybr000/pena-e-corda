@@ -177,6 +177,11 @@ func anticipate(on: bool) -> void:
 	tw.tween_property(self, "a_ant", 1.0 if on else 0.0, 0.28 if on else 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+func attack_lead() -> float:
+	var p: Array = ATTACK.get(look, [0.2, 0.2, 0.3, 220.0, 40.0, 0.0])
+	return float(p[0]) + float(p[1])
+
+
 func play_attack() -> float:
 	if look == "arch":
 		return shoot_pose(0.6)

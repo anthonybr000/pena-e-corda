@@ -43,6 +43,7 @@ func _ready() -> void:
 	var g2 := _column(cols, "Jogo e áudio")
 	_slider(g2, "Volume dos efeitos", "sfx_volume")
 	_slider(g2, "Volume da música", "music_volume")
+	_option(g2, "Desafios de toque", ["Normal", "Fácil", "Desligado"], "touch_qte")
 	_check(g2, "Dica após 7 s parado", "hint")
 	_check(g2, "Tremor de tela", "shake")
 	_check(g2, "Flashes de tela", "flashes")

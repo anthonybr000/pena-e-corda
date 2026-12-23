@@ -3,6 +3,8 @@ extends Node2D
 ## cabeçalho com recursos e barra de baixo com Vila, Jogar e Opções.
 
 const UiKit = preload("res://scripts/ui_kit.gd")
+const RewardShow = preload("res://scripts/reward_show.gd")
+const ItemInfo = preload("res://scripts/item_info.gd")
 const Widgets = preload("res://scripts/widgets.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Dialog = preload("res://scripts/dialog.gd")
@@ -576,13 +578,9 @@ func _maybe_tip() -> void:
 
 
 func _stage_rewards(n: int) -> Dictionary:
-	var st := GameData.stage(n)
 	var first := GameData.stage_stars(n) == 0
-	var drops := {"palha": true}
-	for id in st.enemies:
-		drops[str(GameData.ENEMIES[id]["drop"])] = true
 	var coins := 8 + 2 * n + ((15 + n) if first else 0)
-	return {"coins": coins, "first": first, "drops": drops}
+	return {"coins": coins, "first": first}
 
 
 func _open_stage(n: int) -> void:
@@ -662,6 +660,12 @@ func _open_stage(n: int) -> void:
 			col.add_child(UiKit.ink("Não ataca", 16, UiKit.P_BUY))
 		else:
 			col.add_child(UiKit.wrap(UiKit.ink("Ataca %d a cada %d turnos" % [int(e["atk"]), int(e["every"])], 16, UiKit.P_LACK), cw))
+		# o que este bicho solta (sempre o mesmo item)
+		var dr := UiKit.hbox(4)
+		col.add_child(dr)
+		dr.add_child(UiKit.ink("solta", 16, UiKit.INK_SOFT))
+		dr.add_child(Widgets.icon(0, 15, str(e["drop"])))
+		dr.add_child(UiKit.ink("x%d" % GameData.drop_amount(e, n), 17, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
 	# objetivos
 	v.add_child(UiKit.divider(740))
 	var obj := UiKit.flow(12)
@@ -672,15 +676,19 @@ func _open_stage(n: int) -> void:
 		obj.add_child(Widgets.chip(Widgets.IC_ICE, "%d gelos" % int(st.ice), "", "", Color("cfeaff"), 18, "Quebre o gelo fazendo conjuntos ao lado das peças congeladas."))
 	if int(st.collect) > 0:
 		obj.add_child(Widgets.chip(Widgets.IC_ACORN, "%d bolotas" % int(st.collect), "", "", UiKit.GOLD, 18, "Leve as Bolotas Douradas até o fundo do tabuleiro."))
-	# recompensas
+	# recompensas: quantidade exata, do mínimo (1 estrela) ao máximo (3 estrelas)
 	var rw := _stage_rewards(n)
-	var rew := UiKit.flow(10)
+	v.add_child(UiKit.divider(740))
+	v.add_child(UiKit.ink("Você ganha", 22, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true))
+	var rew := UiKit.hbox(14)
 	v.add_child(rew)
-	rew.add_child(UiKit.ink("Prêmios:", 19, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
-	rew.add_child(Widgets.chip(4, "%d+" % int(rw["coins"]), "", "", UiKit.GOLD, 18, "Moedas garantidas na vitória, mais as que você juntar no tabuleiro."))
-	for k in GameData.MATERIAL_ORDER:
-		if (rw["drops"] as Dictionary).has(k):
-			rew.add_child(Widgets.chip(-1, GameData.MATERIALS[k].name, k, "", Color(0, 0, 0, 0), 17))
+	rew.add_child(Widgets.tile("coins", "%d+" % int(rw["coins"]), 0, 100.0, Callable(), true))
+	var rg := GameData.stage_range(n)
+	for k in rg:
+		var lo := int(rg[k][0])
+		var hi := int(rg[k][1])
+		rew.add_child(Widgets.tile(k, ("%d a %d" % [lo, hi]) if lo != hi else str(hi), 0, 100.0, _item_info.bind(k), true))
+	v.add_child(UiKit.ink("1 estrela = mínimo  ·  3 estrelas = máximo", 16, UiKit.INK_SOFT))
 	if bool(rw["first"]):
 		v.add_child(UiKit.ink("Bônus de primeira vitória incluído!", 16, UiKit.P_ACTION, HORIZONTAL_ALIGNMENT_CENTER, true))
 	# consumíveis, habilidades dos inimigos e sequência (do meta-jogo), sobre couro para manter o contraste
@@ -695,6 +703,16 @@ func _open_stage(n: int) -> void:
 	pbox.visible = picker.get_child_count() > 0
 	if GameData.hp < GameData.max_hp() * 0.4:
 		v.add_child(UiKit.ink("Vida baixa (%d/%d). Descanse na Vila antes!" % [int(GameData.hp), int(GameData.max_hp())], 19, UiKit.P_LACK, HORIZONTAL_ALIGNMENT_CENTER, true))
+	if GameData.stage_stars(n) > 0:
+		var fr := UiKit.hbox(12)
+		v.add_child(fr)
+		var fo := GameData.folego_now()
+		var qb := UiKit.button("Colheita rápida", Vector2(370, 66), false, 23, "buy")
+		qb.disabled = fo <= 0
+		qb.pressed.connect(_quick.bind(n))
+		fr.add_child(qb)
+		fr.add_child(Widgets.icon(0, 17, "folego"))
+		fr.add_child(UiKit.wrap(UiKit.ink("%d/%d fôlego\n%s" % [fo, GameData.FOLEGO_MAX, "" if fo >= GameData.FOLEGO_MAX else GameData.folego_wait()], 17, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true), 230.0))
 	var btns := UiKit.hbox(16)
 	v.add_child(btns)
 	var close := UiKit.button("Fechar", Vector2(230, 74), false, 24)
@@ -707,6 +725,23 @@ func _open_stage(n: int) -> void:
 	UiKit.add_keycap(popup_play, "Enter")
 	UiKit.keys(popup, {KEY_ESCAPE: close, KEY_ENTER: popup_play, KEY_SPACE: popup_play})
 	UiKit.pop_in(win)
+
+
+func _item_info(k: String) -> void:
+	ItemInfo.open(self, k, main)
+
+
+## Colheita rápida: gasta 1 de fôlego e entrega na hora os itens da fase, sem jogar de novo.
+func _quick(n: int) -> void:
+	var got: Dictionary = preload("res://scripts/meta.gd").quick_farm(n)
+	if got.is_empty():
+		Sfx.play("nope")
+		return
+	var stars := GameData.stage_stars(n)
+	var r = RewardShow.open(self, got, false, "Colheita rápida", "%s · com %d %s" % [GameData.stage(n).title, stars, "estrela" if stars == 1 else "estrelas"])
+	r.closed.connect(func():
+		_close_popup()
+		_open_stage(n))
 
 
 func _play(n: int) -> void:

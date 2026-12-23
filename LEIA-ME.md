@@ -1,4 +1,13 @@
-# Pena & Corda — versão Godot 0.7 (Ato 1: Pedravale)
+# Pena & Corda — versão Godot 0.8 (Ato 1: Pedravale)
+
+## O que há de novo na 0.8
+- **Baú em tela cheia** (`scripts/reward_show.gd`): cai, treme, estoura e entrega um item por toque, com resumo no fim.
+- **Itens e construções ilustrados** em `art/*.svg` (fontes geradas por código). `scripts/art.gd` carrega. Vila com moradores, ovelhas, pássaros, árvores, fogo e animação de obra.
+- **Tutoriais em cartões** (`scripts/guide.gd`): cada construção se explica ao ficar pronta (e no botão "?"); guia de itens na primeira visita à Vila depois da fase 6.
+- **Itens nivelados** (`game_data.gd`: `stage_loot`, `stage_range`, `sources`): cada bicho solta um só tipo de item; a fase mostra o mínimo e o máximo; as estrelas decidem a quantidade; na Colina os bichos comuns soltam 1 a mais. A lã saiu das fases: enche o Curral e é colhida na Vila.
+- **Ficha do item** (`scripts/item_info.gd`): toque num item para ver uso, fases que mais rendem e colher.
+- **Colheita rápida**: repete na hora uma fase vencida. Gasta 1 de fôlego (máximo 5, 1 a cada 20 min; `FOLEGO_MAX`, `FOLEGO_SECS`).
+- **Desafios de toque** (`scripts/qte.gd`): defesa que bloqueia 20% do golpe, com ritmo próprio por ataque, e mira do Disparo Certeiro (+20% ou +35%). Em Opções: Normal, Fácil ou Desligado.
 
 ## O que há de novo na 0.7: modo retrato (celular)
 - Tela em pé, 900 de largura; a altura acompanha o aparelho (`scripts/lay.gd` tem as medidas e o recuo da câmera).
@@ -11,7 +20,7 @@
 - Exportar: Projeto → Exportar → Android (preset incluído).
 - Teste de recuo da câmera: `-- --notch=60`.
 
-Match-3 RPG de arqueiro. Tudo é desenhado e sonorizado por código: não há arquivos de arte ou áudio para importar.
+Match-3 RPG de arqueiro. Tudo é desenhado e sonorizado por código: a arte de `art/` é SVG e o áudio é sintetizado.
 
 ## Como jogar no seu PC
 1. Baixe o Godot 4.6 (versão padrão, não precisa da .NET) em godotengine.org e abra.
