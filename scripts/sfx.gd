@@ -12,6 +12,7 @@ var music: AudioStreamPlayer
 var _music_streams := {}
 var _wanted_music := ""
 var _music_task := -1
+var _fechando := false
 
 
 func _ready() -> void:
@@ -30,6 +31,14 @@ func _ready() -> void:
 	_build_sfx()
 	apply_volumes()
 	_music_task = WorkerThreadPool.add_task(_build_music_thread)
+
+
+# Fechar o jogo nos primeiros segundos: a música ainda está sendo montada em outra linha.
+func _exit_tree() -> void:
+	_fechando = true
+	if _music_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_music_task)
+		_music_task = -1
 
 
 func _setup_bus(bus_name: String) -> void:
@@ -415,8 +424,11 @@ func _build_sfx() -> void:
 
 func _build_music_thread() -> void:
 	var calm := _compose([[220.0, 261.63, 329.63], [174.61, 220.0, 261.63], [261.63, 329.63, 392.0], [196.0, 246.94, 293.66]], 84.0, false)
+	if _fechando:
+		return
 	var battle := _compose([[220.0, 261.63, 329.63], [196.0, 246.94, 293.66], [174.61, 220.0, 261.63], [164.81, 207.65, 246.94]], 112.0, true)
-	call_deferred("_music_ready", calm, battle)
+	if not _fechando:
+		call_deferred("_music_ready", calm, battle)
 
 
 func _compose(chords: Array, bpm: float, drums: bool) -> PackedFloat32Array:
@@ -426,6 +438,8 @@ func _compose(chords: Array, bpm: float, drums: bool) -> PackedFloat32Array:
 	var b := _buf(total)
 	for rep in 2:
 		for ci in chords.size():
+			if _fechando:
+				return b
 			var ch: Array = chords[ci]
 			var t0: float = (rep * chords.size() + ci) * bar
 			for f in ch:
@@ -443,7 +457,9 @@ func _compose(chords: Array, bpm: float, drums: bool) -> PackedFloat32Array:
 
 
 func _music_ready(calm: PackedFloat32Array, battle: PackedFloat32Array) -> void:
-	WorkerThreadPool.wait_for_task_completion(_music_task)
+	if _music_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_music_task)
+		_music_task = -1
 	_music_streams["calm"] = _make(calm, true)
 	_music_streams["battle"] = _make(battle, true)
 	if _wanted_music != "":
