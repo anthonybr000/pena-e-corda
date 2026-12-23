@@ -1,5 +1,10 @@
 # Pena & Corda — versão Godot 0.9 (Ato 1: Pedravale)
 
+## 0.9.1: correção do tabuleiro quadriculado
+- No Galaxy S24 (GPU Adreno) as peças apareciam com quadrados pretos, amarelos e vermelhos. A causa era `instance uniform` no shader do clarão. O clarão agora é a silhueta da peça, guardada na metade de baixo de `art/peca_atlas.png`, sem shader. **Não usar `instance uniform` neste projeto.**
+- Contas de shader com resultado indefinido em GLSL foram trocadas (baú, raios, onda, borda vermelha).
+- Para testar perto do celular: rodar com `--rendering-driver opengl3_es`.
+
 ## O que há de novo na 0.9: candidata à Play Store
 - **Começo só com match-3.** `scripts/unlocks.gd` diz em que fase cada coisa aparece (3 Disparo Certeiro, 4 defesa e baú, 5 Vila, 6 desafios de toque, 7 obras e itens, 8 colheita, 9 consumíveis, 12 missões). Cada novidade ganha um cartão curto.
 - **Janela da fase enxuta**: estrelas, quem enfrentar, objetivos e Jogar. O resto fica em Detalhes.

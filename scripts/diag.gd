@@ -36,7 +36,7 @@ func _init() -> void:
 		DirAccess.rename_absolute(ProjectSettings.globalize_path(LOG), ProjectSettings.globalize_path(PREV))
 	var f := FileAccess.open(LOG, FileAccess.WRITE)
 	if f:
-		f.store_string("inicio 0.9.0\n")
+		f.store_string("inicio 0.9.1\n")
 		f.close()
 	cap = Cap.new()
 	OS.add_logger(cap)

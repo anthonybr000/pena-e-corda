@@ -14,7 +14,7 @@ class EdgeFlash extends ColorRect:
 		mouse_filter = Control.MOUSE_FILTER_IGNORE
 		color = Color(1, 1, 1, 1)
 		var sh := Shader.new()
-		sh.code = "shader_type canvas_item;\nuniform vec4 tint : source_color = vec4(1.0, 0.1, 0.05, 1.0);\nuniform float amount = 0.0;\nvoid fragment() {\n\tvec2 d = abs(UV - vec2(0.5)) * 2.0;\n\tfloat e = max(pow(d.x, 12.0), pow(d.y, 9.0));\n\tfloat r = length(d * vec2(1.0, 0.9));\n\tfloat v = clamp(max(e, smoothstep(1.0, 1.5, r)), 0.0, 1.0);\n\tCOLOR = vec4(tint.rgb, v * amount);\n}\n"
+		sh.code = "shader_type canvas_item;\nuniform vec4 tint : source_color = vec4(1.0, 0.1, 0.05, 1.0);\nuniform float amount = 0.0;\nvoid fragment() {\n\tvec2 d = abs(UV - vec2(0.5)) * 2.0;\n\tfloat e = max(pow(max(d.x, 0.0001), 12.0), pow(max(d.y, 0.0001), 9.0));\n\tfloat r = length(d * vec2(1.0, 0.9));\n\tfloat v = clamp(max(e, smoothstep(1.0, 1.5, r)), 0.0, 1.0);\n\tCOLOR = vec4(tint.rgb, v * amount);\n}\n"
 		_mat = ShaderMaterial.new()
 		_mat.shader = sh
 		material = _mat

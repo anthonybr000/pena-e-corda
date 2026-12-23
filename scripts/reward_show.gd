@@ -24,7 +24,8 @@ void fragment() {
 		float e = k * k * (3.0 - 2.0 * k);
 		float x = (UV.x - 0.5) * 0.91 + (UV.y - 0.5) * 0.41;
 		float d = (x - mix(-0.95, 0.95, e)) / 0.16;
-		float faixa = exp(-d * d * 2.2) + exp(-pow((d + 1.55) * 5.0, 2.0)) * 0.55;
+		float d2 = (d + 1.55) * 5.0;
+		float faixa = exp(-d * d * 2.2) + exp(-min(d2 * d2, 60.0)) * 0.55;
 		t.rgb += vec3(1.0, 0.97, 0.85) * faixa * 0.8 * (0.35 + 0.65 * dot(t.rgb, vec3(0.3, 0.6, 0.1)));
 	}
 	COLOR = t;
@@ -46,7 +47,7 @@ float wave(float x, float n) {
 void fragment() {
 	vec2 p = (UV - center) * vec2(1.0, aspect);
 	float r = length(p);
-	float a = atan(p.y, p.x) / 6.28318 + 0.5;
+	float a = atan(p.y, abs(p.x) < 0.00001 ? 0.00001 : p.x) / 6.28318 + 0.5;
 	// dois ruídos girando em sentidos opostos: feixes de larguras diferentes que nascem e somem
 	float n = wave(a * 22.0 + clock * 0.55, 22.0) * wave(a * 37.0 - clock * 0.4, 37.0);
 	float ray = smoothstep(0.10, 0.62, n);

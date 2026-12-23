@@ -19,7 +19,7 @@ const MAX := 760
 ## Cor com alfa negativo = soma (brilho); positivo = mistura normal. O sumiço é por erosão da borda.
 const LOTE := "shader_type canvas_item;
 render_mode blend_premul_alpha, unshaded;
-varying flat float soma;
+varying float soma;
 varying vec4 cor;
 void vertex() {
 	soma = step(COLOR.a, 0.0);
@@ -29,7 +29,7 @@ void fragment() {
 	vec4 t = texture(TEXTURE, UV);
 	float e = 1.0 - clamp(cor.a, 0.0, 1.0);
 	float a = max(t.a - e, 0.0) / max(1.0 - e, 0.05) * smoothstep(0.0, 0.55, cor.a);
-	COLOR = vec4(t.rgb * cor.rgb * a, a * (1.0 - soma));
+	COLOR = vec4(t.rgb * cor.rgb * a, a * (1.0 - step(0.5, soma)));
 }"
 
 ## Onda que entorta a imagem por baixo (um golpe grande por vez).
@@ -40,13 +40,13 @@ uniform float forca = 0.045;
 void fragment() {
 	vec2 p = UV * 2.0 - 1.0;
 	float r = length(p);
-	float e = 1.0 - pow(1.0 - k, 2.6);
+	float e = 1.0 - pow(clamp(1.0 - k, 0.0001, 1.0), 2.6);
 	float d = (r - mix(0.05, 0.86, e)) / mix(0.10, 0.26, e);
 	float onda = exp(-d * d * 3.0) * (1.0 - k);
 	vec2 dir = r > 0.001 ? p / r : vec2(0.0);
 	vec2 desl = dir * onda * forca * vec2(1.0, SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x);
 	vec3 c = textureLod(tela, SCREEN_UV - desl, 0.0).rgb;
-	COLOR = vec4(c * (1.0 + onda * 0.35), smoothstep(1.0, 0.92, r));
+	COLOR = vec4(c * (1.0 + onda * 0.35), 1.0 - smoothstep(0.92, 1.0, r));
 }"
 
 static var _sh: Shader

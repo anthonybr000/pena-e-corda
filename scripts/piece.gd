@@ -1,6 +1,8 @@
 extends Node2D
-## Uma peça do tabuleiro. Todas dividem o mesmo atlas e o mesmo material: o clarão é um valor por
-## peça (instance uniform), então 64 peças piscando continuam numa única chamada de desenho.
+## Uma peça do tabuleiro. Todas dividem o mesmo atlas e nenhum shader: o clarão é a silhueta branca da
+## própria peça (metade de baixo do atlas) pintada por cima, então o tabuleiro sai num lote só.
+## Não usar "instance uniform" aqui: em celulares com GPU Adreno (ex.: Galaxy S24) cada bloco de pixels lê
+## o valor de outra peça e o tabuleiro aparece quadriculado.
 
 const Art = preload("res://scripts/art.gd")
 const COLLECT := 9
@@ -11,14 +13,7 @@ const SP_BOMB := 3
 const CEL_BOLOTA := 20
 const CEL_GELO := 21
 const CEL_LUZ := 23
-const SHADER := "shader_type canvas_item;
-instance uniform vec4 flash_cor : source_color = vec4(1.0);
-instance uniform float flash = 0.0;
-void fragment() {
-	COLOR.rgb = mix(COLOR.rgb, flash_cor.rgb, flash);
-}"
-
-static var _mat: ShaderMaterial
+const SILHUETA := 1024      # deslocamento vertical das silhuetas no atlas
 
 var kind := 0
 var special := 0
@@ -32,8 +27,7 @@ var t := 0.0
 var flash := 0.0:
 	set(v):
 		flash = v
-		set_instance_shader_parameter("flash_cor", flash_col if flash_col != Color.WHITE or kind == COLLECT else (GameData.KIND_COLORS[kind] as Color).lightened(0.62))
-		set_instance_shader_parameter("flash", clampf(v, 0.0, 1.0) * 0.85)
+		queue_redraw()
 var flash_col := Color.WHITE
 var glow := 0.0:
 	set(v):
@@ -42,11 +36,6 @@ var glow := 0.0:
 
 
 func _ready() -> void:
-	if _mat == null:
-		_mat = ShaderMaterial.new()
-		_mat.shader = Shader.new()
-		_mat.shader.code = SHADER
-	material = _mat
 	t = randf() * 10.0
 	_update_process()
 
@@ -109,10 +98,13 @@ func _draw() -> void:
 	_cel(at, n, Vector2.ZERO, s, Color.WHITE)
 	if ice > 0:
 		_cel(at, CEL_GELO + mini(ice, 2) - 1, Vector2.ZERO, size * 1.1, Color.WHITE)
+	if flash > 0.003:
+		var fc := flash_col if flash_col != Color.WHITE or kind == COLLECT else (GameData.KIND_COLORS[kind] as Color).lightened(0.62)
+		_cel(at, n, Vector2.ZERO, s, Color(fc, clampf(flash, 0.0, 1.0) * 0.85), SILHUETA)
 
 
-func _cel(at: Texture2D, n: int, c: Vector2, s: float, col: Color) -> void:
-	draw_texture_rect_region(at, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), Rect2((n % 5) * 204 + 6, (n / 5) * 204 + 6, 192, 192), col)
+func _cel(at: Texture2D, n: int, c: Vector2, s: float, col: Color, dy := 0) -> void:
+	draw_texture_rect_region(at, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), Rect2((n % 5) * 204 + 6, (n / 5) * 204 + 6 + dy, 192, 192), col)
 
 
 static func ngon(n: int, r: float, rot := 0.0, sx := 1.0, sy := 1.0) -> PackedVector2Array:
