@@ -10,6 +10,9 @@ const Battle = preload("res://scripts/battle.gd")
 const MapScreen = preload("res://scripts/map.gd")
 const Village = preload("res://scripts/village.gd")
 const Dialog = preload("res://scripts/dialog.gd")
+const Title = preload("res://scripts/title.gd")
+const Lives = preload("res://scripts/lives.gd")
+const Unlocks = preload("res://scripts/unlocks.gd")
 
 var main: Node
 var fails := 0
@@ -153,17 +156,22 @@ func _test_farm() -> void:
 				bad += 1
 	_check(bad == 0, "toda fase rende dentro da faixa mostrada e nenhum bicho solta lã")
 	_rich_state()
-	_check(GameData.folego_now() == 5, "fôlego começa cheio")
+	_check(GameData.lives_now() == 5, "vidas começam cheias")
 	var p0 := GameData.mat("pelagem")
 	var got := Meta.quick_farm(7)
 	_check(int(got.get("pelagem", 0)) == int(GameData.stage_range(7)["pelagem"][1]) and GameData.mat("pelagem") == p0 + int(got["pelagem"]), "colheita com 3 estrelas dá o máximo")
-	_check(GameData.folego == 4, "colheita gasta 1 de fôlego")
-	_check(Meta.quick_farm(12).is_empty(), "fase não vencida não pode ser colhida")
-	GameData.folego_t -= GameData.FOLEGO_SECS + 5
-	_check(GameData.folego_now() == 5, "fôlego volta com o tempo")
-	GameData.folego = 0
-	GameData.folego_t = int(Time.get_unix_time_from_system())
-	_check(Meta.quick_farm(7).is_empty(), "sem fôlego não há colheita")
+	_check(GameData.lives == 4, "colheita gasta 1 vida")
+	_check(Meta.quick_farm(12).is_empty() and GameData.lives == 4, "fase não vencida não pode ser colhida nem gasta vida")
+	GameData.lives_t -= GameData.LIFE_SECS + 5
+	_check(GameData.lives_now() == 5, "vida volta em 20 minutos")
+	GameData.lives = 1
+	GameData.lives_t = int(Time.get_unix_time_from_system()) - 3 * GameData.LIFE_SECS - 30
+	_check(GameData.lives_now() == 4 and GameData.life_left() <= GameData.LIFE_SECS - 29, "tempo com o jogo fechado conta (3 vidas em 1 h)")
+	GameData.lives = 0
+	GameData.lives_t = int(Time.get_unix_time_from_system())
+	_check(Meta.quick_farm(7).is_empty(), "sem vida não há colheita")
+	_check(not GameData.life_ad_watched() and GameData.lives == 0, "1 anúncio ainda não dá vida")
+	_check(GameData.life_ad_watched() and GameData.lives == 1, "2 anúncios dão 1 vida")
 	GameData.buildings["curral"] = 1
 	for i in 9:
 		Meta.on_win()
@@ -171,12 +179,17 @@ func _test_farm() -> void:
 	var la0 := GameData.mat("la")
 	_check(Meta.collect_wool() == 6 and GameData.mat("la") == la0 + 6 and GameData.wool == 0, "lã colhida")
 	GameData.wool = 3
-	GameData.folego = 2
+	GameData.lives = 2
+	GameData.lives_t = int(Time.get_unix_time_from_system())
 	GameData.save_game()
 	GameData.wool = 0
-	GameData.folego = 5
+	GameData.lives = 5
 	GameData.load_game()
-	_check(GameData.wool == 3 and GameData.folego == 2, "lã e fôlego ficam salvos")
+	_check(GameData.wool == 3 and GameData.lives == 2, "lã e vidas ficam salvas")
+	GameData.lives = 5
+	_write_save(JSON.stringify({"v": 3, "unlocked": 9, "folego": 3, "folego_t": int(Time.get_unix_time_from_system())}))
+	GameData.load_game()
+	_check(GameData.lives == 3 and GameData.unlocked == 9, "save da 0.8: fôlego vira vida")
 
 
 func _layer_with(script) -> Node:
@@ -188,6 +201,7 @@ func _layer_with(script) -> Node:
 
 func _rich_state() -> void:
 	GameData.reset_progress(false)
+	GameData.lives = 5
 	GameData.unlocked = 12
 	for i in range(1, 12):
 		GameData.stars[str(i)] = 3
@@ -210,6 +224,9 @@ func _run() -> void:
 	await _test_qte()
 	await _test_village()
 	await _test_story()
+	await _test_unlocks()
+	await _test_chest()
+	await _test_ads()
 	await _test_reset()
 	_check(guides >= 2, "tutoriais novos aparecem (%d)" % guides)
 	print("QA done fails=%d" % fails)
@@ -236,7 +253,7 @@ func _test_old_saves() -> void:
 	await _snap("qa01_mapa_v1")
 	main.goto_village()
 	_check(await _wait_screen(Village), "vila abre com save v1")
-	for tb in ["obras", "oficina", "melhorias", "missoes"]:
+	for tb in ["equip", "obras", "itens", "oficina", "missoes"]:
 		main.current._set_tab(tb)
 		await _wait(0.25)
 	_check(GameData.quests.size() >= 2, "vila preenche missões em save v1")
@@ -255,7 +272,7 @@ func _test_old_saves() -> void:
 	_check(await _wait_screen(MapScreen), "mapa abre após save saneado")
 	main.goto_village()
 	_check(await _wait_screen(Village), "vila abre após save saneado")
-	for tb in ["obras", "oficina", "melhorias", "missoes"]:
+	for tb in ["equip", "obras", "itens", "oficina", "missoes"]:
 		main.current._set_tab(tb)
 		await _wait(0.2)
 
@@ -269,17 +286,26 @@ func _test_map_battle_settings() -> void:
 	await _wait(0.5)
 	_check(m.popup != null, "popup da fase 8 abre")
 	await _snap("qa02_popup")
-	# consumível: escolher, desmarcar, escolher de novo
-	_press(m.popup, "Chá de Bolota")
+	# consumível: escolher, desmarcar, escolher de novo (botões só com o desenho)
+	var bo: Dictionary = {}
+	for k in Meta.owned_boosters():
+		for bt in m.popup.find_children("*", "Button", true, false):
+			for tr_ in bt.get_children():
+				if tr_ is TextureRect and tr_.texture == preload("res://scripts/art.gd").tex("it_" + k):
+					bo[k] = bt
+	_check(bo.has("b_cha") and bo.has("b_capa"), "consumíveis aparecem na janela da fase")
+	bo["b_cha"].pressed.emit()
 	_check(GameData.next_booster == "b_cha", "consumível escolhido no popup")
-	_press(m.popup, "Chá de Bolota")
+	bo["b_cha"].pressed.emit()
 	_check(GameData.next_booster == "", "consumível desmarcado")
-	_press(m.popup, "Capa de Lã")
+	bo["b_capa"].pressed.emit()
 	_check(GameData.next_booster == "b_capa", "outro consumível escolhido")
+	GameData.lives = 5
 	var capa0 := GameData.mat("b_capa")
 	_press(m.popup, "Jogar")
 	_check(await _wait_screen(Battle, 8.0), "batalha abre pelo popup")
 	var b = main.current
+	_check(GameData.lives == 4, "começar a partida gasta 1 vida")
 	_check(GameData.mat("b_capa") == capa0 - 1 and GameData.next_booster == "", "consumível gasto ao começar")
 	_check(b.block >= 29.0, "Capa de Lã deu escudo")
 	var t0 := Time.get_ticks_msec()
@@ -332,6 +358,7 @@ func _test_map_battle_settings() -> void:
 	# batalha com Ultra + texto maior, depois Baixa
 	for q in [3, 0]:
 		GameData.settings.fx_quality = q
+		GameData.lives = 5
 		main.goto_battle(5)
 		_check(await _wait_screen(Battle, 8.0), "batalha abre com efeitos %s" % GameData.FX_NAMES[q])
 		await _wait(2.5)
@@ -355,6 +382,8 @@ func _test_map_battle_settings() -> void:
 func _exercise_settings(sp: Node) -> void:
 	for o in sp.find_children("*", "OptionButton", true, false):
 		var ob: OptionButton = o
+		if ob.item_count > 0 and "ortugu" in ob.get_item_text(0) + ob.get_item_text(mini(1, ob.item_count - 1)):
+			continue     # trocar o idioma refaz a tela: tem teste próprio
 		for i in ob.item_count:
 			ob.select(i)
 			ob.item_selected.emit(i)
@@ -387,20 +416,10 @@ func _test_village() -> void:
 	main.goto_village()
 	_check(await _wait_screen(Village), "vila abre")
 	var v = main.current
-	_check(v.tab == "missoes", "vila abre na aba de missões quando há baú/missão pronta")
+	_check(v.tab == "missoes", "vila abre na aba com recompensa pronta (%s)" % v.tab)
 	await _snap("qa07_vila")
-	# baú
-	var stars0 := GameData.chests_opened
-	_press(v.content, "Abrir baú")
-	await _wait(1.4)
-	_check(GameData.chests_opened == stars0 + 1, "baú aberto")
-	var shows: Array = v.get_children().filter(func(c): return c is CanvasLayer and c.layer == 36)
-	_check(shows.size() == 1, "abertura em tela cheia aparece")
-	for i in 60:
-		if shows.is_empty() or not is_instance_valid(shows[0]):
-			break
-		await _wait(0.2)
-	_check(shows.is_empty() or not is_instance_valid(shows[0]), "abertura termina e devolve a Vila")
+	v._set_tab("missoes")
+	await _wait(0.3)
 	# missão
 	var q0 := GameData.quest_next
 	_press(v.content, "Pegar")
@@ -421,7 +440,7 @@ func _test_village() -> void:
 	await _wait(0.3)
 	_check(int(GameData.counters.get("craft", 0)) == c0 + 1, "receita feita na Oficina")
 	# melhoria
-	v._set_tab("melhorias")
+	v._set_tab("equip")
 	await _wait(0.3)
 	var u0 := 0
 	for k in GameData.upgrades:
@@ -447,6 +466,9 @@ func _test_village() -> void:
 	await _wait(0.2)
 	_check(v.tab == "obras" and v.selected == "horta", "clique na cena seleciona a construção")
 	# Esc na vila volta ao mapa
+	for g in get_tree().root.find_children("*", "CanvasLayer", true, false):
+		if g.layer > 10:
+			print("QA camada aberta: ", g.get_script().resource_path if g.get_script() else g.name)
 	await _key(KEY_ESCAPE)
 	_check(await _wait_screen(MapScreen), "Esc na Vila volta ao mapa")
 
@@ -469,6 +491,7 @@ func _test_story() -> void:
 			main.goto_map({})
 			await _wait_screen(MapScreen)
 		var m = main.current
+		GameData.lives = 5
 		m._open_stage(n)
 		await _wait(0.3)
 		_press(m.popup, "Jogar")
@@ -505,6 +528,88 @@ func _test_story() -> void:
 	_check(main.current.popup == null, "end: Espaço/Enter no diálogo não abrem o popup de fase")
 	await _wait(0.5)
 	await _snap("qa10_mapa_fim")
+
+
+## No começo só existe o match-3; cada fase libera uma novidade.
+func _test_unlocks() -> void:
+	GameData.reset_progress(false)
+	main.goto_title()
+	_check(await _wait_screen(Title), "tela de abertura")
+	await _snap("qa11_titulo")
+	main.current.play.pressed.emit()
+	_check(await _wait_screen(MapScreen), "Jogar abre o mapa")
+	_check(main.current.vila_btn == null and main.current.bau_btn == null, "fase 1: sem Vila nem Baú")
+	main.current._open_stage(1)
+	await _wait(0.3)
+	_check(_btn(main.current.popup, "Detalhes") == null and _btn(main.current.popup, "Colheita") == null, "fase 1: janela só com Jogar")
+	main.current._close_popup()
+	for par in [[4, false, true], [5, true, true]]:
+		GameData.unlocked = par[0]
+		main.goto_map({})
+		await _wait_screen(MapScreen)
+		_check((main.current.vila_btn != null) == par[1] and (main.current.bau_btn != null) == par[2], "fase %d: botões certos no mapa" % par[0])
+	for par in [[5, 0], [7, 3], [12, 4]]:
+		GameData.unlocked = par[0]
+		main.goto_village()
+		await _wait_screen(Village)
+		var abas := 0
+		for k in main.current.tab_btns:
+			if main.current.tab_btns[k].is_visible_in_tree():
+				abas += 1
+		_check(abas == par[1], "fase %d: %d aba(s) na Vila (%d)" % [par[0], par[1], abas])
+
+
+func _test_chest() -> void:
+	_rich_state()
+	main.goto_map({})
+	await _wait_screen(MapScreen)
+	var m = main.current
+	var c0 := GameData.chests_opened
+	m._open_bau()
+	await _wait(0.4)
+	_press(m.popup, "Abrir!")
+	await _wait(1.0)
+	_check(GameData.chests_opened == c0 + 1, "baú aberto pelo mapa")
+	var shows: Array = m.get_children().filter(func(c): return c is CanvasLayer and c.layer == 36)
+	_check(shows.size() == 1, "abertura em tela cheia aparece")
+	for i in 80:
+		if shows.is_empty() or not is_instance_valid(shows[0]):
+			break
+		await _wait(0.2)
+	_check(shows.is_empty() or not is_instance_valid(shows[0]), "abertura termina e devolve o mapa")
+	await _wait_screen(MapScreen)
+
+
+## Vidas e anúncios com o anúncio simulado (só roda com --ads).
+func _test_ads() -> void:
+	if not GameData.args.has("ads"):
+		return
+	_rich_state()
+	GameData.settings.age = "18"
+	GameData.lives = 0
+	GameData.lives_t = int(Time.get_unix_time_from_system())
+	main.goto_map({})
+	await _wait_screen(MapScreen)
+	main.current._open_stage(8)
+	await _wait(0.3)
+	_press(main.current.popup, "Jogar")
+	await _wait(0.6)
+	var lv = _layer_with(Lives)
+	_check(lv != null and _is(MapScreen), "sem vidas, Jogar abre a janela de vidas")
+	for i in 2:
+		lv.ad_btn.pressed.emit()
+		await _wait(0.3)
+		var t0 := Time.get_ticks_msec()
+		while Ads._busy and Time.get_ticks_msec() - t0 < 20000:
+			var x := _btn(Ads, "Fechar", true)
+			if x:
+				x.pressed.emit()
+			await _wait(0.2)
+		await _wait(0.4)
+	_check(GameData.lives == 1, "dois anúncios assistidos = 1 vida")
+	if is_instance_valid(lv):
+		lv._close()
+	await _wait(0.4)
 
 
 func _test_reset() -> void:

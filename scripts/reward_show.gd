@@ -1,40 +1,92 @@
 extends CanvasLayer
-## Abertura de baú em tela cheia (inspirada nos jogos de coleção): o baú cai, espera o toque,
-## treme juntando luz, estoura e entrega um item de cada vez; no fim, o resumo.
-## Também mostra o resultado da colheita rápida (chest = false: sem baú, direto aos itens).
+## Abertura do baú em tela cheia. O baú é um modelo 3D pré-renderizado (art/chest_00..15.png:
+## 0 fechado, 1–4 fresta com luz, 5–15 a tampa se abrindo com sobra e assentando).
+## Ritmo: cai → assenta → espera (chacoalha sozinho) → toque → três trancos cada vez mais fortes →
+## um instante parado → estouro com chafariz de moedas → um item por toque → bandeja final.
+## chest = false: mesma entrega de itens, sem o baú (colheita rápida e missões).
 
 const UiKit = preload("res://scripts/ui_kit.gd")
-const Widgets = preload("res://scripts/widgets.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Art = preload("res://scripts/art.gd")
 const Lay = preload("res://scripts/lay.gd")
 
 signal closed
 
-const RARITY := {"raw": ["Material", Color("e0b878")], "craft": ["Fabricado", Color("7fc4ff")], "booster": ["Consumível", Color("d59aff")], "coins": ["Moedas", Color("ffd95a")]}
+const RARITY := {"raw": Color("ffcf7a"), "craft": Color("6fc3ff"), "booster": Color("d08bff"), "coins": Color("ffd23a")}
+const FRAMES := 16
+const FPS := 30.0
+## Reflexo que atravessa o item quando ele pousa.
+const BRILHO := "shader_type canvas_item;
+uniform float k = -1.0;
+void fragment() {
+	vec4 t = COLOR;
+	if (k >= 0.0) {
+		float e = k * k * (3.0 - 2.0 * k);
+		float x = (UV.x - 0.5) * 0.91 + (UV.y - 0.5) * 0.41;
+		float d = (x - mix(-0.95, 0.95, e)) / 0.16;
+		float faixa = exp(-d * d * 2.2) + exp(-pow((d + 1.55) * 5.0, 2.0)) * 0.55;
+		t.rgb += vec3(1.0, 0.97, 0.85) * faixa * 0.8 * (0.35 + 0.65 * dot(t.rgb, vec3(0.3, 0.6, 0.1)));
+	}
+	COLOR = t;
+}"
+const RAYS := "shader_type canvas_item;
+render_mode blend_add;
+uniform vec2 center = vec2(0.5);
+uniform vec4 tint : source_color = vec4(1.0, 0.8, 0.35, 1.0);
+uniform float power = 0.0;
+uniform float aspect = 2.0;
+uniform float clock = 0.0;
+float h(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+float wave(float x, float n) {
+	float i = floor(x);
+	float f = fract(x);
+	f = f * f * (3.0 - 2.0 * f);
+	return mix(h(mod(i, n)), h(mod(i + 1.0, n)), f);
+}
+void fragment() {
+	vec2 p = (UV - center) * vec2(1.0, aspect);
+	float r = length(p);
+	float a = atan(p.y, p.x) / 6.28318 + 0.5;
+	// dois ruídos girando em sentidos opostos: feixes de larguras diferentes que nascem e somem
+	float n = wave(a * 22.0 + clock * 0.55, 22.0) * wave(a * 37.0 - clock * 0.4, 37.0);
+	float ray = smoothstep(0.10, 0.62, n);
+	float fall = exp(-r * 2.1);
+	float core = exp(-r * 7.5) * 0.9;
+	COLOR = vec4(tint.rgb, clamp((ray * fall + core) * power, 0.0, 1.0));
+}"
 
 var items: Array = []          # [[chave, quantidade], ...]
 var chest := true
 var title := ""
 var sub := ""
-var root: Control
-var dim: ColorRect
-var rays: Control
-var stage: Node2D
-var body: Node2D               # baú inteiro
-var lid: Sprite2D
-var lock: Sprite2D
-var glow_a := 0.0
-var fx: Node2D
-var hint: Label
-var left_badge: Label
-var card: Control
-var state := "enter"           # enter → wait → opening → item → summary
+var auto := false
+var state := "enter"           # enter → wait → opening → item → summary → bye
 var idx := -1
 var t := 0.0
+var root: Control
+var rays: ColorRect
+var ray_mat: ShaderMaterial
+var stage: Node2D
+var body: Node2D
+var spr: Sprite2D
+var coins: Node2D
+var fx: Node2D
+var hint: Label
+var shown: Control             # item em destaque
+var tray: Array = []           # itens já mostrados, em miniatura
+var parts: Array = []          # moedas do chafariz
+var power := 0.0
+var power_to := 0.0
+var tint := Color("ffcc66")
+var tint_to := Color("ffcc66")
+var frame := 0.0
 var shake := 0.0
-var auto := false
 var _tap_ok := 0.0
+# mola do corpo do baú (esticar/amassar) e da inclinação
+var sq := 0.0
+var sq_v := 0.0
+var tilt := 0.0
+var tilt_v := 0.0
 
 
 static func open(parent: Node, content: Dictionary, with_chest: bool, head: String, subtitle := "") -> CanvasLayer:
@@ -59,6 +111,18 @@ static func item_name(k: String) -> String:
 	return "Moedas" if k == "coins" else str(GameData.MATERIALS[k]["name"])
 
 
+static func _art(k: String) -> String:
+	return "coin00" if k == "coins" else "it_" + k
+
+
+func _floor() -> float:
+	return Lay.h() * 0.795
+
+
+func _focus() -> Vector2:
+	return Vector2(450, Lay.top() + (Lay.h() - Lay.top()) * 0.30)
+
+
 func _ready() -> void:
 	layer = 36
 	root = Control.new()
@@ -67,109 +131,130 @@ func _ready() -> void:
 	add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.gui_input.connect(_input_tap)
-	dim = ColorRect.new()
-	dim.color = Color(0.03, 0.02, 0.06, 0.0)
+	var dim := ColorRect.new()
+	dim.color = Color("120c22", 0.0)
 	dim.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	dim.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim)
-	create_tween().tween_property(dim, "color:a", 0.88, 0.25)
-	rays = Control.new()
+	create_tween().tween_property(dim, "color:a", 0.93, 0.22)
+	rays = ColorRect.new()
 	rays.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	rays.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	rays.modulate.a = 0.0
-	rays.draw.connect(_draw_rays)
+	ray_mat = ShaderMaterial.new()
+	ray_mat.shader = Shader.new()
+	ray_mat.shader.code = RAYS
+	ray_mat.set_shader_parameter("aspect", Lay.h() / 900.0)
+	rays.material = ray_mat
 	root.add_child(rays)
 	stage = Node2D.new()
 	root.add_child(stage)
-	stage.draw.connect(_draw_glow)
+	stage.draw.connect(_draw_ground)
+	coins = Node2D.new()
+	coins.z_index = 3
+	root.add_child(coins)
+	coins.draw.connect(_draw_coins)
 	fx = Fx.new()
-	fx.z_index = 5
+	fx.z_index = 6
 	root.add_child(fx)
-	var tl := UiKit.label(title, 40, UiKit.GOLD, 9, HORIZONTAL_ALIGNMENT_CENTER, true)
-	tl.position = Vector2(0, Lay.top() + 60)
+	var tl := UiKit.label(title, 38, Color.WHITE, 9, HORIZONTAL_ALIGNMENT_CENTER, true)
+	tl.position = Vector2(0, Lay.top() + 50)
 	tl.size = Vector2(900, 70)
 	root.add_child(tl)
 	if sub != "":
-		var sl := UiKit.label(sub, 21, UiKit.CREAM, 5, HORIZONTAL_ALIGNMENT_CENTER)
-		sl.position = Vector2(0, Lay.top() + 136)
+		var sl := UiKit.label(sub, 21, Color("d9cfee"), 5, HORIZONTAL_ALIGNMENT_CENTER)
+		sl.position = Vector2(0, Lay.top() + 118)
 		sl.size = Vector2(900, 50)
 		root.add_child(sl)
-	hint = UiKit.label("Toque para abrir!", 32, Color.WHITE, 8, HORIZONTAL_ALIGNMENT_CENTER, true)
-	hint.position = Vector2(0, _floor() + 130)
+	hint = UiKit.label("Toque para abrir!", 34, Color.WHITE, 9, HORIZONTAL_ALIGNMENT_CENTER, true)
+	hint.position = Vector2(0, _floor() + 96)
 	hint.size = Vector2(900, 60)
 	hint.modulate.a = 0.0
 	root.add_child(hint)
 	if chest:
-		_build_chest()
+		body = Node2D.new()
+		stage.add_child(body)
+		spr = Sprite2D.new()
+		spr.centered = true
+		body.add_child(spr)
+		_set_frame(0.0)
 		_enter()
 	else:
 		state = "opening"
-		await get_tree().create_timer(0.25).timeout
-		create_tween().tween_property(rays, "modulate:a", 1.0, 0.3)
-		Sfx.play("arrow", 0.8)
-		_summary()
+		power_to = 0.9
+		await get_tree().create_timer(0.2).timeout
+		_next_item()
 
 
-func _floor() -> float:
-	return Lay.h() * 0.66
+func _set_frame(f: float) -> void:
+	frame = f
+	var i := clampi(int(f), 0, FRAMES - 1)
+	spr.texture = Art.tex("chest_%02d" % i)
+	var s := lerpf(430.0, 560.0, clampf((Lay.h() - 1600.0) / 320.0, 0.0, 1.0)) / spr.texture.get_width()
+	spr.scale = Vector2(s, s)
+	# os pés do baú ficam na origem do corpo, para amassar contra o chão
+	spr.position = Vector2(12, -spr.texture.get_height() * s * 0.5 + 34.0)
 
 
-func _build_chest() -> void:
-	body = Node2D.new()
-	body.position = Vector2(450, _floor())
-	stage.add_child(body)
-	var k := 0.8      # os SVG são importados com o dobro do tamanho
-	var bs := Sprite2D.new()
-	bs.texture = Art.tex("bau_base")
-	bs.scale = Vector2(k, k)
-	bs.position = Vector2(0, -130.0 * k * 2.0 + 24.0 * k * 2.0)
-	body.add_child(bs)
-	lid = Sprite2D.new()
-	lid.texture = Art.tex("bau_tampa")
-	lid.scale = Vector2(k, k)
-	lid.offset = Vector2(0, -126)      # gira em torno da borda de baixo da tampa
-	lid.position = Vector2(0, -260.0 * k * 2.0 + 24.0 * k * 2.0 + 126.0 * k * 2.0)
-	body.add_child(lid)
-	lock = Sprite2D.new()
-	lock.texture = Art.tex("bau_fecho")
-	lock.scale = Vector2(k, k) * 0.86
-	lock.position = lid.position + Vector2(0, 22)
-	body.add_child(lock)
-
+# ---------------- entrada ----------------
 
 func _enter() -> void:
-	# cai do alto, amassa e assenta
-	body.position.y = -420.0
-	body.rotation = -0.12
+	body.position = Vector2(450, -500.0)
+	tilt = -0.32
+	sq = 0.22          # esticado pela queda
 	Sfx.play("whoosh", 0.7)
 	var tw := create_tween()
-	tw.tween_interval(0.15)
-	tw.tween_property(body, "position:y", _floor(), 0.42).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(body, "rotation", 0.0, 0.42)
-	tw.tween_callback(_landed)
-	tw.tween_property(body, "scale", Vector2(1.22, 0.74), 0.07)
-	tw.tween_property(body, "scale", Vector2(0.9, 1.12), 0.12)
-	tw.tween_property(body, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.tween_callback(_wait_tap)
-
-
-func _landed() -> void:
-	Sfx.play("land")
-	Sfx.play("bighit", 0.9, -3.0)
-	var p := Vector2(450, _floor() + 20)
-	fx.dust(p, 18, 190, 44, 0.9, Color(0.85, 0.75, 0.6, 0.55), 160)
-	fx.ring(p, Color(1, 0.9, 0.6, 0.6), 300, 10, 0.45)
+	tw.tween_interval(0.12)
+	tw.tween_property(body, "position:y", _floor(), 0.40).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.parallel().tween_property(self, "tilt", 0.05, 0.40)
+	await tw.finished
+	# impacto: amassa, quica baixo e assenta
+	sq = -0.42
+	sq_v = 0.0
+	tilt_v = -2.4
 	shake = 1.0
-
-
-func _wait_tap() -> void:
+	Sfx.play("land", 0.8)
+	Sfx.play("bighit", 0.8, -4.0)
+	var p := Vector2(450, _floor() + 8)
+	fx.dust(p + Vector2(-190, 0), 9, 210, 46, 0.9, Color(0.78, 0.7, 0.86, 0.5), 90)
+	fx.dust(p + Vector2(190, 0), 9, 210, 46, 0.9, Color(0.78, 0.7, 0.86, 0.5), 90)
+	_spill(p + Vector2(0, -250), 5, 0.55)
+	var hop := create_tween()
+	hop.tween_property(body, "position:y", _floor() - 46.0, 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	hop.tween_property(body, "position:y", _floor(), 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	await hop.finished
+	sq = -0.14
+	Sfx.play("thud", 1.2, -6.0)
+	power_to = 0.42
+	await get_tree().create_timer(0.18).timeout
 	state = "wait"
-	hint.modulate.a = 1.0
+	hint.create_tween().tween_property(hint, "modulate:a", 1.0, 0.2)
 	UiKit.pulse(hint, 1.06, 0.9)
-	create_tween().tween_property(rays, "modulate:a", 0.45, 0.6)
+	_idle()
 	if auto:
 		_tap()
 
+
+## Enquanto ninguém toca, algo lá dentro força a tampa de vez em quando.
+func _idle() -> void:
+	while state == "wait":
+		await get_tree().create_timer(1.15).timeout
+		if state != "wait":
+			return
+		sq_v = -3.2
+		await get_tree().create_timer(0.09).timeout
+		for k in 3:
+			if state != "wait":
+				return
+			_set_frame(1.0 + k % 2)
+			tilt_v = 1.5 * (1 if k % 2 == 0 else -1)
+			Sfx.play("click", 0.7 + k * 0.1, -14.0)
+			await get_tree().create_timer(0.055).timeout
+		if state == "wait":
+			_set_frame(0.0)
+			sq = -0.07
+
+
+# ---------------- toques ----------------
 
 func _input_tap(e: InputEvent) -> void:
 	if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
@@ -194,193 +279,221 @@ func _tap() -> void:
 func _open_lid() -> void:
 	state = "opening"
 	hint.visible = false
-	# três sacudidas cada vez mais fortes, com a luz vazando pela fresta
+	# três trancos: cada um abre mais a fresta, sobe o tom e encurta a pausa
 	for i in 3:
-		Sfx.play("drum", 0.9 + i * 0.2, -3.0 + i)
-		Sfx.play("click", 0.8 + i * 0.2)
-		var tw := create_tween()
-		var a := 0.05 + 0.035 * i
-		for k in 4:
-			tw.tween_property(body, "rotation", a * (1 if k % 2 == 0 else -1), 0.045)
-		tw.tween_property(body, "rotation", 0.0, 0.05)
-		var tl := create_tween()
-		tl.tween_property(lid, "position:y", lid.position.y - 10.0 - 6.0 * i, 0.08)
-		tl.tween_property(lid, "position:y", lid.position.y, 0.14)
-		create_tween().tween_property(self, "glow_a", 0.3 + 0.3 * i, 0.12)
-		fx.sparkles(Vector2(450, _floor() - 190), Color("ffe08a"), 8 + 6 * i, 150, 0.6)
-		await get_tree().create_timer(0.36 - i * 0.03).timeout
-	# junta luz, encolhe e estoura
-	Sfx.play("charge", 1.3)
-	fx.converge(Vector2(450, _floor() - 150), Color("ffe9a8"), 34, 380, 0.4, 10.0)
-	var sq := create_tween()
-	sq.tween_property(body, "scale", Vector2(1.14, 0.8), 0.36).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	await sq.finished
+		sq_v = -5.0 - 2.0 * i
+		await get_tree().create_timer(0.05).timeout
+		_set_frame(1.0 + i)
+		tilt_v = (2.6 + 1.3 * i) * (1 if i % 2 == 0 else -1)
+		shake = maxf(shake, 0.35 + 0.2 * i)
+		power_to = 0.6 + 0.25 * i
+		Sfx.play("drum", 0.9 + i * 0.22, -3.0 + i)
+		Sfx.play("coin", 0.7 + i * 0.2, -8.0)
+		fx.sparks(Vector2(450, _floor() - 260), Color("ffe08a"), 6 + 5 * i, 520 + 140 * i, 0.35, Vector2(0, -1), 1.3)
+		await get_tree().create_timer(0.24 - i * 0.05).timeout
+	# encolhe e segura: o silêncio antes do estouro
+	_set_frame(4.0)
+	Sfx.play("charge", 1.5, -4.0)
+	var tw := create_tween()
+	tw.tween_property(self, "sq", -0.34, 0.20).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	sq_v = 0.0
+	fx.converge(Vector2(450, _floor() - 260), Color("fff0b8"), 26, 360, 0.22, 10.0)
+	await get_tree().create_timer(0.27).timeout
 	_burst()
 
 
 func _burst() -> void:
-	var c := Vector2(450, _floor() - 170)
-	shake = 1.6
-	glow_a = 1.0
+	var c := Vector2(450, _floor() - 270)
+	shake = 1.7
+	sq = 0.36
+	sq_v = 0.0
+	power = 2.2
+	power_to = 1.0
+	Sfx.play("bighit", 1.1)
+	Sfx.play("fanfare")
+	Sfx.play("coin", 1.2)
 	var fl := ColorRect.new()
-	fl.color = Color(1, 0.97, 0.85, 0.85 if GameData.settings.flashes else 0.2)
+	fl.color = Color(1, 0.93, 0.74, 0.34 if GameData.settings.flashes else 0.1)
 	fl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	fl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	root.add_child(fl)
 	var tf := create_tween()
-	tf.tween_property(fl, "color:a", 0.0, 0.4)
+	tf.tween_property(fl, "color:a", 0.0, 0.14)
 	tf.tween_callback(fl.queue_free)
-	Sfx.play("bighit", 1.1)
-	Sfx.play("fanfare")
-	Sfx.play("coin", 1.2)
-	# o fecho voa; a tampa salta e assenta aberta
-	var tk := create_tween()
-	tk.tween_property(lock, "position", lock.position + Vector2(230, 300), 0.6).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-	tk.parallel().tween_property(lock, "rotation", 7.0, 0.6)
-	tk.parallel().tween_property(lock, "modulate:a", 0.0, 0.6)
-	lid.texture = Art.tex("bau_aberta")
-	var y := lid.position.y
-	var tl := create_tween()
-	tl.tween_property(lid, "position:y", y - 70.0, 0.1).set_ease(Tween.EASE_OUT)
-	tl.tween_property(lid, "position:y", y - 6.0, 0.22).set_trans(Tween.TRANS_BOUNCE).set_ease(Tween.EASE_OUT)
-	var tb := create_tween()
-	tb.tween_property(body, "scale", Vector2(0.86, 1.2), 0.08)
-	tb.tween_property(body, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-	create_tween().tween_property(rays, "modulate:a", 1.0, 0.2)
-	fx.glow_flash(c, Color("ffe08a"), 420, 0.5)
-	fx.ring(c, Color.WHITE, 420, 22, 0.5)
-	fx.ring(c, Color("ffd34f"), 300, 14, 0.6)
-	fx.burst(c, Color("ffd34f"), 60, 900, 15, 1.2)
-	fx.shards(c, Color("fff1b8"), 26, 900, 13, 1.0, Vector2(0, -1), 1.1)
-	fx.sparks(c, Color(1, 0.95, 0.7), 34, 1200, 0.6, Vector2(0, -1), 1.2)
-	left_badge = UiKit.label("", 34, Color.WHITE, 8, HORIZONTAL_ALIGNMENT_CENTER, true)
-	left_badge.position = Vector2(350, _floor() + 60)
-	left_badge.size = Vector2(200, 50)
-	root.add_child(left_badge)
-	await get_tree().create_timer(0.45).timeout
+	fx.glow_flash(c, Color("ffe9b0"), 420, 0.26)
+	fx.ring(c, Color("fff3c4"), 460, 26, 0.42)
+	fx.onda(c, 420.0, 0.45)
+	fx.sparks(c, Color(1, 0.93, 0.66), 30, 1500, 0.5, Vector2(0, -1), 1.3)
+	fx.shards(c, Color("ffe08a"), 18, 1000, 13, 0.9, Vector2(0, -1), 1.1)
+	_spill(c + Vector2(0, 40), 34, 1.0)
+	_spill(c + Vector2(0, 40), 4, 1.0, true)
+	# tampa: quadros da abertura em tempo real
+	var tw := create_tween()
+	tw.tween_method(_set_frame, 5.0, float(FRAMES) - 0.01, 11.0 / FPS)
+	await get_tree().create_timer(0.52).timeout
 	_next_item()
 
 
+## Moedas com física: saltam, giram (12 quadros em 3D), quicam no chão e param. near = voam para a tela.
+func _spill(from: Vector2, n: int, force: float, near := false) -> void:
+	for i in n:
+		var a := randf_range(-2.55, -0.6)
+		var sp := randf_range(620.0, 1500.0) * force
+		parts.append({
+			"p": from + Vector2(randf_range(-110, 110), randf_range(-10, 30)),
+			"v": Vector2(cos(a) * sp * 0.62, sin(a) * sp * 1.12),
+			"f": randf() * 12.0, "w": randf_range(11.0, 26.0), "s": randf_range(46.0, 74.0),
+			"g": 0.0, "near": near, "life": randf_range(1.5, 2.6), "fl": _floor() + randf_range(-6.0, 74.0), "b": 0,
+		})
+
+
 func _next_item() -> void:
+	if shown:
+		_to_tray()
 	idx += 1
 	if idx >= items.size():
 		_summary()
 		return
 	state = "item"
-	_tap_ok = t + 0.35
-	var left := items.size() - idx - 1
-	left_badge.text = "mais %d" % left if left > 0 else "último!"
+	_tap_ok = t + 0.42
 	var k: String = items[idx][0]
 	var n: int = items[idx][1]
-	var rar: Array = RARITY[_cat(k)]
-	var from := Vector2(450, _floor() - 190)
-	var to := Vector2(450, Lay.h() * 0.345)
-	if card:
-		var old := card
-		var to_ := create_tween()
-		to_.tween_property(old, "modulate:a", 0.0, 0.12)
-		to_.parallel().tween_property(old, "position:x", old.position.x - 160.0, 0.12)
-		to_.tween_callback(old.queue_free)
-	card = _big_card(k, rar)
-	root.add_child(card)
+	var col: Color = RARITY[_cat(k)]
+	tint_to = col
+	power = 1.7 if _cat(k) in ["craft", "booster"] else 1.3
+	power_to = 1.0
+	if body:
+		sq = -0.20
+		sq_v = 5.0
+	var me := _item_view(k, col)
+	shown = me
+	root.add_child(me)
 	root.move_child(fx, -1)
-	card.size = card.custom_minimum_size
-	card.pivot_offset = card.size * 0.5
-	card.position = from - card.size * 0.5
-	card.scale = Vector2(0.12, 0.12)
-	Sfx.play("whoosh", 1.2, -4.0)
-	var hop := create_tween()
-	hop.tween_property(body, "scale", Vector2(1.08, 0.9), 0.06)
-	hop.tween_property(body, "scale", Vector2.ONE, 0.25).set_trans(Tween.TRANS_BACK)
+	var pic: Control = me.get_meta("pic")
+	var from := Vector2(450, _floor() - 300) if body else Vector2(450, Lay.h() + 120.0)
+	var to := _focus()
+	Sfx.play("whoosh", 1.1 + idx * 0.06, -3.0)
+	# sobe em arco girando; chega grande demais e assenta com mola
+	var side := -1.0 if idx % 2 == 0 else 1.0
 	var tw := create_tween()
-	tw.tween_property(card, "position", to - card.size * 0.5, 0.26).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(card, "scale", Vector2(0.05, 1.05), 0.2)
-	tw.tween_property(card, "scale", Vector2(1.12, 1.12), 0.12)
-	tw.tween_property(card, "scale", Vector2.ONE, 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	var mine := card
-	await get_tree().create_timer(0.34).timeout
-	if not is_instance_valid(mine) or card != mine:
-		return
-	Sfx.play("star", 1.0 + idx * 0.1)
-	if _cat(k) == "booster" or _cat(k) == "craft":
-		Sfx.play("sparkle", 1.2)
-		fx.ring(to, rar[1], 380, 14, 0.5)
-	fx.glow_flash(to, rar[1], 300, 0.35)
-	fx.sparkles(to, rar[1], 22, 220, 0.9)
-	fx.burst(to, rar[1], 18, 460, 10, 0.6)
-	var lbl: Label = mine.get_meta("count")
-	for i in 13:
-		if not is_instance_valid(mine):
+	tw.tween_method(func(q: float):
+		if not is_instance_valid(me):
 			return
-		lbl.text = "x%d" % maxi(1, int(round(n * i / 12.0))) if k != "coins" else "+%d" % int(round(n * i / 12.0))
-		if n > 3 and i % 3 == 0:
-			Sfx.play("coin", 1.0 + i * 0.05, -10.0)
-		await get_tree().create_timer(0.022).timeout
+		var e := 1.0 - pow(1.0 - q, 2.4)
+		me.position = from.lerp(to, e) + Vector2(sin(q * PI) * 120.0 * side, 0)
+		pic.scale = Vector2(cos((1.0 - q) * TAU * 1.0), 1.0) * lerpf(0.25, 1.12, e)
+		pic.rotation = (1.0 - e) * -0.5 * side
+	, 0.0, 1.0, 0.44)
+	await tw.finished
+	if not is_instance_valid(me) or me != shown:
+		return
+	pic.rotation = 0.0
+	pic.scale = Vector2(1.34, 0.86)
+	pic.create_tween().tween_property(pic, "scale", Vector2.ONE, 0.75).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	pic.create_tween().tween_method(func(v): (pic.material as ShaderMaterial).set_shader_parameter("k", v), 0.0, 1.0, 0.55).set_delay(0.14)
+	Sfx.play("star", 1.0 + idx * 0.1)
+	fx.ring(to, col, 235, 12, 0.34)
+	fx.sparks(to, col.lightened(0.5), 16, 900, 0.36)
+	fx.sparkles(to, col.lightened(0.4), 14, 230, 1.0)
+	if _cat(k) in ["craft", "booster"]:
+		Sfx.play("sparkle", 1.25)
+		shake = 0.5
+	# nome e quantidade entram depois do desenho
+	var info: Control = me.get_meta("info")
+	info.modulate.a = 1.0
+	info.position.y += 40.0
+	info.create_tween().tween_property(info, "position:y", info.position.y - 40.0, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var lbl: Label = me.get_meta("count")
+	var steps := mini(n, 14)
+	for i in range(1, steps + 1):
+		if not is_instance_valid(lbl):
+			return
+		lbl.text = "×%d" % int(round(float(n) * i / steps))
+		lbl.pivot_offset = lbl.size * 0.5
+		lbl.scale = Vector2(1.25, 1.25)
+		lbl.create_tween().tween_property(lbl, "scale", Vector2.ONE, 0.12)
+		if n > 1:
+			Sfx.play("coin", 0.95 + i * 0.05, -12.0)
+		await get_tree().create_timer(0.032).timeout
 	if auto:
 		_next_item()
 
 
-func _big_card(k: String, rar: Array) -> Control:
-	var p := PanelContainer.new()
-	p.custom_minimum_size = Vector2(440, 520)
-	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	var sbx := UiKit.sb(Color("2b2036"), rar[1], 7, 30, 20.0)
-	sbx.bg_color = (rar[1] as Color).darkened(0.72)
-	sbx.shadow_size = 26
-	sbx.shadow_color = Color(rar[1].r, rar[1].g, rar[1].b, 0.35)
-	p.add_theme_stylebox_override("panel", sbx)
-	var v := VBoxContainer.new()
-	v.alignment = BoxContainer.ALIGNMENT_CENTER
-	v.add_theme_constant_override("separation", 4)
-	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	p.add_child(v)
-	v.add_child(UiKit.label(rar[0], 19, rar[1], 4, HORIZONTAL_ALIGNMENT_CENTER, true))
-	v.add_child(Art.rect("it_moeda" if k == "coins" else "it_" + k, Vector2(250, 250)))
-	v.add_child(UiKit.wrap(UiKit.label(item_name(k), 28, Color.WHITE, 6, HORIZONTAL_ALIGNMENT_CENTER, true), 390.0))
-	var c := UiKit.label("x1", 44, UiKit.GOLD, 9, HORIZONTAL_ALIGNMENT_CENTER, true)
-	v.add_child(c)
-	p.set_meta("count", c)
-	return p
+func _item_view(k: String, col: Color) -> Control:
+	var me := Control.new()
+	me.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	me.z_index = 4
+	var pic := Art.rect(_art(k), Vector2(360, 360))
+	pic.position = Vector2(-180, -180)
+	pic.pivot_offset = Vector2(180, 180)
+	var bm := ShaderMaterial.new()
+	bm.shader = Shader.new()
+	bm.shader.code = BRILHO
+	pic.material = bm
+	me.add_child(pic)
+	me.set_meta("pic", pic)
+	var info := Control.new()
+	info.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	info.modulate.a = 0.0
+	me.add_child(info)
+	var nm := UiKit.label(item_name(k), 32, Color.WHITE, 9, HORIZONTAL_ALIGNMENT_CENTER, true)
+	nm.position = Vector2(-430, 188)
+	nm.size = Vector2(860, 60)
+	info.add_child(nm)
+	var c := UiKit.label("×1", 58, col.lightened(0.25), 12, HORIZONTAL_ALIGNMENT_CENTER, true)
+	c.position = Vector2(-430, 240)
+	c.size = Vector2(860, 90)
+	info.add_child(c)
+	me.set_meta("info", info)
+	me.set_meta("count", c)
+	return me
+
+
+## O item em destaque encolhe e vai para a fila lá em cima.
+func _to_tray() -> void:
+	var me := shown
+	shown = null
+	tray.append(me)
+	var info: Control = me.get_meta("info")
+	info.visible = false
+	Sfx.play("pop1", 1.0, -8.0)
+	_arrange(0.4, Vector2(0, Lay.top() + 200), 0.32, 132.0)
+
+
+func _arrange(dur: float, at: Vector2, sc: float, gap: float) -> void:
+	for i in tray.size():
+		var me: Control = tray[i]
+		var to := Vector2(450.0 + (i - (tray.size() - 1) * 0.5) * gap, at.y)
+		var tw := me.create_tween().set_parallel()
+		tw.tween_property(me, "position", to, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		tw.tween_property(me, "scale", Vector2(sc, sc), dur).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
 func _summary() -> void:
 	state = "summary"
-	if card:
-		card.queue_free()
-		card = null
-	if left_badge:
-		left_badge.visible = false
-	if body:
-		create_tween().tween_property(body, "scale", Vector2(0.72, 0.72), 0.3).set_trans(Tween.TRANS_BACK)
+	tint_to = Color("ffcc66")
 	Sfx.play("win", 1.1, -4.0)
-	var f := UiKit.flow(18, 800.0)
-	f.alignment = FlowContainer.ALIGNMENT_CENTER
-	f.position = Vector2(50, Lay.h() * 0.24)
-	f.size = Vector2(800, 10)
-	root.add_child(f)
-	var i := 0
-	for it in items:
-		var rar: Array = RARITY[_cat(it[0])]
-		var p := PanelContainer.new()
-		p.custom_minimum_size = Vector2(240, 0)
-		p.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		p.add_theme_stylebox_override("panel", UiKit.sb((rar[1] as Color).darkened(0.72), rar[1], 5, 22, 12.0))
-		var v := VBoxContainer.new()
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_theme_constant_override("separation", 0)
-		p.add_child(v)
-		v.add_child(Art.rect("it_moeda" if it[0] == "coins" else "it_" + str(it[0]), Vector2(120, 120)))
-		v.add_child(UiKit.label("+%d" % int(it[1]), 30, UiKit.GOLD, 7, HORIZONTAL_ALIGNMENT_CENTER, true))
-		v.add_child(UiKit.wrap(UiKit.label(item_name(it[0]), 16, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER), 206.0))
-		f.add_child(p)
-		UiKit.pop_in(p, i * 0.09)
-		i += 1
-	var b := UiKit.button("Continuar", Vector2(440, 78), true, 30)
-	b.position = Vector2(230, Lay.h() - Lay.bottom() - 170)
+	# a fila desce para o centro, cada um com a sua quantidade
+	var gap := minf(230.0, 840.0 / maxf(1.0, tray.size()))
+	_arrange(0.5, _focus(), minf(0.56, gap / 390.0), gap)
+	for i in tray.size():
+		var me: Control = tray[i]
+		var info: Control = me.get_meta("info")
+		info.get_child(0).visible = false
+		(me.get_meta("count") as Label).text = "×%d" % int(items[i][1])
+		info.visible = true
+		info.position.y = -40.0
+		info.modulate.a = 0.0
+		var tw := info.create_tween()
+		tw.tween_interval(0.25 + i * 0.06)
+		tw.tween_property(info, "modulate:a", 1.0, 0.15)
+	var b := UiKit.button("Continuar", Vector2(460, 84), true, 32)
+	b.position = Vector2(220, Lay.h() - Lay.bottom() - 200)
+	b.z_index = 8
 	b.pressed.connect(_close)
 	root.add_child(b)
 	UiKit.keys(root, {KEY_ENTER: b, KEY_SPACE: b, KEY_ESCAPE: b})
-	UiKit.pop_in(b, 0.3)
+	UiKit.pop_in(b, 0.35)
 	if auto:
 		_close()
 
@@ -395,44 +508,84 @@ func _close() -> void:
 	tw.tween_callback(queue_free)
 
 
+# ---------------- vida ----------------
+
 func _process(delta: float) -> void:
+	var dt := minf(delta, 0.033)
 	t += delta
-	shake = maxf(0.0, shake - delta * 3.0)
-	var off := Vector2(sin(t * 71.0), cos(t * 63.0)) * 14.0 * shake * shake if GameData.settings.shake else Vector2.ZERO
+	shake = maxf(0.0, shake - delta * 3.2)
+	var off := Vector2(sin(t * 71.0), cos(t * 63.0)) * 16.0 * shake * shake if GameData.settings.shake else Vector2.ZERO
 	stage.position = off
-	if state == "wait" and body:
-		# respira e dá um pulinho de vez em quando
-		var c := fmod(t, 1.7)
-		body.rotation = sin(c * 40.0) * 0.045 if c < 0.3 else 0.0
-		body.scale = Vector2.ONE * (1.0 + 0.015 * sin(t * 3.0))
-		glow_a = 0.18 + 0.08 * sin(t * 3.0)
+	coins.position = off
+	if body:
+		# mola do volume: k alto e pouco amortecimento dão 2 ou 3 balanços visíveis
+		sq_v += (-sq * 420.0 - sq_v * 13.0) * dt
+		sq += sq_v * dt
+		tilt_v += (-tilt * 300.0 - tilt_v * 11.0) * dt
+		if state != "enter":
+			tilt += tilt_v * dt
+		body.scale = Vector2(1.0 - sq * 0.62, 1.0 + sq)
+		body.rotation = tilt
+	power = lerpf(power, power_to, 1.0 - exp(-4.0 * delta))
+	tint = tint.lerp(tint_to, 1.0 - exp(-7.0 * delta))
+	var c := _focus() if idx >= 0 or not chest else Vector2(450, _floor() - 240)
+	var cur: Vector2 = rays.get_meta("c", c)
+	cur = cur.lerp(c, 1.0 - exp(-6.0 * delta))
+	rays.set_meta("c", cur)
+	ray_mat.set_shader_parameter("center", cur / Vector2(900.0, Lay.h()))
+	ray_mat.set_shader_parameter("power", power)
+	ray_mat.set_shader_parameter("tint", tint)
+	ray_mat.set_shader_parameter("clock", t)
+	if shown and state == "item" and t > _tap_ok + 0.6:
+		var pic: Control = shown.get_meta("pic")
+		pic.position.y = -180.0 + sin(t * 2.2) * 9.0
+	# moedas
+	var i := parts.size() - 1
+	while i >= 0:
+		var q: Dictionary = parts[i]
+		q["life"] = float(q["life"]) - dt
+		q["v"] += Vector2(0, 2900.0 * dt)
+		q["p"] += q["v"] * dt
+		q["f"] = float(q["f"]) + float(q["w"]) * dt
+		if q["near"]:
+			q["s"] = float(q["s"]) + 460.0 * dt
+		elif q["p"].y > float(q["fl"]) and q["v"].y > 0.0:
+			q["p"].y = float(q["fl"])
+			q["b"] = int(q["b"]) + 1
+			q["v"] = Vector2(q["v"].x * 0.55, -q["v"].y * 0.36)
+			q["w"] = float(q["w"]) * 0.6
+			if int(q["b"]) < 3 and i % 4 == 0:
+				Sfx.play("coin", randf_range(1.2, 1.7), -17.0, 0.04)
+			if int(q["b"]) >= 4:
+				q["v"] = Vector2.ZERO
+				q["w"] = 0.0
+		if float(q["life"]) <= 0.0 or q["p"].y > Lay.h() + 200.0:
+			parts.remove_at(i)
+		i -= 1
 	stage.queue_redraw()
-	rays.queue_redraw()
+	coins.queue_redraw()
 
 
-func _draw_rays() -> void:
-	var c := Vector2(450, Lay.h() * 0.345) if idx >= 0 or not chest else Vector2(450, _floor() - 130)
-	for i in 18:
-		var a := t * 0.3 + TAU * i / 18.0
-		var w := TAU / (34.0 if i % 2 == 0 else 60.0)
-		rays.draw_polygon(PackedVector2Array([c, c + Vector2.from_angle(a) * 1500.0, c + Vector2.from_angle(a + w) * 1500.0]),
-			PackedColorArray([Color(1, 0.85, 0.4, 0.34), Color(1, 0.7, 0.3, 0.0), Color(1, 0.7, 0.3, 0.0)]))
-	for k in 5:
-		rays.draw_circle(c, 330.0 - k * 55.0, Color(1, 0.85, 0.45, 0.035))
+func _draw_coins() -> void:
+	for q in parts:
+		var a := clampf(float(q["life"]) / 0.3, 0.0, 1.0)
+		if q["near"]:
+			a *= 0.95
+		var s: float = q["s"]
+		var tx := Art.tex("coin%02d" % (int(q["f"]) % 12))
+		if not q["near"] and int(q["b"]) == 0:
+			# borrão de velocidade: uma cópia mais fraca para trás
+			coins.draw_texture_rect(tx, Rect2(q["p"] - q["v"] * 0.014 - Vector2(s, s) * 0.5, Vector2(s, s)), false, Color(1, 1, 1, a * 0.3))
+		coins.draw_texture_rect(tx, Rect2(q["p"] - Vector2(s, s) * 0.5, Vector2(s, s)), false, Color(1, 1, 1, a))
 
 
-func _draw_glow() -> void:
+func _draw_ground() -> void:
 	if body == null:
 		return
+	# sombra que encolhe quando o baú está no ar
 	var f := _floor()
-	stage.draw_set_transform(Vector2(450, f + 12), 0.0, Vector2(1, 0.16))
-	stage.draw_circle(Vector2.ZERO, 215.0, Color(0, 0, 0, 0.45))
+	var up := clampf((f - body.position.y) / 900.0, 0.0, 1.0)
+	for k in 5:
+		stage.draw_set_transform(Vector2(456, f + 6), 0.0, Vector2(1.0 - up * 0.6, 0.15))
+		stage.draw_circle(Vector2.ZERO, 296.0 - k * 22.0, Color(0.02, 0.0, 0.05, 0.16 * (1.0 - up)))
 	stage.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	if glow_a > 0.0:
-		var c := Vector2(450, f - 200)
-		for k in 6:
-			stage.draw_circle(c, 90.0 + k * 42.0, Color(1, 0.82, 0.35, 0.11 * glow_a))
-		if state != "wait" and state != "enter":
-			# coluna de luz saindo do baú
-			stage.draw_polygon(PackedVector2Array([Vector2(330, f - 190), Vector2(570, f - 190), Vector2(760, f - 820), Vector2(140, f - 820)]),
-				PackedColorArray([Color(1, 0.9, 0.55, 0.42 * glow_a), Color(1, 0.9, 0.55, 0.42 * glow_a), Color(1, 0.85, 0.5, 0.0), Color(1, 0.85, 0.5, 0.0)]))

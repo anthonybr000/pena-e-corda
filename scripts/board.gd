@@ -17,6 +17,9 @@ signal juice(ev: String, level: int, pos: Vector2, dir: Vector2)
 
 const Piece = preload("res://scripts/piece.gd")
 const Juice = preload("res://scripts/juice.gd")
+const Queda = preload("res://scripts/queda.gd")
+const Art = preload("res://scripts/art.gd")
+const UiKit = preload("res://scripts/ui_kit.gd")
 const COMBO_COLS := [Color.WHITE, Color.WHITE, Color("bff0ff"), Color("ffe58a"), Color("ffb347"), Color("ff7ad9"), Color("c08cff"), Color("ff5a5a")]
 const COLLECT := 9
 const SP_NONE := 0
@@ -53,7 +56,10 @@ var _aura := 0.0           # aura de combo em volta do tabuleiro (0..1)
 var _aura_combo := 0       # combo mostrado no selo
 var _aura_pop := 0.0
 var _land_seq := 0
+var _land_ms := 0
 var _font: Font
+var _emp := Vector2.ZERO    # direção da força da onda atual (os cacos herdam)
+var _fired_now: Array = []
 
 var clip: Control
 var layer: Node2D
@@ -104,40 +110,51 @@ func wpos(c: Vector2i) -> Vector2:
 
 func _draw() -> void:
 	var sz := board_size()
-	var frame := StyleBoxFlat.new()
-	frame.bg_color = Color("1b140c")
-	frame.border_color = Color("8a6232")
-	frame.set_border_width_all(6)
-	frame.set_corner_radius_all(18)
-	frame.shadow_color = Color(0, 0, 0, 0.5)
-	frame.shadow_size = 18
-	frame.shadow_offset = Vector2(0, 8)
-	frame.anti_aliasing = true
-	draw_style_box(frame, Rect2(Vector2(-14, -14), sz + Vector2(28, 28)))
+	var sh := StyleBoxFlat.new()
+	sh.bg_color = Color("1c2136")
+	sh.set_corner_radius_all(16)
+	sh.shadow_color = Color(0.05, 0.03, 0.10, 0.45)
+	sh.shadow_size = 16
+	sh.shadow_offset = Vector2(0, 9)
+	draw_style_box(sh, Rect2(Vector2(-8, -8), sz + Vector2(16, 16)))
+	var at := Art.tex("peca_atlas")
 	for x in W:
 		for y in H:
-			var c := Color("2d4a34") if (x + y) % 2 == 0 else Color("274230")
-			draw_rect(Rect2(x * cell + 1, y * cell + 1, cell - 2, cell - 2), c)
-	draw_rect(Rect2(Vector2.ZERO, sz), Color(0, 0, 0, 0.25), false, 2.0)
+			draw_texture_rect_region(at, Rect2(x * cell + 0.5, y * cell + 0.5, cell - 1.0, cell - 1.0), Rect2(4 * 204 + 6, 4 * 204 + 6, 192, 192), Color.WHITE if (x + y) % 2 == 0 else Color(1.25, 1.22, 1.18))
+	# moldura de madeira e ouro (9 fatias)
+	var fr := StyleBoxTexture.new()
+	fr.texture = Art.tex("frame")
+	fr.set_texture_margin_all(24)
+	fr.draw_center = false
+	draw_style_box(fr, Rect2(Vector2(-18, -18), sz + Vector2(36, 36)))
 
 
 func _draw_overlay() -> void:
 	if sel != NONE and _valid(sel) and grid[sel.x][sel.y] != null:
 		var p := cpos(sel)
 		var pulse := 0.5 + 0.5 * sin(_time * 8.0)
-		overlay.draw_arc(p, cell * 0.5, 0, TAU, 40, Color(1, 0.95, 0.6, 0.7 + 0.3 * pulse), 4.0, true)
+		_marca(p, cell * (0.49 + 0.02 * pulse), Color(1, 0.9, 0.45, 0.9), 6)
 	if hint_cells.size() == 2:
 		var a := cpos(hint_cells[0])
 		var b := cpos(hint_cells[1])
 		var pulse := 0.5 + 0.5 * sin(_time * 6.0)
 		for c in [a, b]:
-			overlay.draw_arc(c, cell * (0.46 + 0.05 * pulse), 0, TAU, 40, Color(1, 1, 1, 0.45 + 0.4 * pulse), 5.0, true)
+			_marca(c, cell * (0.47 + 0.03 * pulse), Color(1, 1, 1, 0.45 + 0.45 * pulse), 5)
 		var mid := (a + b) * 0.5
 		var d := (b - a).normalized()
 		var n := d.orthogonal()
 		var col := Color(1, 0.95, 0.5, 0.6 + 0.4 * pulse)
 		overlay.draw_colored_polygon(PackedVector2Array([mid + d * 14, mid - d * 8 + n * 11, mid - d * 8 - n * 11]), col)
 	_draw_combo_aura()
+
+
+func _marca(c: Vector2, r: float, col: Color, w: int) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.draw_center = false
+	sb.border_color = col
+	sb.set_border_width_all(w)
+	sb.set_corner_radius_all(int(cell * 0.2))
+	overlay.draw_style_box(sb, Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0))
 
 
 ## Aura de combo: moldura que brilha mais e muda de cor conforme a cascata cresce,
@@ -155,8 +172,8 @@ func _draw_combo_aura() -> void:
 		overlay.draw_rect(r, Color(col, (0.42 - i * 0.12) * _aura), false, 5.0 - i, true)
 	if _aura_combo >= 2:
 		if _font == null:
-			_font = ThemeDB.fallback_font
-		var txt := "COMBO x%d" % _aura_combo
+			_font = UiKit.bold_font()
+		var txt := tr("COMBO x%d") % _aura_combo
 		var fs := 26 + mini(_aura_combo, 8) * 2
 		var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		var s := 1.0 + 0.45 * _aura_pop
@@ -270,18 +287,16 @@ func _randomize_kinds(only_normal: bool) -> void:
 
 
 func _intro_drop() -> void:
+	# a mesma gravidade das cascatas, com as colunas largando em onda
 	for x in W:
 		for y in H:
 			var p = grid[x][y]
-			var target := cpos(Vector2i(x, y))
-			p.position = target - Vector2(0, H * cell + 40)
-			var tw = p.create_tween()
-			tw.tween_interval(0.04 * x + 0.025 * (H - y))
-			tw.tween_property(p, "position", target, 0.38).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			p.modulate.a = 0.0
+			_fall(p, H + 1, 0.035 * x + 0.022 * (H - 1 - y), 1.0)
 
 
 func intro_duration() -> float:
-	return 0.04 * W + 0.025 * H + 0.4
+	return 0.035 * W + 0.022 * H + Queda.tempo(H + 1) + 0.2
 
 
 func _swap_grid(a: Vector2i, b: Vector2i) -> void:
@@ -555,8 +570,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			if p:
 				p.kill_anim()
 				p.anim = p.create_tween()
-				p.anim.tween_property(p, "scale", Vector2(1.12, 1.12), 0.08)
-				p.anim.tween_property(p, "scale", Vector2.ONE, 0.12)
+				p.scale = Vector2(1.10, 1.10)
+				p.anim.tween_property(p, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 			get_viewport().set_input_as_handled()
 		else:
 			dragging = false
@@ -624,10 +639,16 @@ func try_swap(a: Vector2i, b: Vector2i) -> void:
 		return
 	busy = true
 	Sfx.play("swap", randf_range(0.95, 1.1))
-	await _anim_swap(pa, pb, a, b)
 	_swap_grid(a, b)
+	if (pa.special == SP_NONE or pb.special == SP_NONE) and find_groups().is_empty():
+		# não forma nada: as peças vão só até a metade, batem e voltam
+		_swap_grid(a, b)
+		await _anim_nope(pa, pb, a, b)
+		busy = false
+		return
 	pa.cell = b
 	pb.cell = a
+	await _anim_swap(pa, pb, a, b)
 	if pa.special != SP_NONE and pb.special != SP_NONE:
 		move_done.emit()
 		combo = 0
@@ -635,14 +656,6 @@ func try_swap(a: Vector2i, b: Vector2i) -> void:
 		await _resolve([], [])
 	else:
 		var groups := find_groups()
-		if groups.is_empty():
-			Sfx.play("nope")
-			await _anim_swap(pa, pb, b, a)
-			_swap_grid(a, b)
-			pa.cell = a
-			pb.cell = b
-			busy = false
-			return
 		move_done.emit()
 		combo = 0
 		await _resolve(groups, [a, b])
@@ -650,17 +663,41 @@ func try_swap(a: Vector2i, b: Vector2i) -> void:
 	settled.emit(combo)
 
 
+func _anim_nope(pa: Node2D, pb: Node2D, a: Vector2i, b: Vector2i) -> void:
+	pa.kill_anim()
+	pb.kill_anim()
+	pa.z_index = 2
+	var d := (cpos(b) - cpos(a)) * 0.40
+	var tw := create_tween().set_parallel()
+	tw.tween_property(pa, "position", cpos(a) + d, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(pb, "position", cpos(b) - d * 0.55, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_callback(Sfx.play.bind("nope"))
+	tw.chain().tween_property(pa, "position", cpos(a), 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(pb, "position", cpos(b), 0.30).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(pa, "rotation", 0.0, 0.3).from(0.16 * signf(d.x + d.y)).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	await tw.finished
+	pa.z_index = 0
+
+
 func _anim_swap(pa: Node2D, pb: Node2D, a: Vector2i, b: Vector2i) -> void:
 	pa.kill_anim()
 	pb.kill_anim()
 	pa.z_index = 2
-	var tw := create_tween().set_parallel(true)
-	tw.tween_property(pa, "position", cpos(b), 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_property(pb, "position", cpos(a), 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
-	tw.tween_property(pa, "scale", Vector2(1.15, 1.15), 0.08)
-	tw.chain().tween_property(pa, "scale", Vector2.ONE, 0.08)
+	var arco := Vector2(cpos(b) - cpos(a)).orthogonal() * 0.10
+	var tw := create_tween()
+	tw.tween_method(_passo_troca.bind(pa, pb, cpos(a), cpos(b), arco), 0.0, 1.0, 0.16)
 	await tw.finished
 	pa.z_index = 0
+
+
+## As duas peças trocam em arco, uma passando por cima da outra.
+func _passo_troca(k: float, pa: Node2D, pb: Node2D, de: Vector2, ate: Vector2, arco: Vector2) -> void:
+	var e := k * k * (3.0 - 2.0 * k)
+	var alto := sin(k * PI)
+	pa.position = de.lerp(ate, e) - arco * alto
+	pb.position = ate.lerp(de, e) + arco * alto
+	pa.scale = Vector2.ONE * (1.0 + 0.16 * alto)
+	pb.scale = Vector2.ONE * (1.0 - 0.10 * alto)
 
 
 # ---------------- resolução ----------------
@@ -684,13 +721,14 @@ func _resolve(groups: Array, swapped: Array) -> void:
 		await _shuffle()
 
 
-const PRE := 0.06          # antecipação: peças "puxam" antes de estourar
+const PRE := 0.055          # antecipação: peças "puxam" antes de estourar
 const PRELUDE := 0.34      # especial+especial: as duas peças giram e se fundem
 
 
 func _process_wave(groups: Array, swapped: Array) -> void:
 	combo += 1
 	cascade.emit(combo)
+	_emp = Vector2(swapped[1] - swapped[0]) * 230.0 if swapped.size() == 2 else Vector2(0, 170)
 	var clear := {}
 	var protect := {}
 	var creates := []
@@ -710,8 +748,7 @@ func _process_wave(groups: Array, swapped: Array) -> void:
 		group_formed.emit(shape, g["kind"], wpos(ctr), cells.size(), combo)
 		match shape:
 			"3":
-				for c in cells:
-					_set_min(clear, c, 0.0)
+				_em_sequencia(clear, cells, swapped)
 			"4", "5":
 				if biggest == "3" or (biggest == "4" and shape == "5"):
 					biggest = shape
@@ -732,8 +769,7 @@ func _process_wave(groups: Array, swapped: Array) -> void:
 				biggest = "L"
 				big_ctr = wpos(ctr)
 				l_groups.append([g["kind"], ctr])
-				for c in cells:
-					_set_min(clear, c, 0.0)
+				_em_sequencia(clear, cells, swapped)
 				for x in W:
 					for y in H:
 						var c := Vector2i(x, y)
@@ -755,6 +791,17 @@ func _process_wave(groups: Array, swapped: Array) -> void:
 	if combo >= 2:
 		_after(PRE, _emit_juice.bind("cascade", combo, big_ctr, Vector2.ZERO))
 	await _execute(clear, fired, creates, converge, l_groups, protect, biggest, PRE)
+
+
+func _em_sequencia(clear: Dictionary, cells: Array, swapped: Array) -> void:
+	var o: Vector2 = Vector2(cells[cells.size() / 2])
+	for c in swapped:
+		if c in cells:
+			o = Vector2(c)
+	var ord := cells.duplicate()
+	ord.sort_custom(func(u, v): return Vector2(u).distance_squared_to(o) < Vector2(v).distance_squared_to(o))
+	for i in ord.size():
+		_set_min(clear, ord[i], 0.025 * mini(i, 4))
 
 
 func _emit_juice(ev: String, level: int, pos: Vector2, dir: Vector2) -> void:
@@ -835,11 +882,10 @@ func _combo_prelude(pa: Node2D, pb: Node2D, a: Vector2i, b: Vector2i) -> void:
 		tw.tween_property(p, "position", target, PRELUDE).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 		tw.tween_property(p, "rotation", TAU * (1.0 if p == pa else -1.0), PRELUDE).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
 		tw.tween_property(p, "scale", Vector2(1.35, 1.35), PRELUDE * 0.7).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.tween_property(p, "flash", 1.0, PRELUDE).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(p, "flash", 0.8, PRELUDE).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
 		tw.tween_property(p, "glow", 1.0, PRELUDE * 0.5)
 	fx.converge(wmid, col.lightened(0.5), 22, cell * 2.4, PRELUDE, 8.0)
-	fx.converge(wmid, Color(1, 0.95, 0.7), 10, cell * 1.6, PRELUDE * 0.9, 6.0)
-	fx.ring(wmid, Color(1, 1, 1, 0.7), cell * 0.4, 6.0, PRELUDE, cell * 1.8)
+	fx.ring(wmid, col.lightened(0.5), cell * 0.4, 6.0, PRELUDE, cell * 1.9)
 	Sfx.play("fuse", 1.0, -3.0)
 	juice.emit("line", 1, wmid, Vector2.ZERO)
 
@@ -851,6 +897,7 @@ func _execute(clear: Dictionary, fired: Array, creates: Array, converge: Array, 
 	var combo_mult := 1.0 + 0.08 * (combo - 1)
 	var smult := GameData.special_mult()
 	_pop_seq = 0
+	_fired_now = fired
 	# convergência: as peças do conjunto são puxadas como ímã até onde nasce o especial
 	for cv in converge:
 		var pv: Vector2i = cv[1]
@@ -868,10 +915,9 @@ func _execute(clear: Dictionary, fired: Array, creates: Array, converge: Array, 
 			var tw = p.create_tween()
 			p.anim = tw
 			tw.tween_property(p, "scale", Vector2(1.12, 1.12), pre).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-			tw.parallel().tween_property(p, "flash", 0.45, pre)
+			tw.parallel().tween_property(p, "flash", 0.3, pre)
 			tw.tween_property(p, "position", target, 0.13).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
 			tw.parallel().tween_property(p, "scale", Vector2(0.45, 0.45), 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-			tw.parallel().tween_property(p, "flash", 1.0, 0.13)
 			_after(pre + 0.02, fx.streak.bind(wpos(c), wpos(pv), col.lightened(0.45), cell * 0.32, 0.2))
 		var pvp = grid[pv.x][pv.y]
 		if pvp != null:
@@ -879,8 +925,6 @@ func _execute(clear: Dictionary, fired: Array, creates: Array, converge: Array, 
 			var tw2 = pvp.create_tween()
 			pvp.anim = tw2
 			tw2.tween_property(pvp, "glow", 1.0, pre + 0.1)
-			tw2.parallel().tween_property(pvp, "flash", 0.6, pre + 0.13)
-		_after(pre, fx.ring.bind(wpos(pv), col.lightened(0.4), cell * 0.5, 6.0, 0.16, cell * 1.6))
 		_after(pre, fx.converge.bind(wpos(pv), col.lightened(0.5), 8, cell * 1.4, 0.15, 6.0))
 	# raios da Rajada (conjunto em L): os alvos acendem, depois o raio salta em cadeia
 	for lg in l_groups:
@@ -904,8 +948,6 @@ func _execute(clear: Dictionary, fired: Array, creates: Array, converge: Array, 
 			if prev != ctr:
 				_after(d - 0.07, fx.bolt.bind(wpos(ctr), wpos(c), Color(col.lightened(0.6), 0.5), 0.16, 10.0))
 			prev = c
-		# varredura: anel largo que passa pelo tabuleiro
-		_after(pre + 0.08, fx.ring.bind(wpos(ctr), Color(col.lightened(0.5), 0.6), cell * maxf(W, H) * 1.1, 26.0, 0.55, cell * 0.5))
 	# especiais disparados
 	for f in fired:
 		_after(float(f["delay"]) + pre, _fire_fx.bind(f))
@@ -928,7 +970,7 @@ func _execute(clear: Dictionary, fired: Array, creates: Array, converge: Array, 
 		# "crit" é só visual: peças vindas de especiais/combos altos chegam douradas
 		var crit := via_special or biggest == "combo" or biggest == "L" or combo >= 4
 		entries.append({"kind": p.kind, "pos": wpos(c), "delay": d, "mult": mult, "crit": crit})
-		_destroy(p, c, d, converging.has(c), pre if raw < 0.01 else 0.0)
+		_destroy(p, c, d, converging.has(c), pre if raw < 0.12 else 0.0)
 		max_d = maxf(max_d, d)
 	# nascimento dos especiais
 	for cr in creates:
@@ -942,15 +984,14 @@ func _execute(clear: Dictionary, fired: Array, creates: Array, converge: Array, 
 		pieces_cleared.emit(entries)
 	var lvl := combo - 1 + (2 if biggest != "3" else 0)
 	_after(pre, Sfx.cascade_note.bind(mini(lvl, 13), -2.0))
-	await get_tree().create_timer(maxf(max_d, (0.13 + pre) if not creates.is_empty() else 0.0) + 0.22).timeout
+	await get_tree().create_timer(maxf(max_d, (0.13 + pre) if not creates.is_empty() else 0.0) + 0.13).timeout
 
 
 func _rajada_start(ctr: Vector2i, col: Color) -> void:
 	var p := wpos(ctr)
-	fx.ring(p, Color.WHITE, cell * 2.6, 14.0, 0.45)
-	fx.ring(p, col.lightened(0.5), cell * 1.8, 8.0, 0.35)
-	fx.glow_flash(p, col.lightened(0.5), cell * 2.2, 0.4)
-	fx.sparks(p, Color(1, 1, 0.85), 18, 700, 0.35)
+	fx.ring(p, Color(col.lightened(0.45), 0.8), cell * 1.9, 14.0, 0.4)
+	fx.glow_flash(p, col.lightened(0.5), cell * 2.2, 0.35)
+	fx.sparks(p, Color(1, 1, 0.85), 18, 800, 0.35)
 	Sfx.play("zap")
 	Sfx.play("chime", 1.2, -6.0)
 
@@ -960,15 +1001,40 @@ func _ice_fx(p: Node2D, still: int) -> void:
 		return
 	p.queue_redraw()
 	var pos := fx.to_local(p.global_position)
-	fx.shards(pos, Color(0.85, 0.95, 1.0), 10, 300, 9, 0.55)
-	fx.sparks(pos, Color(0.9, 1, 1), 6, 380, 0.25)
-	fx.ring(pos, Color(0.8, 0.95, 1.0), cell * 0.8, 5.0, 0.25)
+	fx.shards(pos, Color(0.78, 0.92, 1.0), 9 if still == 0 else 6, 380, 11, 0.55)
+	fx.sparks(pos, Color(0.8, 0.95, 1), 5, 520, 0.22)
+	if still == 0:
+		fx.dust(pos, 3, cell * 0.4, cell * 0.36, 0.5, Color(0.85, 0.95, 1.0, 0.55), 30)
 	p.flash_col = Color(0.85, 0.97, 1.0)
-	p.flash = 0.9
+	p.flash = 0.8
 	var tw = p.create_tween()
-	tw.tween_property(p, "flash", 0.0, 0.2)
+	tw.tween_property(p, "flash", 0.0, 0.16)
+	tw.parallel().tween_method(_treme.bind(p, cpos(p.cell)), 1.0, 0.0, 0.22)
+	tw.tween_callback(func(): p.flash_col = Color.WHITE)
 	Sfx.play("ice", randf_range(0.9, 1.2), -2.0, 0.03)
 	ice_cracked.emit(pos, still == 0)
+
+
+func _treme(k: float, p: Node2D, casa: Vector2) -> void:
+	if p.anim == null or not p.anim.is_valid():
+		p.position = casa + Vector2(sin(k * 26.0), cos(k * 31.0)) * 7.0 * k * k
+
+
+## Quem está em volta de uma explosão é empurrado para fora e volta por mola.
+func _empurra(o: Vector2i, raio: int, px: float) -> void:
+	for x in range(maxi(0, o.x - raio), mini(W, o.x + raio + 1)):
+		for y in range(maxi(0, o.y - raio), mini(H, o.y + raio + 1)):
+			var p = grid[x][y]
+			if p == null or (p.anim and p.anim.is_valid()):
+				continue
+			var d := Vector2(Vector2i(x, y) - o)
+			if d == Vector2.ZERO:
+				continue
+			var casa := cpos(Vector2i(x, y))
+			p.move_tw = p.create_tween()
+			p.move_tw.tween_interval(0.02 * d.length())
+			p.move_tw.tween_property(p, "position", casa + d.normalized() * px / maxf(1.0, d.length() * 0.6), 0.06).set_ease(Tween.EASE_OUT)
+			p.move_tw.tween_property(p, "position", casa, 0.42).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
 
 func _birth_special(p: Node2D, sp: int) -> void:
@@ -976,42 +1042,38 @@ func _birth_special(p: Node2D, sp: int) -> void:
 		return
 	p.set_special(sp)
 	p.kill_anim()
-	p.scale = Vector2(0.4, 0.4)
-	p.flash = 1.0
+	p.scale = Vector2(1.5, 1.5)
+	p.flash = 0.9
 	p.glow = 1.0
+	p.z_index = 2
 	p.anim = p.create_tween()
-	p.anim.tween_property(p, "scale", Vector2(1.4, 1.4), 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	p.anim.parallel().tween_property(p, "flash", 0.0, 0.32)
-	p.anim.tween_property(p, "scale", Vector2.ONE, 0.22).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-	p.anim.parallel().tween_property(p, "glow", 0.0, 0.5)
+	p.anim.tween_property(p, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	p.anim.parallel().tween_property(p, "flash", 0.0, 0.16)
+	p.anim.parallel().tween_property(p, "glow", 0.0, 0.45)
+	p.anim.parallel().tween_property(p, "z_index", 0, 0.3)
 	var pos := fx.to_local(p.global_position)
 	var col: Color = GameData.KIND_COLORS[p.kind]
-	fx.ring(pos, col.lightened(0.5), cell * 1.4, 9.0, 0.4)
-	fx.ring(pos, Color(1, 1, 1, 0.8), cell * 0.9, 5.0, 0.25)
-	fx.sparkles(pos, Color(1, 0.95, 0.7), 12, cell * 0.6)
-	fx.sparks(pos, col.lightened(0.6), 10, 420, 0.3)
-	fx.glow_flash(pos, col.lightened(0.4), cell * 1.2, 0.3)
+	fx.ring(pos, col.lightened(0.45), cell * 1.25, 9.0, 0.36)
+	fx.sparkles(pos, Color(1, 0.95, 0.7), 8, cell * 0.6)
+	fx.sparks(pos, col.lightened(0.5), 9, 620, 0.28)
 	Sfx.play("special", 1.0 if sp != SP_BOMB else 0.8)
 
 
 func _pop_fx(c: Vector2i, col: Color) -> void:
-	var pos := wpos(c)
-	var k := _parts
-	fx.shards(pos, col, 5 * k, 300 + 40 * k, 10, 0.5)
-	fx.burst(pos, col.lightened(0.15), 4 * k, 220, 9, 0.45)
-	fx.ring(pos, col.lightened(0.35), cell * (0.55 + 0.08 * k), 5.0, 0.24)
-	fx.glow_flash(pos, col.lightened(0.5), cell * 0.55, 0.14)
-	if k >= 1.4:
-		fx.sparkles(pos, Color(1, 0.95, 0.75), 1.5 * k, cell * 0.35, 0.45)
+	var emp := _emp
+	for f in _fired_now:
+		var o: Vector2i = f["cell"]
+		if o != c and (o.x == c.x or o.y == c.y or _dist(o, c) <= 3.0):
+			emp = Vector2(c - o).normalized() * 420.0
+			break
+	fx.quebra(wpos(c), col, emp, clampf(0.75 + 0.22 * _parts, 0.9, 1.35))
 	_pop_seq += 1
 	Sfx.pop(_pop_seq)
 
 
 func _absorb_fx(p: Node2D, col: Color) -> void:
 	if is_instance_valid(p):
-		var pos := fx.to_local(p.global_position)
-		fx.sparkles(pos, col.lightened(0.4), 3, 10)
-		fx.glow_flash(pos, col.lightened(0.5), cell * 0.5, 0.12)
+		fx.sparkles(fx.to_local(p.global_position), col.lightened(0.4), 2, 10)
 
 
 func _destroy(p: Node2D, c: Vector2i, delay: float, absorbed: bool, antic := 0.0) -> void:
@@ -1029,20 +1091,17 @@ func _destroy(p: Node2D, c: Vector2i, delay: float, absorbed: bool, antic := 0.0
 	p.anim = tw
 	if antic > 0.0:
 		# antecipação: a peça "inspira" (cresce, clareia e treme) antes do estouro
-		tw.tween_property(p, "scale", Vector2(1.14, 1.14), antic).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-		tw.parallel().tween_property(p, "flash", 0.55, antic)
+		tw.tween_property(p, "scale", Vector2(1.13, 1.13), antic).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		tw.parallel().tween_property(p, "rotation", randf_range(-0.09, 0.09), antic)
 		tw.tween_interval(maxf(0.0, delay - antic))
 	else:
 		tw.tween_interval(maxf(0.0, delay - 0.05))
-		tw.tween_property(p, "flash", 0.7, 0.05)
-		tw.parallel().tween_property(p, "scale", Vector2(1.12, 1.12), 0.05)
-	# impacto: squash, flash total, estilhaços
-	tw.tween_property(p, "scale", Vector2(1.32, 0.78), 0.035).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(p, "flash", 1.0, 0.035)
+		tw.tween_property(p, "scale", Vector2(1.12, 1.12), 0.05)
+	# some no pico: quem continua a animação são os cacos
+	tw.tween_property(p, "scale", Vector2(1.26, 0.86), 0.03).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(p, "flash", 1.0, 0.03)
 	tw.tween_callback(_pop_fx.bind(c, col))
-	tw.tween_property(p, "scale", Vector2.ZERO, 0.1).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(p, "rotation", randf_range(-0.8, 0.8), 0.1)
+	tw.tween_property(p, "scale", Vector2(0.3, 0.3), 0.045).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tw.tween_callback(p.queue_free)
 
 
@@ -1060,36 +1119,34 @@ func _fire_fx(f: Dictionary) -> void:
 		SP_LINE_H, SP_LINE_V:
 			var a := left if sp == SP_LINE_H else top
 			var b := right if sp == SP_LINE_H else bottom
-			fx.glow_flash(pos, Color(1, 0.95, 0.75), cell * 0.9, 0.16)
-			fx.beam(a, b, col.lightened(0.3), cell * 0.55, 0.36)
-			fx.streak(a, b, Color(1, 1, 1, 0.8), cell * 0.12, 0.2)
+			# quem limpa a linha são duas flechas rasgando o tabuleiro
+			fx.lance(pos, a, b, col.lightened(0.25), cell * 1.15, 0.42)
 			_arrow_sweep(pos, a, b)
 			var dir := (b - a).normalized()
-			fx.sparks(a, Color(1, 0.95, 0.8), 6, 420, 0.3, -dir, 0.5)
-			fx.sparks(b, Color(1, 0.95, 0.8), 6, 420, 0.3, dir, 0.5)
-			fx.feathers(pos, col.lightened(0.5), 2, 160, 10, 0.9)
+			fx.sparks(a, Color(1, 0.95, 0.8), 7, 620, 0.3, -dir, 0.5)
+			fx.sparks(b, Color(1, 0.95, 0.8), 7, 620, 0.3, dir, 0.5)
+			fx.feathers(pos, col.lightened(0.4), 3, 200, 10, 0.9)
 			Sfx.play("line", randf_range(0.95, 1.08))
 			Sfx.play("whoosh", randf_range(1.0, 1.2), -6.0, 0.05)
 			juice.emit("line", 1, pos, dir)
 		SP_BOMB:
-			fx.ring(pos, Color(1, 0.8, 0.4), cell * 2.8, 18.0, 0.45)
-			fx.ring(pos, col.lightened(0.4), cell * 2.0, 10.0, 0.35)
-			fx.ring(pos, Color(1, 1, 1, 0.7), cell * 1.2, 6.0, 0.22)
-			fx.glow_flash(pos, Color(1, 0.7, 0.3), cell * 2.4, 0.35)
-			fx.burst(pos, Color(1, 0.75, 0.35), 22, 520, 14, 0.8)
-			fx.shards(pos, col, 14, 620, 12, 0.7)
-			fx.dust(pos + Vector2(0, cell * 0.4), 6 * k, cell * 1.2, cell * 0.6, 0.8)
+			fx.glow_flash(pos, Color(1, 0.72, 0.32), cell * 2.6, 0.26)
+			fx.ring(pos, Color(1, 0.82, 0.45), cell * 2.3, 18.0, 0.36)
+			fx.dust(pos, 9 * k, cell * 1.0, cell * 0.62, 0.75, Color(0.55, 0.40, 0.36, 0.8), 90)
+			fx.sparks(pos, Color(1, 0.7, 0.3), 22, 1250, 0.4)
+			fx.shards(pos, Color("ffd36a"), 9, 760, 14, 0.7)
+			_empurra(c, 3, cell * 0.16)
 			Sfx.play("bomb")
 			Sfx.impact(0.7, 1.0, 0.0)
 			juice.emit("bomb", 1, pos, Vector2.ZERO)
 		SP_CROSS:
-			fx.beam(left, right, col.lightened(0.3), cell * 0.7, 0.45)
-			fx.beam(top, bottom, col.lightened(0.3), cell * 0.7, 0.45)
+			fx.lance(pos, left, right, col.lightened(0.25), cell * 1.4, 0.5)
+			fx.lance(pos, top, bottom, col.lightened(0.25), cell * 1.4, 0.5)
 			_arrow_sweep(pos, left, right)
 			_arrow_sweep(pos, top, bottom)
-			fx.ring(pos, Color.WHITE, cell * 3.0, 12.0, 0.4)
-			fx.glow_flash(pos, Color(1, 0.95, 0.8), cell * 2.0, 0.3)
-			fx.sparks(pos, Color(1, 1, 0.85), 24, 900, 0.4)
+			fx.glow_flash(pos, Color(1, 0.95, 0.8), cell * 2.2, 0.28)
+			fx.sparks(pos, Color(1, 1, 0.85), 24, 1200, 0.4)
+			_empurra(c, 2, cell * 0.12)
 			Sfx.play("line", 0.85)
 			Sfx.play("zap", 1.2)
 			Sfx.impact(0.8, 0.9, 0.0)
@@ -1098,26 +1155,33 @@ func _fire_fx(f: Dictionary) -> void:
 			for o in range(-1, 2):
 				var yy := clampi(c.y + o, 0, H - 1)
 				var xx := clampi(c.x + o, 0, W - 1)
-				fx.beam(wpos(Vector2i(0, yy)) - Vector2(cell * 0.5, 0), wpos(Vector2i(W - 1, yy)) + Vector2(cell * 0.5, 0), col.lightened(0.3), cell * 0.6, 0.5)
-				fx.beam(wpos(Vector2i(xx, 0)) - Vector2(0, cell * 0.5), wpos(Vector2i(xx, H - 1)) + Vector2(0, cell * 0.5), col.lightened(0.3), cell * 0.6, 0.5)
-			_arrow_sweep(pos, left, right)
-			_arrow_sweep(pos, top, bottom)
-			fx.ring(pos, Color(1, 0.8, 0.4), cell * 4.0, 20.0, 0.55)
-			fx.ring(pos, Color.WHITE, cell * 2.2, 10.0, 0.35)
-			fx.shards(pos, col, 18, 700, 12, 0.8)
-			fx.sparks(pos, Color(1, 0.95, 0.7), 26, 950, 0.45)
+				var po := wpos(Vector2i(xx, yy))
+				var l := wpos(Vector2i(0, yy)) - Vector2(cell * 0.5, 0)
+				var r := wpos(Vector2i(W - 1, yy)) + Vector2(cell * 0.5, 0)
+				var tt := wpos(Vector2i(xx, 0)) - Vector2(0, cell * 0.5)
+				var bb := wpos(Vector2i(xx, H - 1)) + Vector2(0, cell * 0.5)
+				_after(0.05 * absi(o), fx.lance.bind(Vector2(pos.x, po.y), l, r, col.lightened(0.25), cell * 1.2, 0.5))
+				_after(0.05 * absi(o), fx.lance.bind(Vector2(po.x, pos.y), tt, bb, col.lightened(0.25), cell * 1.2, 0.5))
+				_after(0.05 * absi(o), _arrow_sweep.bind(Vector2(pos.x, po.y), l, r))
+				_after(0.05 * absi(o), _arrow_sweep.bind(Vector2(po.x, pos.y), tt, bb))
+			fx.ring(pos, Color(1, 0.8, 0.4), cell * 3.6, 20.0, 0.5)
+			fx.shards(pos, col, 14, 800, 14, 0.8)
+			fx.sparks(pos, Color(1, 0.95, 0.7), 26, 1300, 0.45)
+			fx.onda(pos, cell * 3.6, 0.42)
+			_empurra(c, 4, cell * 0.16)
 			Sfx.play("bomb", 0.9)
 			Sfx.play("line", 0.75)
 			Sfx.impact(0.9, 0.85, 0.0)
 			juice.emit("cross3", 1, pos, Vector2.ZERO)
 		SP_MEGA:
-			for i in 3:
-				fx.ring(pos, Color(1, 0.75 - i * 0.15, 0.35), cell * (3.0 + i * 1.3), 22.0 - i * 4, 0.45 + i * 0.12)
-			fx.glow_flash(pos, Color(1, 0.7, 0.3), cell * 4.0, 0.5)
-			fx.burst(pos, Color(1, 0.75, 0.35), 44, 800, 16, 1.0)
-			fx.shards(pos, col, 24, 900, 14, 0.9)
-			fx.dust(pos + Vector2(0, cell), 10 * k, cell * 2.5, cell, 1.0)
-			fx.feathers(pos, Color(1, 0.95, 0.8), 6, 300, 12, 1.3)
+			fx.glow_flash(pos, Color(1, 0.72, 0.32), cell * 4.4, 0.4)
+			fx.ring(pos, Color(1, 0.8, 0.42), cell * 4.6, 22.0, 0.55)
+			fx.dust(pos, 13 * k, cell * 2.2, cell * 0.95, 1.0, Color(0.55, 0.40, 0.36, 0.8), 140)
+			fx.sparks(pos, Color(1, 0.7, 0.3), 40, 1700, 0.5)
+			fx.shards(pos, Color("ffd36a"), 20, 1050, 17, 0.9)
+			fx.feathers(pos, Color(1, 0.95, 0.8), 7, 340, 13, 1.3)
+			fx.onda(pos, cell * 4.2, 0.45)
+			_empurra(c, 6, cell * 0.22)
 			Sfx.play("bomb", 0.7)
 			Sfx.play("bighit", 0.8)
 			Sfx.impact(1.0, 0.75, 0.0)
@@ -1125,8 +1189,9 @@ func _fire_fx(f: Dictionary) -> void:
 
 
 func _arrow_sweep(from: Vector2, a: Vector2, b: Vector2) -> void:
-	fx.orb(from, a, Color(1, 0.95, 0.75), 0.0, 0.2, Callable(), 1, 8.0, 0.0)
-	fx.orb(from, b, Color(1, 0.95, 0.75), 0.0, 0.2, Callable(), 1, 8.0, 0.0)
+	for fim in [a, b]:
+		if from.distance_to(fim) > cell * 0.6:
+			fx.orb(from, fim + (fim - from).normalized() * cell * 0.4, Color(1, 0.95, 0.75), 0.0, 0.2, Callable(), 1, 12.0, 0.0)
 
 
 func _after(delay: float, f: Callable) -> void:
@@ -1150,9 +1215,21 @@ func _spawn_kind() -> int:
 
 func _gravity() -> float:
 	var max_t := 0.0
-	var landed := false
+	# a queda começa perto de onde a peça sumiu e se espalha para os lados
+	var meio := 0.0
+	var nv := 0
+	for x in W:
+		for y in H:
+			if grid[x][y] == null:
+				meio += x
+				nv += 1
+	if nv == 0:
+		return 0.0
+	meio /= nv
+	var ritmo := maxf(0.72, 1.0 - 0.07 * (combo - 1))
 	for x in W:
 		var empties := 0
+		var ordem := 0
 		for y in range(H - 1, -1, -1):
 			var p = grid[x][y]
 			if p == null:
@@ -1161,45 +1238,48 @@ func _gravity() -> float:
 				grid[x][y + empties] = p
 				grid[x][y] = null
 				p.cell = Vector2i(x, y + empties)
-				max_t = maxf(max_t, _fall(p, empties, x * 0.012))
-				landed = true
+				max_t = maxf(max_t, _fall(p, empties, Queda.atraso(ordem, absf(x - meio)), ritmo))
+				ordem += 1
 		for i in empties:
 			var y := empties - 1 - i
 			var c := Vector2i(x, y)
 			var p = _new_piece(_spawn_kind(), c)
 			grid[x][y] = p
-			p.position = cpos(Vector2i(x, y - empties))
 			p.modulate.a = 0.0
-			max_t = maxf(max_t, _fall(p, empties, x * 0.012 + 0.03))
-			landed = true
-	return max_t * 0.92 if landed else 0.0
+			max_t = maxf(max_t, _fall(p, empties, Queda.atraso(ordem, absf(x - meio)), ritmo))
+			ordem += 1
+	return max_t
 
 
-func _fall(p: Node2D, rows: int, delay: float) -> float:
+## Uma gravidade só para todas as peças; estica no ar, amassa conforme a pancada, com o pé no chão.
+func _fall(p: Node2D, rows: int, delay: float, ritmo := 1.0) -> float:
 	p.kill_anim()
-	var dur := 0.11 + 0.075 * sqrt(float(rows))
+	var h := float(rows)
+	var tp := Queda.tempo(h)
+	var fim := delay + tp + 0.24
 	var tw = p.create_tween()
 	p.anim = tw
-	tw.tween_interval(delay)
-	# queda acelerada com rastro leve; pouso com squash e um quique pequeno
-	var target := cpos(p.cell)
-	tw.tween_property(p, "position", target, dur).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	tw.parallel().tween_property(p, "modulate:a", 1.0, dur * 0.5)
-	tw.parallel().tween_property(p, "trail", minf(1.0, 0.35 + 0.18 * rows), dur * 0.6).set_ease(Tween.EASE_IN)
-	tw.tween_callback(_landed.bind(p))
-	tw.tween_property(p, "scale", Vector2(1.16, 0.82), 0.04)
-	tw.parallel().tween_property(p, "trail", 0.0, 0.06)
-	tw.tween_property(p, "scale", Vector2(0.95, 1.06), 0.06)
-	tw.parallel().tween_property(p, "position", target - Vector2(0, cell * 0.06), 0.06).set_ease(Tween.EASE_OUT)
-	tw.tween_property(p, "scale", Vector2.ONE, 0.08).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(p, "position", target, 0.08).set_ease(Tween.EASE_IN)
-	return delay + dur + 0.08
+	tw.tween_method(_passo_queda.bind(p, cpos(p.cell), h, delay), 0.0, fim, fim * ritmo)
+	_after((delay + tp) * ritmo, _landed.bind(p, h))
+	return (delay + tp + 0.03) * ritmo
 
 
-func _landed(p: Node2D) -> void:
+func _passo_queda(t: float, p: Node2D, destino: Vector2, h: float, delay: float) -> void:
+	var u := t - delay
+	var d := Queda.deforma(u, h)
+	p.position = destino + Vector2(0, (-h + Queda.caiu(u, h) + float(d.dy)) * cell)
+	p.scale = d.esc
+	p.modulate.a = clampf((p.position.y + cell * 0.1) / (cell * 0.45), 0.0, 1.0)
+
+
+func _landed(p: Node2D, h: float) -> void:
+	if not is_instance_valid(p):
+		return
 	_land_seq += 1
-	if _land_seq % 5 == 0:
-		Sfx.play("land", randf_range(0.9, 1.3), -16.0, 0.04)
+	var ms := Time.get_ticks_msec()
+	if ms - _land_ms > 38:
+		_land_ms = ms
+		Sfx.play("land", randf_range(0.95, 1.3), -19.0 + minf(h, 6.0), 0.03)
 
 
 func _collect_bottom() -> bool:
@@ -1212,8 +1292,8 @@ func _collect_bottom() -> bool:
 			any = true
 			var pos := wpos(Vector2i(x, H - 1))
 			collected.emit(pos)
-			fx.ring(pos, Color(1, 0.85, 0.3), cell, 8.0, 0.35)
-			fx.sparkles(pos, Color(1, 0.9, 0.4), 14, cell * 0.5)
+			fx.sparkles(pos, Color(1, 0.9, 0.4), 12, cell * 0.5)
+			fx.feathers(pos, Color("8ed06a"), 4, 260, 12, 1.0, "folha")
 			var tw = p.create_tween()
 			tw.tween_property(p, "position:y", p.position.y - cell * 0.6, 0.15).set_ease(Tween.EASE_OUT)
 			tw.parallel().tween_property(p, "scale", Vector2(1.4, 1.4), 0.15)
@@ -1323,10 +1403,8 @@ func _finale_hit(c: Vector2i, i: int) -> void:
 		p.scale = Vector2(1.35, 0.75)
 		p.anim.tween_property(p, "scale", Vector2.ONE, 0.3).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 		p.anim.parallel().tween_property(p, "flash", 0.0, 0.3)
-	fx.ring(pos, Color(1, 0.92, 0.55), cell * 1.5, 8.0, 0.35)
-	fx.shards(pos, col, 8, 380, 10, 0.55)
-	fx.sparkles(pos, Color(1, 0.95, 0.7), 4, cell * 0.5)
-	fx.glow_flash(pos, col.lightened(0.5), cell * 0.9, 0.2)
+	fx.quebra(pos, col, Vector2(120, 380), 1.1)
+	fx.sparks(pos, Color(1, 0.95, 0.7), 6, 700, 0.25, Vector2(-0.2, -1), 0.9)
 	# beam curto aleatório: cada flecha "perfura" uma linha ou coluna
 	if i % 2 == 0:
 		fx.beam(wpos(Vector2i(0, c.y)) - Vector2(cell * 0.5, 0), wpos(Vector2i(W - 1, c.y)) + Vector2(cell * 0.5, 0), Color(col.lightened(0.3), 0.7), cell * 0.35, 0.28)

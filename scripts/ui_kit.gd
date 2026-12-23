@@ -9,6 +9,7 @@ extends RefCounted
 ##   madeira  = secundário / navegação       (padrão)
 
 const Lay = preload("res://scripts/lay.gd")
+const Loc = preload("res://scripts/loc.gd")
 const CREAM := Color("f5ecd7")
 const GOLD := Color("f2c94c")
 const GOLD_DARK := Color("b8862a")
@@ -53,7 +54,8 @@ const PREFS_PATH := "user://pena_corda_ui.cfg"
 const TEXT_SCALES := [1.0, 1.12, 1.25]
 
 static var _theme: Theme
-static var _bold: FontVariation
+static var _bold: Font
+static var _body: Font
 static var _tex := {}
 static var text_scale := 1.0
 static var _prefs_loaded := false
@@ -108,10 +110,44 @@ static func fs(size: float) -> int:
 
 static func bold_font() -> Font:
 	if _bold == null:
-		_bold = FontVariation.new()
-		_bold.base_font = ThemeDB.fallback_font
-		_bold.variation_embolden = 0.6
+		_bold = _font("titulo")
 	return _bold
+
+
+## Fonte dos textos corridos.
+static func body_font() -> Font:
+	if _body == null:
+		_body = _font("texto")
+	return _body
+
+
+## Fonte latina com as reservas para chinês, japonês e coreano (a do idioma atual vem primeiro,
+## porque o mesmo ideograma tem desenho diferente em cada língua) e os símbolos.
+static func _font(base: String) -> Font:
+	var f := FontVariation.new()
+	f.base_font = load("res://fonts/%s.ttf" % base)
+	var order := ["ja", "zh", "ko", "ko2"]
+	var cur := Loc.current()
+	order.erase(cur)
+	order.push_front(cur)
+	if cur == "ko":
+		order.erase("ko2")
+		order.insert(1, "ko2")
+	var fb: Array[Font] = []
+	for n in order + ["sim2", "sim1"]:
+		var p := "res://fonts/%s.ttf" % n
+		if ResourceLoader.exists(p):
+			fb.append(load(p))
+	f.fallbacks = fb
+	return f
+
+
+## Troca de idioma: refaz fontes e tema.
+static func reload_fonts() -> void:
+	_bold = null
+	_body = null
+	_theme = null
+	ThemeDB.fallback_font = body_font()
 
 
 # ---------------- texturas geradas ----------------
@@ -398,6 +434,7 @@ static func build_theme() -> Theme:
 	_load_prefs()
 	var t := Theme.new()
 	t.default_font_size = fs(22)
+	t.default_font = body_font()
 	_button_type(t, "Button", "wood")
 	_button_type(t, "Primary", "gold")
 	_button_type(t, "Buy", "buy")
@@ -630,6 +667,9 @@ class WinPanel extends PanelContainer:
 		if title == "" or plank == null:
 			return
 		var w := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
+		if w > size.x - 90.0:
+			title_size = int(title_size * (size.x - 90.0) / w)
+			w = font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, title_size).x
 		var pw := maxf(w + 120.0, 280.0)
 		var r := Rect2((size.x - pw) * 0.5, -32.0, pw, title_size + 38.0)
 		for sgn in [-1.0, 1.0]:
@@ -647,7 +687,7 @@ class WinPanel extends PanelContainer:
 ## style do cabeçalho: "wood" (padrão), "gold" (vitória/ação), "buy", "danger".
 static func window(title: String, min_w := 560.0, header := "wood", title_size := 30) -> PanelContainer:
 	var p := WinPanel.new()
-	p.title = title
+	p.title = GameData.tr(title)
 	p.title_size = fs(title_size)
 	p.font = bold_font()
 	p.plank = button_box(header, 0)
@@ -910,7 +950,7 @@ static func tip(parent: Node, key: String, text: String, target: Vector2, below 
 	var l := label(text, 20, INK, 0, HORIZONTAL_ALIGNMENT_LEFT)
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var font := ThemeDB.fallback_font
-	var one_line := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs(20)).x
+	var one_line := font.get_string_size(GameData.tr(text), HORIZONTAL_ALIGNMENT_LEFT, -1, fs(20)).x
 	var w := minf(one_line + 4.0, 620.0)
 	l.custom_minimum_size = Vector2(w, 0)
 	l.size = Vector2(w, 0)
@@ -920,3 +960,92 @@ static func tip(parent: Node, key: String, text: String, target: Vector2, below 
 	b.layout(Vector2(w, l.get_minimum_size().y))
 	Sfx.play("sparkle", 1.4, -6.0)
 	return true
+
+
+## Bolinha vermelha de aviso (com número ou sinal) presa ao canto de um botão.
+class BadgeDot extends Control:
+	var txt := ""
+	var t := 0.0
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		custom_minimum_size = Vector2(44, 44)
+		size = Vector2(44, 44)
+		visible = txt != ""
+
+	func set_count(n: int) -> void:
+		set_text(str(n) if n > 0 else "")
+
+	func set_text(s: String) -> void:
+		txt = s
+		visible = s != ""
+		queue_redraw()
+
+	func _process(delta: float) -> void:
+		if visible:
+			t += delta
+			# um pulinho a cada 2 s, para chamar sem cansar
+			var c := fmod(t, 2.0)
+			var k := 1.0 + (0.22 * sin(c / 0.3 * PI) if c < 0.3 else 0.0)
+			scale = Vector2(k, k)
+			pivot_offset = size * 0.5
+
+	func _draw() -> void:
+		var c := size * 0.5
+		draw_circle(c + Vector2(0, 3), 21, Color(0, 0, 0, 0.35))
+		draw_circle(c, 21, Color.WHITE)
+		draw_circle(c, 18, Color("2f9e3c") if txt == "+" else Color("e5383b"))
+		var f: Font = load("res://scripts/ui_kit.gd").bold_font()
+		var fs := 26
+		var w := f.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+		draw_string(f, c + Vector2(-w * 0.5, fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
+
+
+static func badge_dot() -> BadgeDot:
+	return BadgeDot.new()
+
+
+## Botão redondo só com desenho (engrenagem, "i", fechar...). glyph = texto curto ou "" com imagem.
+static func round_button(glyph: String, d := 84.0, art := "", style := "wood") -> Button:
+	var b := button(glyph, Vector2(d, d / 1.35), false, 26, style)
+	b.custom_minimum_size = Vector2(d, d)
+	if art != "":
+		var r = load("res://scripts/art.gd").rect(art, Vector2(d * 0.66, d * 0.66))
+		b.add_child(r)
+		r.position = Vector2(d, d) * 0.17
+	return b
+
+
+## Aviso curto que aparece perto do toque e some sozinho.
+static func toast(parent: Node, text: String, at: Vector2) -> void:
+	for c in parent.get_children():
+		if c.has_meta("toast"):
+			c.queue_free()
+	var p := PanelContainer.new()
+	p.set_meta("toast", true)
+	p.theme_type_variation = "Chip"
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var l := label(text, 19, CREAM, 3, HORIZONTAL_ALIGNMENT_CENTER)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	l.custom_minimum_size = Vector2(460, 0)
+	p.add_child(l)
+	parent.add_child(p)
+	p.reset_size()
+	p.position = Vector2(clampf(at.x - p.size.x * 0.5, 14.0, 886.0 - p.size.x), at.y - p.size.y)
+	pop_in(p)
+	var tw := p.create_tween()
+	tw.tween_interval(2.4)
+	tw.tween_property(p, "modulate:a", 0.0, 0.25)
+	tw.tween_callback(p.queue_free)
+
+
+## Botão verde de anúncio premiado: ícone de vídeo + o prêmio.
+static func video_button(text: String, min_size: Vector2) -> Button:
+	var b := button("", min_size, false, 26, "buy")
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	var h := hbox(12)
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	b.add_child(h)
+	h.add_child(load("res://scripts/art.gd").rect("ui_video", Vector2(62, 62)))
+	h.add_child(label(text, 26, Color.WHITE, 7, HORIZONTAL_ALIGNMENT_LEFT, true))
+	return b

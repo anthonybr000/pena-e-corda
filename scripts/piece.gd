@@ -1,12 +1,24 @@
 extends Node2D
-## Uma peça do tabuleiro, desenhada por código.
+## Uma peça do tabuleiro. Todas dividem o mesmo atlas e o mesmo material: o clarão é um valor por
+## peça (instance uniform), então 64 peças piscando continuam numa única chamada de desenho.
 
-const Flash = preload("res://scripts/flash.gd")
+const Art = preload("res://scripts/art.gd")
 const COLLECT := 9
 const SP_NONE := 0
 const SP_LINE_H := 1
 const SP_LINE_V := 2
 const SP_BOMB := 3
+const CEL_BOLOTA := 20
+const CEL_GELO := 21
+const CEL_LUZ := 23
+const SHADER := "shader_type canvas_item;
+instance uniform vec4 flash_cor : source_color = vec4(1.0);
+instance uniform float flash = 0.0;
+void fragment() {
+	COLOR.rgb = mix(COLOR.rgb, flash_cor.rgb, flash);
+}"
+
+static var _mat: ShaderMaterial
 
 var kind := 0
 var special := 0
@@ -16,17 +28,13 @@ var size := 86.0
 var anim: Tween
 var move_tw: Tween
 var t := 0.0
-var _ice_box: StyleBoxFlat
-## flash branco real (shader), rastro de queda e brilho de "carga" — só visual
+## clarão na cor clara da própria peça (nunca branco puro: a cor é a informação do jogo)
 var flash := 0.0:
 	set(v):
 		flash = v
-		Flash.apply(self, v, flash_col)
+		set_instance_shader_parameter("flash_cor", flash_col if flash_col != Color.WHITE or kind == COLLECT else (GameData.KIND_COLORS[kind] as Color).lightened(0.62))
+		set_instance_shader_parameter("flash", clampf(v, 0.0, 1.0) * 0.85)
 var flash_col := Color.WHITE
-var trail := 0.0:
-	set(v):
-		trail = v
-		queue_redraw()
 var glow := 0.0:
 	set(v):
 		glow = v
@@ -34,6 +42,11 @@ var glow := 0.0:
 
 
 func _ready() -> void:
+	if _mat == null:
+		_mat = ShaderMaterial.new()
+		_mat.shader = Shader.new()
+		_mat.shader.code = SHADER
+	material = _mat
 	t = randf() * 10.0
 	_update_process()
 
@@ -67,6 +80,9 @@ func _process(delta: float) -> void:
 func kill_anim() -> void:
 	if anim and anim.is_valid():
 		anim.kill()
+	if move_tw and move_tw.is_valid():
+		move_tw.kill()
+		position = (Vector2(cell) + Vector2(0.5, 0.5)) * size
 	scale = Vector2.ONE
 	rotation = 0.0
 	if flash > 0.0:
@@ -76,53 +92,27 @@ func kill_anim() -> void:
 
 
 func _draw() -> void:
-	var r := size * 0.4
-	if kind == COLLECT:
-		_draw_acorn(r)
-		if ice > 0:
-			_draw_ice(r)
-		return
-	var col: Color = GameData.KIND_COLORS[kind]
-	if trail > 0.02:
-		_draw_trail(r, col)
+	var at := Art.tex("peca_atlas")
 	if glow > 0.02:
-		draw_circle(Vector2.ZERO, r * (1.25 + 0.35 * glow), Color(col.lightened(0.5), 0.35 * glow))
-		draw_circle(Vector2.ZERO, r * (1.05 + 0.2 * glow), Color(1, 1, 1, 0.25 * glow))
-	if special != SP_NONE:
-		var pulse := 0.5 + 0.5 * sin(t * 6.0)
-		draw_circle(Vector2.ZERO, r * (1.12 + 0.08 * pulse), Color(col.lightened(0.3), 0.22 + 0.2 * pulse))
-	_body(Vector2(0, r * 0.13), r, Color(0, 0, 0, 0.35))
-	_body(Vector2.ZERO, r, col.darkened(0.38))
-	_body(Vector2(0, -r * 0.07), r * 0.9, col)
-	draw_set_transform(Vector2(-r * 0.22, -r * 0.42), -0.35, Vector2(1.0, 0.45))
-	draw_circle(Vector2.ZERO, r * 0.45, Color(1, 1, 1, 0.26))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	draw_icon(self, kind, Vector2(0, -r * 0.05), r * 0.6, Color(1, 1, 1, 0.96))
-	if special != SP_NONE:
-		_draw_special(r, col)
+		var g := size * (1.5 + 0.5 * glow)
+		_cel(at, CEL_LUZ, Vector2.ZERO, g, Color((GameData.KIND_COLORS[kind] as Color).lightened(0.45) if kind != COLLECT else Color.WHITE, glow))
+	# figura em 3D pré-renderizada; sombra e gelo saem do mesmo atlas (tabuleiro inteiro num lote só)
+	var s := size * 1.17
+	var n := CEL_BOLOTA
+	if kind == COLLECT:
+		s = size * 1.12 * (1.0 + 0.03 * sin(t * 3.0))
+	else:
+		n = kind * 4 + special
+		if special != SP_NONE:
+			s *= 1.0 + 0.035 * sin(t * 5.0)
+	_cel(at, n, Vector2(0, size * 0.055), s, Color(0, 0, 0, 0.32))
+	_cel(at, n, Vector2.ZERO, s, Color.WHITE)
 	if ice > 0:
-		_draw_ice(r)
+		_cel(at, CEL_GELO + mini(ice, 2) - 1, Vector2.ZERO, size * 1.1, Color.WHITE)
 
 
-func _draw_trail(r: float, col: Color) -> void:
-	# rastro de queda: fantasmas da peça acima dela, afinando
-	var ln := r * 2.2 * trail
-	for i in 3:
-		var f := float(i + 1) / 3.0
-		var w := r * (0.9 - 0.25 * f)
-		var y := -ln * f
-		draw_rect(Rect2(-w * 0.5, y - r * 0.2, w, r * 0.9), Color(col.lightened(0.25), 0.16 * trail * (1.0 - f * 0.6)))
-	draw_line(Vector2(0, -r * 0.6), Vector2(0, -r * 0.6 - ln), Color(1, 1, 1, 0.18 * trail), r * 0.18, true)
-
-
-func _body(off: Vector2, r: float, c: Color) -> void:
-	var pts := body_points(kind, r)
-	for i in pts.size():
-		pts[i] += off
-	draw_colored_polygon(pts, c)
-	var outline := pts.duplicate()
-	outline.append(pts[0])
-	draw_polyline(outline, c, 1.5, true)
+func _cel(at: Texture2D, n: int, c: Vector2, s: float, col: Color) -> void:
+	draw_texture_rect_region(at, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), Rect2((n % 5) * 204 + 6, (n / 5) * 204 + 6, 192, 192), col)
 
 
 static func ngon(n: int, r: float, rot := 0.0, sx := 1.0, sy := 1.0) -> PackedVector2Array:
@@ -228,63 +218,3 @@ static func draw_icon(ci: CanvasItem, k: int, c: Vector2, s: float, col := Color
 			# ponta de flecha (pontas afiadas)
 			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -0.8) * s, c + Vector2(0.5, 0.3) * s, c + Vector2(0, 0.1) * s, c + Vector2(-0.5, 0.3) * s]), col)
 			ci.draw_line(c + Vector2(0, 0.1) * s, c + Vector2(0, 0.85) * s, col, s * 0.16, true)
-
-
-func _draw_special(r: float, col: Color) -> void:
-	var pulse := 0.5 + 0.5 * sin(t * 7.0)
-	var w := Color(1, 1, 1, 0.75 + 0.25 * pulse)
-	if special == SP_LINE_H or special == SP_LINE_V:
-		var rot := 0.0 if special == SP_LINE_H else PI / 2.0
-		draw_set_transform(Vector2.ZERO, rot, Vector2.ONE)
-		draw_rect(Rect2(-r * 0.95, -r * 0.13, r * 1.9, r * 0.26), Color(1, 1, 1, 0.35 + 0.3 * pulse))
-		draw_line(Vector2(-r * 0.95, 0), Vector2(r * 0.95, 0), w, r * 0.09, true)
-		for sgn in [-1.0, 1.0]:
-			var tip := Vector2(sgn * r * (1.2 + 0.06 * pulse), 0)
-			draw_colored_polygon(PackedVector2Array([tip, tip - Vector2(sgn * r * 0.38, -r * 0.28), tip - Vector2(sgn * r * 0.38, r * 0.28)]), w)
-		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	elif special == SP_BOMB:
-		draw_arc(Vector2.ZERO, r * 0.78, 0, TAU, 32, Color(1, 0.85, 0.4, 0.9), r * 0.12, true)
-		for i in 8:
-			var a := t * 1.8 + TAU * i / 8.0
-			var d := Vector2(cos(a), sin(a))
-			draw_line(d * r * 0.92, d * r * (1.16 + 0.1 * pulse), Color(1, 0.9, 0.5, 0.9), r * 0.09, true)
-		draw_circle(Vector2(0, -r * 0.05), r * (0.18 + 0.06 * pulse), Color(1, 0.95, 0.7, 0.95))
-
-
-func _draw_ice(r: float) -> void:
-	if _ice_box == null:
-		_ice_box = StyleBoxFlat.new()
-		_ice_box.set_corner_radius_all(int(r * 0.35))
-		_ice_box.anti_aliasing = true
-	_ice_box.bg_color = Color(0.72, 0.9, 1.0, 0.5 if ice >= 2 else 0.32)
-	_ice_box.border_color = Color(0.92, 0.98, 1.0, 0.9)
-	_ice_box.set_border_width_all(4 if ice >= 2 else 2)
-	draw_style_box(_ice_box, Rect2(-r * 1.12, -r * 1.12, r * 2.24, r * 2.24))
-	draw_line(Vector2(-r * 0.8, -r * 0.3), Vector2(-r * 0.3, -r * 0.8), Color(1, 1, 1, 0.75), 3.0, true)
-	draw_line(Vector2(-r * 0.7, 0.1 * r), Vector2(0.1 * r, -r * 0.7), Color(1, 1, 1, 0.45), 2.0, true)
-	if ice == 1:
-		var crack := PackedVector2Array([Vector2(r * 0.9, -r * 0.6), Vector2(r * 0.35, -r * 0.1), Vector2(r * 0.5, r * 0.25), Vector2(0, r * 0.85)])
-		draw_polyline(crack, Color(1, 1, 1, 0.85), 2.5, true)
-		draw_line(Vector2(r * 0.35, -r * 0.1), Vector2(-r * 0.1, -r * 0.05), Color(1, 1, 1, 0.7), 2.0, true)
-
-
-func _draw_acorn(r: float) -> void:
-	var pulse := 0.5 + 0.5 * sin(t * 3.0)
-	draw_circle(Vector2.ZERO, r * (1.05 + 0.08 * pulse), Color(1.0, 0.85, 0.3, 0.18 + 0.12 * pulse))
-	draw_set_transform(Vector2(0, r * 0.2), 0.0, Vector2(0.78, 0.9))
-	draw_circle(Vector2(0, r * 0.06), r * 0.7, Color(0, 0, 0, 0.3))
-	draw_circle(Vector2.ZERO, r * 0.7, Color("d99a1e"))
-	draw_circle(Vector2(-r * 0.05, -r * 0.08), r * 0.6, Color("f2c037"))
-	draw_circle(Vector2(-r * 0.25, -r * 0.2), r * 0.18, Color(1, 1, 0.85, 0.65))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	var cap := PackedVector2Array()
-	for i in 17:
-		var a := PI + PI * i / 16.0
-		cap.append(Vector2(cos(a) * r * 0.72, sin(a) * r * 0.42 - r * 0.18))
-	cap.append(Vector2(r * 0.72, -r * 0.12))
-	cap.append(Vector2(-r * 0.72, -r * 0.12))
-	draw_colored_polygon(cap, Color("7a4a22"))
-	for i in 4:
-		var x := -r * 0.5 + i * r * 0.33
-		draw_line(Vector2(x, -r * 0.5), Vector2(x + r * 0.15, -r * 0.14), Color("5a3416"), 2.0, true)
-	draw_line(Vector2(0, -r * 0.55), Vector2(r * 0.12, -r * 0.85), Color("5a3416"), r * 0.12, true)

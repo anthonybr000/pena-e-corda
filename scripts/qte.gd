@@ -239,6 +239,7 @@ func _draw() -> void:
 
 
 func _center(s: String, y: float, fs: int, col: Color) -> void:
+	s = tr(s)
 	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	# mantém o texto dentro da tela mesmo com o alvo perto da borda
 	var x := clampf(-w * 0.5, 14.0 - position.x, 886.0 - position.x - w)

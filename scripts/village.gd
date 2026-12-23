@@ -7,6 +7,8 @@ const UiKit = preload("res://scripts/ui_kit.gd")
 const Widgets = preload("res://scripts/widgets.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Meta = preload("res://scripts/meta.gd")
+const Unlocks = preload("res://scripts/unlocks.gd")
+const Actor = preload("res://scripts/actor.gd")
 const Art = preload("res://scripts/art.gd")
 const Guide = preload("res://scripts/guide.gd")
 const ItemInfo = preload("res://scripts/item_info.gd")
@@ -17,7 +19,13 @@ const Lay = preload("res://scripts/lay.gd")
 const BASE_Y := 392.0     # linha do chão no desenho de cada fileira
 const CARD_W := 868.0
 const FOOT_H := 118.0
-const TABS := [["obras", "Obras"], ["oficina", "Oficina"], ["melhorias", "Melhorias"], ["missoes", "Missões"]]
+## [id, nome, desenho]. Cada aba só existe depois de apresentada (ver _tab_open).
+const TABS := [
+	["equip", "Equipamento", "eq_arco"], ["obras", "Obras", "v_estalagem_1"], ["itens", "Itens", "eq_ervas"],
+	["oficina", "Oficina", "v_oficina_1"], ["missoes", "Missões", "ui_missao"],
+]
+## Lugar de cada peça em volta de Arch na aba Equipamento: [coluna, linha].
+const SLOTS := {"arco": [0, 0], "aljava": [0, 1], "pontas": [0, 2], "escudo": [1, 0], "vigor": [1, 1], "ervas": [1, 2]}
 ## Lugar das construções na cena em retrato: [fileira (0 = fundo), x].
 const SPOT := {"torre": [0, 748.0], "estalagem": [0, 160.0], "oficina": [0, 455.0], "horta": [1, 158.0], "curral": [1, 450.0], "campo": [1, 745.0]}
 
@@ -32,20 +40,19 @@ var fx: Node2D
 var scene: Node2D
 var ui: CanvasLayer
 var root: Control
-var res_box: HFlowContainer
+var res_box: HBoxContainer
 var content: Control
 var tab_btns := {}
-var tab := "obras"
+var tab_row: HBoxContainer
+var tab := "equip"
+var slot := "arco"            # equipamento escolhido
 var hp_bar
 var rest_btn: Button
-var star_lbl: Label
 var font: Font
 var t := 0.0
 var hover := -1
 var selected := ""
 var smoke: Array = []
-var chest_ctrl: Control
-var res_items := {}
 var works := {}               # obra em andamento: id -> {"t": tempo, "from": nível antigo}
 var birds: Array = []
 var folk: Array = []          # moradores andando
@@ -54,7 +61,7 @@ var busy := false
 
 ## O que cada construção faz, em palavras simples (cartão mostrado logo após a obra e no botão "?").
 const INFO := {
-	"estalagem": {"what": "É aqui que Arch descansa e recupera vida.", "how": "Depois de uma fase difícil, toque em Descansar, no alto da Vila. Custa poucas moedas.", "go": ""},
+	"estalagem": {"what": "É aqui que Arch descansa e recupera saúde.", "how": "Depois de uma fase difícil, toque em Descansar, no alto da Vila. Custa poucas moedas.", "go": ""},
 	"oficina": {"what": "Oren transforma o que os bichos soltam em itens melhores.", "how": "Na aba Oficina, junte os ingredientes e toque em Fazer. Cordas e Couro Curtido servem para obras e melhorias; consumíveis ajudam numa fase.", "go": "oficina"},
 	"horta": {"what": "Marta planta as ervas e ensina o Chá de Bolota.", "how": "Faça o chá na Oficina e escolha-o antes de jogar: ele cura no começo da fase.", "go": "oficina"},
 	"curral": {"what": "As ovelhas dão lã. Nenhum bicho das fases solta lã.", "how": "Cada vitória enche o Curral com 1 Lã. Toque nas ovelhas aqui na Vila para colher antes de lotar.", "go": ""},
@@ -71,6 +78,7 @@ func _ready() -> void:
 	font = ThemeDB.fallback_font
 	Meta.fill_quests()
 	scene = Node2D.new()
+	scene.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	add_child(scene)
 	scene.draw.connect(_draw_scene)
 	for k in 2:
@@ -94,8 +102,8 @@ func _ready() -> void:
 	_build_top()
 	_build_tabs()
 	scroller = ScrollContainer.new()
-	scroller.position = Vector2(16, SCENE_H + 98)
-	scroller.size = Vector2(CARD_W, Lay.h() - Lay.bottom() - FOOT_H - SCENE_H - 104)
+	scroller.position = Vector2(16, SCENE_H + 132)
+	scroller.size = Vector2(CARD_W, Lay.h() - Lay.bottom() - FOOT_H - SCENE_H - 138)
 	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	scroller.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	scroller.scroll_deadzone = 14
@@ -103,8 +111,10 @@ func _ready() -> void:
 	content = VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroller.add_child(content)
-	if Meta.chests_ready() > 0 or Meta.quests_ready() > 0:
+	if Unlocks.has("missoes") and Meta.quests_ready() > 0:
 		tab = "missoes"
+	elif Unlocks.has("obras") and _tab_badge("obras") > 0:
+		tab = "obras"
 	_make_folk()
 	_refresh(true)
 	Sfx.play_music("calm")
@@ -115,20 +125,18 @@ func _ready() -> void:
 
 func _build_top() -> void:
 	var y := Lay.top() + 8.0
-	var title := UiKit.label("Vila de Pedravale", 34, UiKit.GOLD, 8)
+	var title := UiKit.label("Pedravale", 34, UiKit.GOLD, 8)
 	title.position = Vector2(20, y)
 	root.add_child(title)
-	var sh := UiKit.hbox(8, false)
-	sh.alignment = BoxContainer.ALIGNMENT_END
-	sh.position = Vector2(520, y + 6)
-	sh.size = Vector2(360, 44)
-	root.add_child(sh)
-	sh.add_child(_star_icon(16))
-	star_lbl = UiKit.label("", 21, UiKit.GOLD, 5)
-	sh.add_child(star_lbl)
-	# estalagem (descanso) sempre à mão
+	# moedas e estrelas livres
+	res_box = UiKit.hbox(12, false)
+	res_box.alignment = BoxContainer.ALIGNMENT_END
+	res_box.position = Vector2(400, y + 2)
+	res_box.size = Vector2(484, 60)
+	root.add_child(res_box)
+	# saúde de Arch e descanso
 	var inn := UiKit.hbox(10, false)
-	inn.position = Vector2(18, y + 62)
+	inn.position = Vector2(18, y + 70)
 	root.add_child(inn)
 	inn.add_child(Widgets.icon(5, 13))
 	hp_bar = Widgets.bar(Vector2(400, 44), Color("43c159"))
@@ -137,12 +145,7 @@ func _build_top() -> void:
 	rest_btn = UiKit.button("", Vector2(406, 62), false, 20)
 	rest_btn.pressed.connect(_rest)
 	inn.add_child(rest_btn)
-	# materiais (quebra em mais linhas quando preciso)
-	res_box = UiKit.flow(4, 864.0)
-	res_box.alignment = FlowContainer.ALIGNMENT_BEGIN
-	res_box.position = Vector2(20, y + 156)
-	root.add_child(res_box)
-	HEAD_H = y + 156.0 + 82.0
+	HEAD_H = y + 176.0
 	var gap := clampf((Lay.h() - 1600.0) * 0.12, 0.0, 40.0)
 	row_y = [HEAD_H + 212.0 + gap, HEAD_H + 212.0 + 222.0 + gap * 1.6]
 	SCENE_H = row_y[1] + 74.0
@@ -154,22 +157,49 @@ func _build_top() -> void:
 	back.position = Vector2(16, by)
 	back.pressed.connect(_go_map)
 	root.add_child(back)
-	var nxt := UiKit.button("Jogar fase %d" % mini(GameData.unlocked, GameData.stages.size()), Vector2(592, 72), true, 30)
+	var nxt := UiKit.button("Jogar", Vector2(592, 72), true, 32)
 	nxt.position = Vector2(292, by)
 	nxt.pressed.connect(_go_play)
 	root.add_child(nxt)
 
 
+func _tab_open(id: String) -> bool:
+	match id:
+		"obras", "itens", "missoes": return Unlocks.has(id)
+		"oficina": return GameData.bld("oficina") > 0
+	return true
+
+
+## Abas com desenho e nome curto. A lista cresce com a campanha.
 func _build_tabs() -> void:
-	var row := HBoxContainer.new()
-	row.position = Vector2(16, SCENE_H + 6)
-	row.add_theme_constant_override("separation", 6)
-	root.add_child(row)
-	for tb in TABS:
-		var b := UiKit.button(tb[1], Vector2(212, 60), false, 16)
-		b.add_theme_font_size_override("font_size", 26)  # as 4 abas precisam caber na largura
+	if tab_row:
+		tab_row.queue_free()
+	tab_btns.clear()
+	tab_row = HBoxContainer.new()
+	tab_row.position = Vector2(16, SCENE_H + 8)
+	tab_row.add_theme_constant_override("separation", 6)
+	root.add_child(tab_row)
+	var open := TABS.filter(func(e): return _tab_open(e[0]))
+	tab_row.visible = open.size() > 1
+	var w: float = minf(300.0, (CARD_W - 6.0 * (open.size() - 1)) / open.size())
+	for tb in open:
+		var b := UiKit.button("", Vector2(w, 82), false, 16)
 		b.pressed.connect(_set_tab.bind(tb[0]))
-		row.add_child(b)
+		var v := VBoxContainer.new()
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.add_theme_constant_override("separation", -4)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(v)
+		v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		v.add_child(Art.rect(tb[2], Vector2(58, 58)))
+		var l := UiKit.label(tb[1], 13, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true)
+		l.clip_text = true
+		v.add_child(l)
+		var dot := UiKit.badge_dot()
+		b.add_child(dot)
+		dot.position = Vector2(w - 38, -10)
+		b.set_meta("dot", dot)
+		tab_row.add_child(b)
 		tab_btns[tb[0]] = b
 
 
@@ -183,8 +213,9 @@ func _go_map() -> void:
 	main.goto_map({})
 
 
+## Volta ao mapa já com a janela da próxima fase aberta.
 func _go_play() -> void:
-	main.goto_battle(mini(GameData.unlocked, GameData.stages.size()))
+	main.goto_map({"open": mini(GameData.unlocked, GameData.stages.size())})
 
 
 func _star_icon(r: float) -> Control:
@@ -199,48 +230,31 @@ func _star_icon(r: float) -> Control:
 # ======================= atualização =======================
 
 func _refresh(first := false) -> void:
-	star_lbl.text = "%d para obras" % GameData.build_stars()
 	for c in res_box.get_children():
 		c.queue_free()
-	_res_item(Widgets.icon(4, 11), UiKit.fmt_int(GameData.coins), UiKit.GOLD)
-	for k in GameData.MATERIAL_ORDER + GameData.CRAFT_ORDER:
-		if GameData.mat(k) > 0:
-			_res_item(Widgets.icon(0, 12, k), str(GameData.mat(k)), UiKit.CREAM, k)
+	res_box.add_child(Widgets.chip(4, UiKit.fmt_int(GameData.coins), "", "", UiKit.GOLD, 22))
+	if Unlocks.has("obras"):
+		res_box.add_child(Widgets.chip(Widgets.IC_STAR, str(GameData.build_stars()), "", "", UiKit.GOLD, 22))
 	for id in tab_btns:
 		var b: Button = tab_btns[id]
 		b.theme_type_variation = "Primary" if id == tab else ""
-		var badge := _tab_badge(id)
-		var base_txt := ""
-		for tb in TABS:
-			if tb[0] == id:
-				base_txt = tb[1]
-		b.text = base_txt + (" (%d)" % badge if badge > 0 else "")
+		b.get_meta("dot").set_count(_tab_badge(id) if id != tab else 0)
 	hp_bar.max_v = GameData.max_hp()
 	hp_bar.set_value(GameData.hp, first)
 	var full := GameData.hp >= GameData.max_hp() - 0.5
-	rest_btn.text = "Vida cheia" if full else "Descansar +%d%% (%d)" % [int(GameData.rest_ratio() * 100), GameData.rest_cost()]
+	rest_btn.text = tr("Saúde cheia") if full else tr("Descansar (%d moedas)") % GameData.rest_cost()
 	rest_btn.disabled = full or GameData.coins < GameData.rest_cost()
 	for c in content.get_children():
 		content.remove_child(c)
 		c.queue_free()
-	chest_ctrl = null
 	match tab:
 		"obras": _build_obras(first)
 		"oficina": _build_oficina(first)
-		"melhorias": _build_melhorias(first)
+		"equip": _build_equip(first)
+		"itens": _build_itens(first)
 		"missoes": _build_missoes(first)
 	_pass_touch(content)
 	scene.queue_redraw()
-
-
-func _res_item(ic: Control, txt: String, col: Color, key := "") -> void:
-	var h := UiKit.hbox(4, false)
-	h.add_child(ic)
-	h.add_child(UiKit.label(txt + " ", 18, col, 4))
-	if key != "":
-		h.mouse_filter = Control.MOUSE_FILTER_STOP
-		h.gui_input.connect(Widgets._tap_input.bind(h, _info.bind(key)))
-	res_box.add_child(h)
 
 
 func _info(key: String) -> void:
@@ -267,12 +281,12 @@ func _tab_badge(id: String) -> int:
 				if Meta.can_craft(r):
 					n += 1
 			n = mini(n, 1)
-		"melhorias":
+		"equip":
 			for u in GameData.UPGRADES:
 				if GameData.upg(u.id) < int(u.max) and GameData.can_afford(GameData.upgrade_cost(u)):
 					n += 1
 		"missoes":
-			n = Meta.quests_ready() + Meta.chests_ready()
+			n = Meta.quests_ready()
 	return n
 
 
@@ -357,10 +371,10 @@ func _building_card(b: Dictionary) -> Control:
 	var dots := ""
 	for k in levels.size():
 		dots += "●" if k < lv else "○"
-	top.add_child(UiKit.label("Nível %d/%d %s" % [lv, levels.size(), dots], 16, Color(1, 1, 1, 0.7)))
+	top.add_child(UiKit.label(tr("Nível %d/%d %s") % [lv, levels.size(), dots], 16, Color(1, 1, 1, 0.7)))
 	if lv > 0:
 		var cur: Dictionary = levels[lv - 1]
-		var have := UiKit.label("✔ " + str(cur["perk"]), 15, Color("9be3a0"))
+		var have := UiKit.label("✔ " + tr(cur["perk"]), 15, Color("9be3a0"))
 		have.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		have.custom_minimum_size = Vector2(620, 0)
 		top.add_child(have)
@@ -368,12 +382,12 @@ func _building_card(b: Dictionary) -> Control:
 		top.add_child(UiKit.label("Totalmente restaurada!", 18, Color("9be3a0"), 3))
 		return p
 	var nl: Dictionary = levels[lv]
-	var perk := UiKit.label(("Restaurar: " if lv == 0 else "Próximo: ") + str(nl["perk"]), 16, UiKit.CREAM)
+	var perk := UiKit.label((tr("Restaurar: %s") if lv == 0 else tr("Próximo: %s")) % tr(nl["perk"]), 16, UiKit.CREAM)
 	perk.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	perk.custom_minimum_size = Vector2(620, 0)
 	top.add_child(perk)
 	if state == "locked":
-		top.add_child(UiKit.label("Chegue à fase %d para liberar." % int(nl["req"]), 16, Color("ffb39a"), 3))
+		top.add_child(UiKit.label(tr("Chegue à fase %d para liberar.") % int(nl["req"]), 16, Color("ffb39a"), 3))
 		return p
 	var row := HBoxContainer.new()
 	v.add_child(row)
@@ -470,7 +484,7 @@ func _farm_guide() -> void:
 		pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		pc.add_child(Widgets.portrait(str(e["look"]), 124.0))
 		c.add_child(pc)
-		c.add_child(Widgets.tile(str(e["drop"]), str(GameData.MATERIALS[e["drop"]]["name"]).split(" ")[0], 0, 116.0, Callable(), true))
+		c.add_child(Widgets.tile(str(e["drop"]), tr(str(GameData.MATERIALS[e["drop"]]["name"])), 0, 116.0, Callable(), true))
 		g1.add_child(c)
 	var ex := 7
 	var r := GameData.stage_range(ex)
@@ -491,7 +505,7 @@ func _farm_guide() -> void:
 		c2.add_child(rowt)
 		g2.add_child(c2)
 	var g3 := UiKit.hbox(20)
-	g3.add_child(Art.rect("it_folego", Vector2(150, 150)))
+	g3.add_child(Art.rect("heart1", Vector2(150, 150)))
 	var g3b := UiKit.button("Colheita rápida", Vector2(330, 66), false, 23, "buy")
 	g3b.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	g3b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -503,7 +517,7 @@ func _farm_guide() -> void:
 	Guide.open(self, [
 		{"title": "Cada bicho, um item", "art": g1, "text": "Cada bicho solta sempre o mesmo item. Quer pelagem? Vá atrás de coelhos e raposas. A lã é a exceção: ela vem das ovelhas do Curral."},
 		{"title": "Mais estrelas, mais itens", "art": g2, "text": "Exemplo da fase 7. A quantidade é certa, sem sorteio: veja no mapa quanto cada fase rende e escolha a melhor para o que falta."},
-		{"title": "Colheita rápida", "art": g3, "text": "Já venceu a fase? Pegue os itens dela na hora, sem jogar de novo. Cada colheita gasta 1 de fôlego; você tem até 5, e 1 volta a cada 20 minutos."},
+		{"title": "Colheita rápida", "art": g3, "text": "Já venceu a fase? Pegue os itens dela na hora, sem jogar de novo. Cada colheita gasta 1 vida, como uma partida."},
 		{"title": "Falta um item?", "art": g4, "text": "Toque no desenho de qualquer item, na Vila ou no mapa, para ver para que serve e quais fases rendem mais."},
 	])
 
@@ -528,7 +542,7 @@ func _build_oficina(first: bool) -> void:
 	var groups := [["Peças para obras e melhorias", false], ["Consumíveis: escolha 1 antes de jogar", true]]
 	var i := 0
 	for gr in groups:
-		content.add_child(UiKit.label("  " + str(gr[0]), 22, UiKit.GOLD, 4))
+		content.add_child(UiKit.label("  " + tr(str(gr[0])), 22, UiKit.GOLD, 4))
 		var g := _grid(1)
 		# primeiro as receitas já abertas
 		for want_open in [true, false]:
@@ -555,7 +569,7 @@ func _recipe_card(r: Dictionary) -> Control:
 	v.add_child(top)
 	top.add_child(UiKit.label(str(m["name"]), 23, UiKit.GOLD if open else Color(1, 1, 1, 0.6), 4))
 	top.add_child(_spacer())
-	top.add_child(UiKit.label("você tem %d" % GameData.mat(out), 17, Color(1, 1, 1, 0.75)))
+	top.add_child(UiKit.label(tr("você tem %d") % GameData.mat(out), 17, Color(1, 1, 1, 0.75)))
 	var d := UiKit.label(str(m["desc"]) if is_booster else str(ItemInfo.USES[out]), 16, Color("bfe9a0") if is_booster else UiKit.CREAM)
 	v.add_child(UiKit.wrap(d, 800.0))
 	var h := HBoxContainer.new()
@@ -611,81 +625,172 @@ func _do_craft(out: String, card: Control) -> void:
 	fx.ring(c, col, 130, 8, 0.45)
 	fx.glow_flash(c, Color("ffe08a"), 130, 0.35)
 	fx.sparkles(c, Color(1, 0.95, 0.7), 18, 90)
-	fx.text(c + Vector2(0, -60), "+1 " + str(GameData.MATERIALS[out]["name"]), col.lightened(0.4), 32, 1.1)
+	fx.text(c + Vector2(0, -60), "+1 " + tr(GameData.MATERIALS[out]["name"]), col.lightened(0.4), 32, 1.1)
 	_refresh()
 
 
-# ======================= aba: melhorias =======================
+# ======================= aba: equipamento =======================
 
-func _stat_text(id: String) -> String:
+## Atributo da peça: [frase com lugar para o número, número].
+func _stat(id: String) -> Array:
 	match id:
-		"arco": return "Dano por Flecha: %.1f" % GameData.arrow_dmg()
-		"escudo": return "Bloqueio por Escudo: %.1f" % GameData.shield_val()
-		"ervas": return "Cura por Erva: %.1f" % GameData.herb_val()
-		"vigor": return "Vida máxima: %d" % int(GameData.max_hp())
-		"aljava": return "Disparo Certeiro: %d de dano" % int(GameData.skill_dmg())
-		"pontas": return "Bônus de especiais: +%d%%" % int(round((GameData.special_mult() - 1.0) * 100))
-	return ""
+		"arco": return ["Dano por Flecha", "%.1f" % GameData.arrow_dmg()]
+		"escudo": return ["Bloqueio por Escudo", "%.1f" % GameData.shield_val()]
+		"ervas": return ["Cura por Erva", "%.1f" % GameData.herb_val()]
+		"vigor": return ["Saúde máxima", str(int(GameData.max_hp()))]
+		"aljava": return ["Dano do Disparo Certeiro", str(int(GameData.skill_dmg()))]
+		"pontas": return ["Bônus das peças especiais", "+%d%%" % int(round((GameData.special_mult() - 1.0) * 100))]
+	return ["", ""]
 
 
-func _next_text(id: String) -> String:
+func _next_stat(id: String) -> String:
 	GameData.upgrades[id] = GameData.upg(id) + 1
-	var s := _stat_text(id)
+	var s: String = _stat(id)[1]
 	GameData.upgrades[id] = GameData.upg(id) - 1
-	return s.split(":")[1].strip_edges() if ":" in s else s
+	return s
 
 
-func _build_melhorias(first: bool) -> void:
-	var g := _grid(1)
-	var i := 0
+## Arch no centro com as 6 peças em volta; embaixo, a peça escolhida e o botão de melhorar.
+func _build_equip(first: bool) -> void:
+	var doll := Control.new()
+	doll.custom_minimum_size = Vector2(CARD_W, 452)
+	doll.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(doll)
+	var back := UiKit.panel(Vector2(CARD_W, 452))
+	back.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	doll.add_child(back)
+	var glow := Control.new()
+	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	glow.draw.connect(func():
+		for q in 6:
+			glow.draw_circle(Vector2(434, 230), 190.0 - q * 26.0, Color(1, 0.85, 0.5, 0.035))
+		glow.draw_set_transform(Vector2(434, 402), 0.0, Vector2(1, 0.22))
+		glow.draw_circle(Vector2.ZERO, 120, Color(0, 0, 0, 0.35))
+		glow.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE))
+	doll.add_child(glow)
+	var a = Actor.new()
+	a.look = "arch"
+	a.position = Vector2(424, 402)
+	a.scale = Vector2(1.34, 1.34)
+	doll.add_child(a)
+	var k := 0
 	for u in GameData.UPGRADES:
-		var card := _upgrade_card(u)
-		g.add_child(card)
+		var sp: Array = SLOTS[u.id]
+		var b := _slot(u)
+		b.position = Vector2(26.0 + float(sp[0]) * 650.0, 18.0 + float(sp[1]) * 142.0)
+		doll.add_child(b)
 		if first:
-			UiKit.pop_in(card, i * 0.04)
-		i += 1
+			UiKit.pop_in(b, k * 0.04)
+		k += 1
+	content.add_child(_slot_detail(GameData.upgrade_def(slot)))
 
 
-func _upgrade_card(u: Dictionary) -> Control:
+func _slot(u: Dictionary) -> Control:
+	var lvl := GameData.upg(u.id)
+	var maxed := lvl >= int(u.max)
+	var afford := not maxed and GameData.can_afford(GameData.upgrade_cost(u))
+	var b := UiKit.button("", Vector2(166, 98), u.id == slot, 18)
+	b.pressed.connect(func():
+		slot = u.id
+		_refresh())
+	var ic := Art.rect("eq_" + str(u.id), Vector2(104, 104))
+	b.add_child(ic)
+	ic.position = Vector2(8, 10)
+	if lvl == 0:
+		ic.modulate = Color(0.8, 0.8, 0.86)
+	var l := UiKit.label(str(lvl), 24, Color.WHITE, 8, HORIZONTAL_ALIGNMENT_CENTER, true)
+	l.position = Vector2(108, 66)
+	l.size = Vector2(50, 44)
+	b.add_child(l)
+	if afford:
+		var dot := UiKit.badge_dot()
+		b.add_child(dot)
+		dot.position = Vector2(130, -8)
+		dot.set_text("+")
+	return b
+
+
+func _slot_detail(u: Dictionary) -> Control:
 	var lvl := GameData.upg(u.id)
 	var maxed := lvl >= int(u.max)
 	var cost := GameData.upgrade_cost(u)
 	var afford := GameData.can_afford(cost) and not maxed
 	var p := UiKit.panel(Vector2(CARD_W, 0))
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 4)
+	v.add_theme_constant_override("separation", 6)
 	p.add_child(v)
 	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
 	v.add_child(h)
-	h.add_child(Widgets.icon(int(u.icon), 18))
-	var hv := VBoxContainer.new()
-	hv.add_theme_constant_override("separation", 0)
-	h.add_child(hv)
-	hv.add_child(UiKit.label(u.name, 22, UiKit.GOLD, 4))
-	var dots := ""
-	for k in int(u.max):
-		dots += "●" if k < lvl else "○"
-	hv.add_child(UiKit.label("Nível %d/%d  %s" % [lvl, int(u.max), dots], 14, Color(1, 1, 1, 0.7)))
-	var desc := UiKit.label(u.desc, 15, UiKit.CREAM)
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.custom_minimum_size = Vector2(800, 0)
-	v.add_child(desc)
-	var stat := _stat_text(u.id)
+	h.add_child(UiKit.label(u.name, 24, UiKit.GOLD, 4))
+	h.add_child(_spacer())
+	h.add_child(UiKit.label(tr("Nível %d") % lvl, 18, Color(1, 1, 1, 0.75)))
+	var st := _stat(u.id)
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 10)
+	v.add_child(line)
+	line.add_child(UiKit.label(st[0], 19, UiKit.CREAM))
+	line.add_child(UiKit.label(st[1], 22, Color.WHITE, 3, HORIZONTAL_ALIGNMENT_LEFT, true))
 	if not maxed:
-		stat += "  →  " + _next_text(u.id)
-	v.add_child(UiKit.label(stat, 16, Color("9be3a0")))
+		line.add_child(UiKit.label("→", 22, Color("9be3a0")))
+		line.add_child(UiKit.label(_next_stat(u.id), 22, Color("9be3a0"), 3, HORIZONTAL_ALIGNMENT_LEFT, true))
 	var row := HBoxContainer.new()
 	v.add_child(row)
 	if not maxed:
 		row.add_child(_cost_row(cost))
 	else:
 		row.add_child(_spacer())
-	var b := UiKit.button("Máximo" if maxed else "Melhorar", Vector2(220, 60), afford, 21)
+	var b := UiKit.button("Máximo" if maxed else "Melhorar", Vector2(260, 72), afford, 24)
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.disabled = not afford
 	b.pressed.connect(_buy.bind(u.id, p))
 	row.add_child(b)
 	return p
+
+
+# ======================= aba: itens =======================
+
+## A bolsa: tudo o que já dá para achar. Tocar abre a ficha (uso, fases que rendem, colheita).
+func _build_itens(first: bool) -> void:
+	content.add_child(UiKit.wrap(UiKit.label("Toque num item para ver para que serve e onde achar.", 18, UiKit.CREAM, 3, HORIZONTAL_ALIGNMENT_CENTER), CARD_W))
+	var g := _grid(4)
+	var i := 0
+	for k in GameData.MATERIAL_ORDER + GameData.CRAFT_ORDER + GameData.BOOSTER_ORDER:
+		if not _known(k):
+			continue
+		var p := UiKit.panel(Vector2((CARD_W - 48.0) / 4.0, 0))
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", -2)
+		p.add_child(v)
+		var pic := Art.rect("it_" + k, Vector2(124, 124))
+		if GameData.mat(k) == 0:
+			pic.modulate = Color(0.55, 0.55, 0.6)
+		v.add_child(pic)
+		v.add_child(UiKit.label(str(GameData.mat(k)), 26, UiKit.GOLD if GameData.mat(k) > 0 else Color(1, 1, 1, 0.45), 5, HORIZONTAL_ALIGNMENT_CENTER, true))
+		var nl := UiKit.label(str(GameData.MATERIALS[k]["name"]), 14, UiKit.CREAM, 3, HORIZONTAL_ALIGNMENT_CENTER)
+		nl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		nl.custom_minimum_size = Vector2(150, 62)
+		v.add_child(nl)
+		p.mouse_filter = Control.MOUSE_FILTER_PASS
+		p.gui_input.connect(Widgets._tap_input.bind(p, _info.bind(k)))
+		g.add_child(p)
+		if first:
+			UiKit.pop_in(p, i * 0.03)
+		i += 1
+
+
+## O item já apareceu para o jogador: tem algum, alguma fase aberta o solta ou a receita está aberta.
+func _known(k: String) -> bool:
+	if GameData.mat(k) > 0:
+		return true
+	if k == "la":
+		return GameData.bld("curral") > 0
+	if str(GameData.MATERIALS[k]["cat"]) == "raw":
+		for s in GameData.sources(k):
+			if int(s["n"]) <= GameData.unlocked:
+				return true
+		return false
+	var r := Meta.recipe_for(k)
+	return not r.is_empty() and Meta.recipe_open(r)
 
 
 func _buy(id: String, card: Control) -> void:
@@ -719,54 +824,8 @@ func _build_missoes(first: bool) -> void:
 		qv.add_child(_quest_row(i))
 	if GameData.bld("campo") < 1:
 		qv.add_child(UiKit.wrap(UiKit.label("Restaure o Campo de Tiro para ter 3 missões ao mesmo tempo.", 15, Color("ffcfa8")), 800.0))
-	# baú + sequência
-	var cp := UiKit.panel(Vector2(CARD_W, 0))
-	h.add_child(cp)
-	var cv := VBoxContainer.new()
-	cv.add_theme_constant_override("separation", 6)
-	cp.add_child(cv)
-	cv.add_child(UiKit.label("Baú de Estrelas", 26, UiKit.GOLD, 4))
-	var ch := HBoxContainer.new()
-	ch.add_theme_constant_override("separation", 14)
-	cv.add_child(ch)
-	chest_ctrl = Control.new()
-	chest_ctrl.custom_minimum_size = Vector2(180, 170)
-	chest_ctrl.draw.connect(_draw_chest)
-	ch.add_child(chest_ctrl)
-	var civ := VBoxContainer.new()
-	civ.add_theme_constant_override("separation", 4)
-	ch.add_child(civ)
-	var n_ready := Meta.chests_ready()
-	var k := GameData.chests_opened
-	var need := Meta.chest_threshold(k)
-	civ.add_child(UiKit.wrap(UiKit.label("Um baú a cada %d estrelas de fase." % Meta.CHEST_STEP, 15, Color(1, 1, 1, 0.65)), 610.0))
-	var bar = Widgets.bar(Vector2(600, 40), UiKit.GOLD)
-	bar.max_v = float(Meta.CHEST_STEP)
-	bar.set_value(float(clampi(GameData.total_stars() - (need - Meta.CHEST_STEP), 0, Meta.CHEST_STEP)), true)
-	civ.add_child(bar)
-	var inside := UiKit.hbox(8, false)
-	civ.add_child(inside)
-	var cont := Meta.chest_content(k)
-	for ck in cont:
-		inside.add_child(Widgets.tile(ck, "x%d" % int(cont[ck]), 0, 92.0, Callable() if ck == "coins" else _info.bind(ck)))
-	var ob := UiKit.button("Abrir baú" + (" (%d)" % n_ready if n_ready > 1 else "") if n_ready > 0 else "Faltam %d estrelas" % maxi(0, need - GameData.total_stars()), Vector2(400, 60), n_ready > 0, 19)
-	ob.disabled = n_ready <= 0
-	ob.pressed.connect(_open_chest)
-	civ.add_child(ob)
-	var nxt := UiKit.label("Depois: " + Meta.cost_text(Meta.chest_content(k + 1)), 14, Color(1, 1, 1, 0.55))
-	nxt.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	nxt.custom_minimum_size = Vector2(800, 0)
-	cv.add_child(nxt)
-	var sp := Meta.streak_specials()
-	var stxt := "Vitórias seguidas: %d. " % GameData.streak
-	stxt += ("A próxima fase começa com %d Perfurante." % sp) if sp > 0 else ("Com %d seguidas, a fase começa com 1 Perfurante." % Meta.STREAK_STEP)
-	var sl := UiKit.label(stxt, 16, Color("ffd27a"))
-	sl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	sl.custom_minimum_size = Vector2(800, 0)
-	cv.add_child(sl)
 	if first:
 		UiKit.pop_in(qp)
-		UiKit.pop_in(cp, 0.05)
 
 
 func _quest_row(i: int) -> Control:
@@ -806,39 +865,6 @@ func _claim(i: int, _row: Control) -> void:
 	RewardShow.open(self, rew, false, "Missão cumprida!")
 
 
-func _open_chest() -> void:
-	if Meta.chests_ready() <= 0 or busy:
-		return
-	var k := GameData.chests_opened + 1
-	var got := Meta.open_chest()
-	var r = RewardShow.open(self, got, true, "Baú de Estrelas %d" % k)
-	r.auto = GameData.args.has("qa")
-	r.closed.connect(_refresh)
-
-
-func _draw_chest() -> void:
-	var ci := chest_ctrl
-	var c := ci.size * 0.5 + Vector2(0, 64)
-	var ready_ := Meta.chests_ready() > 0
-	var hop := 0.0
-	var wob := 0.0
-	if ready_:
-		var ph := fmod(t, 1.6)
-		if ph < 0.4:
-			hop = sin(ph / 0.4 * PI) * 14.0
-			wob = sin(ph * 34.0) * 0.05
-		for i in 10:
-			var a := t * 0.5 + TAU * i / 10.0
-			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -50), c + Vector2(0, -50) + Vector2.from_angle(a) * 110.0, c + Vector2(0, -50) + Vector2.from_angle(a + 0.2) * 110.0]), Color(1, 0.85, 0.35, 0.16))
-	var k := 0.56
-	var tint := Color.WHITE if ready_ else Color(0.72, 0.72, 0.78)
-	ci.draw_set_transform(c + Vector2(0, -hop), wob, Vector2(k, k))
-	ci.draw_texture_rect(Art.tex("bau_base"), Rect2(-150, -236, 300, 260), false, tint)
-	ci.draw_texture_rect(Art.tex("bau_tampa"), Rect2(-150, -236, 300, 130), false, tint)
-	ci.draw_texture_rect(Art.tex("bau_fecho"), Rect2(-36, -150, 72, 80), false, tint)
-	ci.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-
 # ======================= estalagem =======================
 
 func _rest() -> void:
@@ -847,7 +873,7 @@ func _rest() -> void:
 		Sfx.play("heal")
 		var c: Vector2 = hp_bar.get_global_rect().get_center()
 		fx.sparkles(c, Color("7dff8f"), 24, 200)
-		fx.text(c + Vector2(0, 40), "+%d de vida" % int(GameData.hp - before), Color("7dff8f"), 30, 1.2)
+		fx.text(c + Vector2(0, 40), tr("+%d de saúde") % int(GameData.hp - before), Color("7dff8f"), 30, 1.2)
 		_refresh()
 
 
@@ -863,7 +889,7 @@ func _process(delta: float) -> void:
 	if int(t * 10.0) != int((t - delta) * 10.0):
 		for id in ["estalagem", "oficina"]:
 			if GameData.bld(id) > 0 and not works.has(id) and randf() < 0.45:
-				var off := Vector2(60, -170) if id == "estalagem" else Vector2(-55, -160)
+				var off := Vector2(72, -236) if id == "estalagem" else Vector2(-43, -226)
 				smoke.append({"p": _spot(id) + off, "a": 0.55, "r": 5.0})
 	for id in works:
 		works[id]["t"] = float(works[id]["t"]) + delta
@@ -874,8 +900,6 @@ func _process(delta: float) -> void:
 	for rn in rows:
 		rn.queue_redraw()
 	scene.queue_redraw()
-	if chest_ctrl and is_instance_valid(chest_ctrl):
-		chest_ctrl.queue_redraw()
 
 
 ## Moradores e ovelhas: andam, param um pouco e voltam.
@@ -941,6 +965,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			hover = -1
 			_collect_wool()
 			return
+		if not _tab_open("obras"):
+			hover = -1
+			return
 		selected = Meta.BUILDINGS[hover]["id"]
 		var i := hover
 		hover = -1
@@ -970,71 +997,52 @@ func _collect_wool() -> void:
 		tw.tween_property(ic, "position", ic.position + Vector2(0, -80), 0.25 + i * 0.03).set_ease(Tween.EASE_OUT)
 		tw.tween_property(ic, "position", res_box.position + Vector2(200, 20), 0.45).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		tw.tween_callback(ic.queue_free)
-	fx.text(c + Vector2(0, -90), "+%d Lã" % n, Color.WHITE, 44, 1.3)
+	fx.text(c + Vector2(0, -90), tr("+%d Lã") % n, Color.WHITE, 44, 1.3)
 	_refresh()
 
 
 func _draw_scene() -> void:
 	var d := scene
 	var hz: float = row_y[0]
-	d.draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(900, 0), Vector2(900, hz), Vector2(0, hz)]),
-		PackedColorArray([Color("7cc4e8"), Color("7cc4e8"), Color("f3e2b6"), Color("f3e2b6")]))
-	# Serra Branca
-	var peaks := [[0, 90], [90, 160], [200, 100], [330, 205], [450, 120], [560, 190], [680, 110], [790, 200], [900, 90]]
-	var serra := PackedVector2Array([Vector2(0, hz - 40)])
-	for pk in peaks:
-		serra.append(Vector2(pk[0], hz - 40 - pk[1]))
-	serra.append(Vector2(900, hz - 40))
-	d.draw_colored_polygon(serra, Color("8c9bb3"))
-	for pk in peaks:
-		if pk[1] > 150:
-			var p := Vector2(pk[0], hz - 40 - pk[1])
-			d.draw_colored_polygon(PackedVector2Array([p, p + Vector2(24, 32), p + Vector2(8, 24), p + Vector2(-6, 36), p + Vector2(-22, 32)]), Color("eef4fa"))
-	# sol com raios suaves
-	var sun := Vector2(108, HEAD_H + 58.0)
-	for k in 5:
-		d.draw_circle(sun, 30.0 + k * 16.0 + sin(t * 1.2 + k) * 3.0, Color(1, 0.95, 0.7, 0.12))
-	d.draw_circle(sun, 27.0, Color("fff3b8"))
-	for i in 3:
-		var cx := fmod(120.0 + i * 380.0 + t * (8.0 + i * 2.0), 1100.0) - 100.0
-		var cy := HEAD_H + 44.0 + (i % 2) * 34.0
-		d.draw_circle(Vector2(cx + 26, cy + 8), 24, Color(0.82, 0.9, 0.96, 0.8))
-		for k in 4:
-			d.draw_circle(Vector2(cx + k * 24, cy - (k % 2) * 12), 20 + (k % 3) * 4, Color(1, 1, 1, 0.92))
+	# céu e serra ao longe (vila_ceu, horizonte em 430/620); as nuvens passam por cima
+	var ceu := Art.tex("vila_ceu")
+	if ceu:
+		var hh := 900.0 * ceu.get_height() / ceu.get_width()
+		d.draw_texture_rect(ceu, Rect2(0, hz - 34.0 - hh * 430.0 / 620.0, 900, hh), false)
+	else:
+		d.draw_polygon(PackedVector2Array([Vector2(0, 0), Vector2(900, 0), Vector2(900, hz), Vector2(0, hz)]),
+			PackedColorArray([Color("7cc4e8"), Color("7cc4e8"), Color("f3e2b6"), Color("f3e2b6")]))
+	var at := Art.tex("fx_atlas")
+	for i in 4:
+		var cx := fmod(120.0 + i * 310.0 + t * (7.0 + i * 2.0), 1200.0) - 150.0
+		var cy := HEAD_H + 40.0 + (i % 2) * 38.0
+		var cw := 210.0 + (i % 3) * 50.0
+		d.draw_texture_rect_region(at, Rect2(cx, cy - cw * 0.22, cw, cw * 0.5), Rect2(384 + 128 * i, 0, 128, 128), Color(1, 1, 1, 0.55))
 	# pássaros
 	for i in 4:
 		var bx := fmod(i * 60.0 + (float(i) / 2.0) * 340.0 + t * 42.0, 1200.0) - 140.0
 		var by := HEAD_H + 60.0 + (i % 3) * 22.0 + sin(t * 1.4 + i) * 9.0
 		var wing := sin(t * 9.0 + i * 1.7) * 9.0
 		d.draw_polyline(PackedVector2Array([Vector2(bx - 13, by - wing), Vector2(bx, by), Vector2(bx + 13, by - wing)]), Color("3b4a5c"), 3.5, true)
-	_hill(d, hz - 62, 20, 0.008, Color("8fc47a"), 0.0, hz + 10)
-	for tr in [[40, 0], [250, 1], [330, 1], [590, 0], [650, 1], [868, 1]]:
-		_tree(d, Vector2(tr[0], hz - 44 + sin(tr[0] * 0.02) * 8), 0.62, int(tr[1]), float(tr[0]))
-	_hill(d, hz - 20, 14, 0.011, Color("74b05e"), 2.0, hz + 10)
-	d.draw_polygon(PackedVector2Array([Vector2(0, hz), Vector2(900, hz), Vector2(900, SCENE_H), Vector2(0, SCENE_H)]),
-		PackedColorArray([Color("6aa955"), Color("6aa955"), Color("4a8a3e"), Color("4a8a3e")]))
-	# estradas de terra com borda
+	# gramado com textura, árvores no fundo e as duas ruas de terra
+	var gr := PackedVector2Array([Vector2(0, SCENE_H)])
+	for i in 31:
+		gr.append(Vector2(i * 30.0, hz - 40.0 + sin(i * 0.33 + 2.0) * 9.0))
+	gr.append(Vector2(900, SCENE_H))
+	var uv := PackedVector2Array()
+	for p in gr:
+		uv.append(p / 460.0)
+	d.draw_colored_polygon(gr, Color.WHITE, uv, Art.tex("chao0"))
+	for tr_ in [[36, 0, 0.92], [300, 1, 0.86], [330, 1, 0.7], [598, 0, 0.8], [636, 1, 0.9], [874, 0, 0.86]]:
+		_tree(d, Vector2(tr_[0], hz - 26 + sin(tr_[0] * 0.02) * 8), tr_[2], int(tr_[1]), float(tr_[0]))
 	for k in 2:
-		var y: float = row_y[k] + 18.0
-		var path := PackedVector2Array()
-		for i in 19:
-			path.append(Vector2(i * 50.0, y + sin(i * 0.8 + k * 2.0) * 6.0))
-		d.draw_polyline(path, Color("9a7a48"), 36, true)
-		d.draw_polyline(path, Color("cda868"), 28, true)
-		for i in 16:
-			d.draw_circle(Vector2(20 + i * 57.0, y + sin(i * 2.7) * 9.0), 3.0, Color("b08c52"))
-	# moitas e flores do gramado (posições fixas)
-	for i in 26:
-		var gx := fmod(i * 137.5, 900.0)
-		var gy: float = row_y[0] + 62.0 + fmod(i * 53.0, maxf(30.0, SCENE_H - row_y[0] - 76.0))
-		var sw := sin(t * 1.8 + i) * 2.0
-		if i % 3 == 0:
-			d.draw_line(Vector2(gx, gy), Vector2(gx + sw, gy - 11), Color("3f7a36"), 2.5)
-			d.draw_circle(Vector2(gx + sw, gy - 13), 5, [Color("ff8fb0"), Color("ffe08a"), Color("ffffff")][i % 9 / 3])
-			d.draw_circle(Vector2(gx + sw, gy - 13), 2, Color("e2a02c"))
-		else:
-			for q in 3:
-				d.draw_line(Vector2(gx + q * 4 - 4, gy), Vector2(gx + q * 7 - 7 + sw, gy - 10), Color("3f7a36"), 2.5)
+		var y: float = row_y[k] + 20.0
+		d.draw_texture_rect(Art.tex("trilha"), Rect2(-20, y - 26, 940, 60), true)
+	for o in [["v_moita", 300, 70, 62], ["v_flores", 612, 78, 54], ["v_pedra", 20, 84, 50], ["v_flores", 880, 66, 52], ["v_moita", 604, 262, 58], ["v_flores", 306, 268, 50]]:
+		var tx := Art.tex(o[0])
+		var hh2 := float(o[3])
+		var ww := hh2 * tx.get_width() / tx.get_height()
+		d.draw_texture_rect(tx, Rect2(float(o[1]) - ww * 0.5, hz + float(o[2]) - hh2, ww, hh2), false)
 	# cabeçalho e fundo dos painéis
 	d.draw_rect(Rect2(0, 0, 900, HEAD_H), Color(0.05, 0.09, 0.07, 0.94))
 	d.draw_rect(Rect2(0, HEAD_H - 4, 900, 4), Color("c9a54a"))
@@ -1044,9 +1052,12 @@ func _draw_scene() -> void:
 
 func _tree(d: Node2D, p: Vector2, s: float, kind: int, ph: float) -> void:
 	var tx := Art.tex("v_arvore" if kind == 0 else "v_pinheiro")
-	var w := 120.0 if kind == 0 else 90.0
+	var h := 150.0
+	var w := h * tx.get_width() / tx.get_height()
+	d.draw_set_transform(p, 0.0, Vector2(s, s * 0.3))
+	d.draw_circle(Vector2(5, 0), w * 0.36, Color(0, 0.05, 0.05, 0.2))
 	d.draw_set_transform(p, sin(t * 0.9 + ph) * 0.02, Vector2(s, s))
-	d.draw_texture_rect(tx, Rect2(-w * 0.5, -144, w, 150), false)
+	d.draw_texture_rect(tx, Rect2(-w * 0.5, -h * 0.96, w, h), false)
 	d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -1080,12 +1091,13 @@ func _draw_row(k: int) -> void:
 		var x := float(SPOT[b["id"]][1])
 		var lv := GameData.bld(b["id"])
 		var locked := Meta.build_state(b) == "locked"
-		var info := "Nível %d" % lv if lv > 0 else ("em ruínas" if not locked else "na fase %d" % int(Meta.next_level(b).get("req", 0)))
+		var info := tr("Nível %d") % lv if lv > 0 else ("em ruínas" if not locked else tr("na fase %d") % int(Meta.next_level(b).get("req", 0)))
 		_txt(d, Vector2(x, BASE_Y + 34), str(b["name"]), 26, Color.WHITE if lv > 0 else Color(1, 1, 1, 0.85), true)
 		_txt(d, Vector2(x, BASE_Y + 62), info, 23, Color("ffe08a") if lv > 0 else Color(1, 1, 1, 0.75), true)
 	if k == 1:
 		for s in smoke:
-			d.draw_circle(s["p"] - d.position, float(s["r"]), Color(0.95, 0.95, 0.98, float(s["a"])))
+			var sr := float(s["r"]) * 1.7
+			d.draw_texture_rect_region(Art.tex("fx_atlas"), Rect2(s["p"] - d.position - Vector2(sr, sr), Vector2(sr, sr) * 2.0), Rect2(384 + 128 * (int(s["p"].x * 7.0) % 4), 0, 128, 128), Color(1, 1, 1, float(s["a"]) * 1.3))
 
 
 ## Balão que pede um toque (obra disponível ou lã pronta).
@@ -1119,24 +1131,25 @@ func _draw_building(d: Node2D, id: String, x: float, lv: int) -> void:
 			s = Vector2(2.0 - lerpf(1.55, 1.0, e), lerpf(0.35, 1.0, e))
 	if s == Vector2.ONE and show_lv > 0:
 		s.y = 1.0 + sin(t * 1.6 + x) * 0.006
+	# quadro de 520x500 com o pé no meio, a 10 px da base
 	var tx := Art.tex("v_%s_%d" % [id, show_lv])
-	var k := 1.0 if id != "torre" else 0.94
-	d.draw_set_transform(Vector2(x, BASE_Y) + off, 0.0, s * k)
-	d.draw_texture_rect(tx, Rect2(-130, -226, 260, 250), false)
+	d.draw_set_transform(Vector2(x, BASE_Y + 14), 0.0, Vector2(1.0, 0.2))
+	d.draw_circle(Vector2(6, 0), 122.0, Color(0, 0.05, 0.02, 0.2))
+	d.draw_set_transform(Vector2(x, BASE_Y + 16) + off, 0.0, s)
+	d.draw_texture_rect(tx, Rect2(-136, -256, 272, 262), false)
 	d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	if show_lv <= 0 or works.has(id):
 		return
 	var fl := 0.5 + 0.5 * sin(t * 7.0 + sin(t * 3.1) * 2.0)
 	match id:
 		"estalagem":
-			for wx in [-60.0, 0.0, 60.0]:
-				d.draw_circle(Vector2(x + wx, BASE_Y - 91), 22, Color(1, 0.85, 0.4, 0.1 + 0.05 * fl))
+			for wx in [-68.0, -10.0, 50.0]:
+				_luz(d, Vector2(x + wx, BASE_Y - 91), 34.0, Color(1, 0.8, 0.35, 0.22 + 0.1 * fl))
 		"oficina":
-			for q in 3:
-				d.draw_circle(Vector2(x - 10, BASE_Y - 12), 22.0 + q * 14.0, Color(1, 0.55, 0.15, 0.1 + 0.08 * fl))
-			for q in 4:
-				var ph := fmod(t * 0.9 + q * 0.25, 1.0)
-				d.draw_circle(Vector2(x - 24 + q * 10 + sin(t * 3 + q) * 4, BASE_Y - 16 - ph * 44.0), 2.6 * (1.0 - ph) + 0.6, Color(1, 0.75, 0.3, 1.0 - ph))
+			_luz(d, Vector2(x - 8, BASE_Y - 46), 74.0, Color(1, 0.5, 0.12, 0.3 + 0.22 * fl))
+			for q in 5:
+				var ph := fmod(t * 0.9 + q * 0.2, 1.0)
+				d.draw_circle(Vector2(x - 24 + q * 9 + sin(t * 3 + q) * 5, BASE_Y - 44 - ph * 60.0), 2.8 * (1.0 - ph) + 0.6, Color(1, 0.75, 0.3, 1.0 - ph))
 		"horta":
 			# borboletas
 			for q in 2:
@@ -1151,41 +1164,49 @@ func _draw_building(d: Node2D, id: String, x: float, lv: int) -> void:
 				_draw_sheep(d, flock[q], q)
 			d.draw_texture_rect(Art.tex("v_cerca"), Rect2(x - 130, BASE_Y - 34, 260, 60), false)
 		"torre":
-			var tp := Vector2(x, BASE_Y - (190 if show_lv == 1 else 158))
+			var tp := Vector2(x - 1, BASE_Y - (190 if show_lv == 1 else 168))
+			_luz(d, tp, 78.0, Color(1, 0.55, 0.15, 0.32 + 0.2 * fl))
 			for q in 4:
-				d.draw_circle(tp, 14.0 + q * 11.0, Color(1, 0.65, 0.2, 0.12 + 0.06 * fl))
-			d.draw_colored_polygon(PackedVector2Array([tp + Vector2(-11, 10), tp + Vector2(-8, -6), tp + Vector2(sin(t * 8.0) * 4.0, -24 - 6 * fl), tp + Vector2(8, -6), tp + Vector2(11, 10)]), Color("ff8a2a"))
-			d.draw_colored_polygon(PackedVector2Array([tp + Vector2(-6, 10), tp + Vector2(sin(t * 9.0) * 2.0, -10 - 4 * fl), tp + Vector2(6, 10)]), Color("ffe08a"))
+				var ph := fmod(t * 0.8 + q * 0.25, 1.0)
+				d.draw_circle(tp + Vector2(-9 + q * 6 + sin(t * 3 + q) * 5, -ph * 46.0), 2.6 * (1.0 - ph) + 0.5, Color(1, 0.75, 0.3, 1.0 - ph))
 
 
+## Brilho macio (mancha do atlas de efeitos).
+func _luz(d: Node2D, p: Vector2, r: float, c: Color) -> void:
+	d.draw_texture_rect_region(Art.tex("fx_atlas"), Rect2(p - Vector2(r, r) * 1.4, Vector2(r, r) * 2.8), Rect2(896, 128, 128, 128), c)
+
+
+## Moradores são bonequinhos de base chata: andam aos pulinhos, inclinando para os lados.
 func _draw_folk(d: Node2D, f: Dictionary) -> void:
-	var p := Vector2(float(f["x"]), BASE_Y + 22.0)
 	var mv := float(f["mv"])
-	var st := sin(t * 9.0 + float(f["ph"])) * 7.0 * mv
-	d.draw_set_transform(p, 0.0, Vector2(1, 0.3))
-	d.draw_circle(Vector2.ZERO, 17, Color(0, 0, 0, 0.25))
-	d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-	for q in [-1.0, 1.0]:
-		var a := p + Vector2(q * 5.0, -13)
-		var b := p + Vector2(q * 5.0 + st * q, -1)
-		d.draw_line(a, b, Color("3a2312"), 8.0)
-		d.draw_line(a, b, Color("6b4a30"), 4.5)
-	var bob := absf(st) * 0.28 + (0.0 if mv > 0.0 else sin(t * 2.0 + float(f["ph"])) * 1.0)
-	var small := 0.82 if f["n"] == "nino" else 1.0
-	d.draw_set_transform(p + Vector2(0, -8 - bob), 0.0, Vector2(float(f["dir"]) * small, small))
-	d.draw_texture_rect(Art.tex("v_gente_" + str(f["n"])), Rect2(-26, -52, 52, 56), false)
+	var ph := t * 8.5 + float(f["ph"])
+	var pulo := absf(sin(ph)) * mv
+	var p := Vector2(float(f["x"]), BASE_Y + 34.0)
+	var tx := Art.tex("v_gente_" + str(f["n"]))
+	var h := 74.0 * (0.82 if f["n"] == "nino" else 1.0)
+	var w := h * tx.get_width() / tx.get_height()
+	d.draw_set_transform(p, 0.0, Vector2(1, 0.3) * (1.0 - pulo * 0.25))
+	d.draw_circle(Vector2.ZERO, w * 0.36, Color(0, 0, 0, 0.26))
+	var resp := sin(t * 2.0 + float(f["ph"])) * 0.02 * (1.0 - mv)
+	var ama := mv * (0.10 * (1.0 - pulo) - 0.05 * pulo)
+	d.draw_set_transform(p - Vector2(0, pulo * 9.0), sin(ph) * 0.09 * mv, Vector2(float(f["dir"]) * (1.0 + ama), 1.0 - ama + resp))
+	d.draw_texture_rect(tx, Rect2(-w * 0.5, -h * 0.97, w, h), false)
 	d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
 func _draw_sheep(d: Node2D, s: Dictionary, q: int) -> void:
-	var y := BASE_Y - 2.0 - (q % 2) * 12.0 - sin(float(s["hop"]) * PI) * 26.0
-	var x := float(s["x"])
-	var st := sin(t * 10.0 + float(s["ph"])) * 4.0 * float(s["mv"])
-	for lx in [-11.0, -4.0, 8.0, 14.0]:
-		d.draw_line(Vector2(x + lx, y - 10), Vector2(x + lx + (st if int(lx) % 2 == 0 else -st), y + 2), Color("3a2312"), 4.5)
-	var graze := 0.0 if float(s["mv"]) > 0.0 else maxf(0.0, sin(t * 1.1 + q * 2.0)) * 0.12
-	d.draw_set_transform(Vector2(x, y - 18), graze * float(s["dir"]), Vector2(float(s["dir"]), 1.0) * (1.05 if GameData.wool > 0 else 0.92))
-	d.draw_texture_rect(Art.tex("v_ovelha"), Rect2(-30, -24, 64, 48), false)
+	var mv := float(s["mv"])
+	var ph := t * 9.0 + float(s["ph"])
+	var pulo := absf(sin(ph)) * mv * 5.0 + sin(float(s["hop"]) * PI) * 30.0
+	var tx := Art.tex("v_ovelha")
+	var h := 60.0 * (1.05 if GameData.wool > 0 else 0.92)
+	var w := h * tx.get_width() / tx.get_height()
+	var p := Vector2(float(s["x"]), BASE_Y + 6.0 - (q % 2) * 13.0)
+	var graze := 0.0 if mv > 0.0 else maxf(0.0, sin(t * 1.1 + q * 2.0)) * 0.10
+	d.draw_set_transform(p, 0.0, Vector2(1, 0.3))
+	d.draw_circle(Vector2.ZERO, w * 0.34, Color(0, 0, 0, 0.24))
+	d.draw_set_transform(p - Vector2(0, pulo), (graze + sin(ph) * 0.05 * mv) * float(s["dir"]), Vector2(float(s["dir"]), 1.0 + sin(ph * 2.0) * 0.03 * mv))
+	d.draw_texture_rect(tx, Rect2(-w * 0.5, -h * 0.96, w, h), false)
 	d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
@@ -1199,6 +1220,7 @@ func _hill(d: Node2D, base_y: float, amp: float, freq: float, col: Color, ph: fl
 
 
 func _txt(d: Node2D, p: Vector2, s: String, fs: int, col: Color, outline: bool) -> void:
+	s = tr(s)
 	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var pos := Vector2(p.x - w * 0.5, p.y)
 	if outline:

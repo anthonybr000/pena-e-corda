@@ -5,6 +5,8 @@ const Board = preload("res://scripts/board.gd")
 const Qte = preload("res://scripts/qte.gd")
 const Guide = preload("res://scripts/guide.gd")
 const Art = preload("res://scripts/art.gd")
+const Unlocks = preload("res://scripts/unlocks.gd")
+const Lives = preload("res://scripts/lives.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Actor = preload("res://scripts/actor.gd")
 const Bg = preload("res://scripts/bg.gd")
@@ -73,6 +75,8 @@ var total_damage := 0.0
 var max_combo_shown := 0
 var moves_used := 0
 var game_time := 0.0
+var extra_used := false    # já ganhou as +5 jogadas nesta fase
+var hero_panel: Control
 var hooks: Node  # meta-jogo: habilidades inimigas, consumíveis, missões (battle_hooks.gd)
 
 # juice (câmera, tempo, números)
@@ -127,6 +131,9 @@ func setup(main_node: Node, stage_n: int) -> void:
 
 
 func _ready() -> void:
+	# enquanto a Vila não abriu, a saúde não é assunto: Arch começa inteiro
+	if not Unlocks.has("vila"):
+		GameData.hp = GameData.max_hp()
 	world = Node2D.new()
 	add_child(world)
 	var size: int = st["size"]
@@ -183,20 +190,49 @@ func _connect_board() -> void:
 
 
 func _intro() -> void:
-	var title := "Fase %d — %s" % [n, st.title]
+	var title := tr(st.title)
 	var mid: float = board.position.y + board.board_size().y * 0.42
 	fx.text(Vector2(450, mid), title, UiKit.CREAM, 54, 1.8, Vector2(0, -15), 0.4)
 	if bool(st.hard):
 		await get_tree().create_timer(0.5).timeout
-		fx.text(Vector2(450, mid + 90), "FASE DIFÍCIL · %d jogadas" % int(st.moves), Color("ff7a5a"), 40, 1.8, Vector2(0, -10), 0.8)
+		fx.text(Vector2(450, mid + 90), tr("%d jogadas") % int(st.moves), Color("ff7a5a"), 40, 1.8, Vector2(0, -10), 0.8)
 		Sfx.play("roar", 0.8)
 		add_shake(8)
 	await get_tree().create_timer(board.intro_duration() + 0.3).timeout
 	intro_done = true
 	board.locked = false
-	if n == 1 and not GameData.autotest:
-		fx.text(Vector2(450, mid - 60), "Arraste uma peça e junte 3 iguais.", UiKit.CREAM, 36, 5.0, Vector2.ZERO, 0.2)
-		fx.text(Vector2(450, mid), "Flechas ferem o alvo!", UiKit.GOLD, 36, 5.0, Vector2.ZERO, 0.2)
+	_coach()
+
+
+## Uma frase por fase, só na primeira vez: o jogo ensina uma coisa de cada vez.
+const COACH := {
+	1: "Junte 3 flechas para acertar o alvo!",
+	2: "Junte 4 em linha e veja o que acontece!",
+	3: "Penas roxas carregam o arco. Cheio, toque nele!",
+	4: "O bicho ataca! Escudos bloqueiam e ervas curam.",
+}
+
+func _coach() -> void:
+	var key := "coach%d" % n
+	if not COACH.has(n) or GameData.seen_story.has(key) or GameData.autotest:
+		return
+	GameData.seen_story[key] = true
+	var l := UiKit.label(COACH[n], 27, Color.WHITE, 9, HORIZONTAL_ALIGNMENT_CENTER, true)
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var p := PanelContainer.new()
+	p.theme = UiKit.get_theme()
+	p.theme_type_variation = "Chip"
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	l.custom_minimum_size = Vector2(700, 0)
+	p.add_child(l)
+	ui.add_child(p)
+	p.position = Vector2(78, board.position.y - 128.0)
+	UiKit.pop_in(p)
+	Sfx.play("sparkle", 1.2, -5.0)
+	var tw := p.create_tween()
+	tw.tween_interval(6.0)
+	tw.tween_property(p, "modulate:a", 0.0, 0.4)
+	tw.tween_callback(p.queue_free)
 
 
 # ---------------- interface ----------------
@@ -237,7 +273,7 @@ func _build_ui() -> void:
 		tp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tp.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		tr.add_child(tp)
-		tp.add_child(UiKit.label("Fase %d" % n, 22, Color("fff8e6"), 7, HORIZONTAL_ALIGNMENT_CENTER, true))
+		tp.add_child(UiKit.label(tr("Fase %d") % n, 22, Color("fff8e6"), 7, HORIZONTAL_ALIGNMENT_CENTER, true))
 
 	# moedas e objetivos (topo esquerdo)
 	var tl := Hud.plate(Vector2(12, y0 + 8), 0)
@@ -248,6 +284,8 @@ func _build_ui() -> void:
 	row.add_child(cchip)
 	coin_icon = cchip.icon_node
 	coin_lbl = cchip.lbl
+	cchip.visible = Unlocks.has("vila")
+	tl.visible = cchip.visible or int(st.ice) > 0 or int(st.collect) > 0
 	if int(st.ice) > 0:
 		var ich := Widgets.chip(Widgets.IC_ICE, "", "", "", Color("cfeaff"), 24, "Objetivo: quebre todo o gelo fazendo conjuntos ao lado das peças congeladas.")
 		row.add_child(ich)
@@ -272,7 +310,7 @@ func _build_ui() -> void:
 		var mv := UiKit.hbox(10)
 		mv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		moves_panel.add_child(mv)
-		mv.add_child(UiKit.label("Jogadas", 18, Color("ffd2c0"), 4, HORIZONTAL_ALIGNMENT_CENTER, true))
+		mv.add_child(Widgets.icon(Widgets.IC_MOVES, 17))
 		moves_lbl = UiKit.label("", 38, Color.WHITE, 7, HORIZONTAL_ALIGNMENT_CENTER, true)
 		mv.add_child(moves_lbl)
 
@@ -288,11 +326,14 @@ func _build_ui() -> void:
 	skill_btn.size = Vector2(190, 190)
 	skill_btn.fired.connect(_on_skill)
 	root.add_child(skill_btn)
+	skill_btn.visible = Unlocks.has("disparo")
 	UiKit.keys(root, {KEY_SPACE: skill_btn.try_fire}, false)
 
 	# herói (placa de couro embaixo à esquerda)
 	var hp := Hud.plate(Vector2(12, bar_y + 18), 672)
 	root.add_child(hp)
+	hero_panel = hp
+	hp.visible = Unlocks.has("defesa")
 	var hv := VBoxContainer.new()
 	hv.add_theme_constant_override("separation", 6)
 	hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -304,7 +345,7 @@ func _build_ui() -> void:
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hr.add_child(sp)
-	var sch := Widgets.chip(1, 0, "", "escudo", Color("a9cdff"), 24, "Escudo: bloqueia o próximo ataque. Junte peças azuis.")
+	var sch := Widgets.chip(1, 0, "", "", Color("a9cdff"), 26)
 	hr.add_child(sch)
 	shield_icon = sch.icon_node
 	shield_lbl = sch.lbl
@@ -360,7 +401,7 @@ func _update_ui() -> void:
 	hp_bar.set_value(GameData.hp)
 	if ice_lbl:
 		var left: int = board.ice_left()
-		ice_lbl.text = "Gelo %d" % left if left > 0 else "Gelo ✓"
+		ice_lbl.text = str(left) if left > 0 else "✓"
 		ui.get_meta("ice_chip").set_state("done" if left == 0 else "")
 	if collect_lbl:
 		collect_lbl.text = "%d/%d" % [collected, int(st.collect)]
@@ -379,40 +420,32 @@ func _update_ui() -> void:
 		enemy_name_lbl.text = enemy.name
 		var dead: bool = enemy.get("dead", false)
 		ui.get_meta("intent").set_state(countdown, int(enemy.every), int(enemy.atk), dead)
-		if int(enemy.every) <= 0:
-			count_lbl.text = "Não ataca"
-			count_lbl.label_settings.font_color = Color("9be3a0")
-		elif dead:
-			count_lbl.text = "—"
-		else:
-			count_lbl.text = ("Ataca em %d turnos · %d de dano" % [countdown, int(enemy.atk)]) if countdown > 1 else "ATACA AGORA! · %d de dano" % int(enemy.atk)
-			count_lbl.label_settings.font_color = Color("ff7a6a") if countdown <= 1 else Color("ffcfa8")
 		var total: int = st.enemies.size()
-		wave_lbl.text = "%d de %d" % [wave + 1, total] if total > 1 else ""
+		wave_lbl.text = "%d/%d" % [wave + 1, total] if total > 1 else ""
 		wave_lbl.label_settings.font_color = Color(1, 0.95, 0.85, 0.75)
+		# o medalhão já conta os turnos: a linha só diz a força do golpe (e avisa a investida)
+		count_lbl.text = ""
 		var pv := _enemy_ability_preview()
-		if int(pv["dmg"]) > 0 and not enemy.get("dead", false) and int(enemy.every) > 0:
-			# dano previsto pelos ganchos do meta-jogo (pode diferir do ataque base)
-			var when := ("Ataca em %d turnos" % countdown) if countdown > 1 else "ATACA AGORA!"
-			count_lbl.text = "%s · Golpe: %d" % [when, int(pv["dmg"])]
-			if str(pv["text"]) != "":
-				count_lbl.text += " · " + str(pv["text"])
+		if not dead and int(enemy.every) > 0:
+			count_lbl.text = tr("Golpe %d") % (int(pv["dmg"]) if int(pv["dmg"]) > 0 else int(enemy.atk))
 			if bool(pv["warn"]):
-				count_lbl.label_settings.font_color = Color("ff7a6a")
-		# sempre uma linha só: a letra encolhe se a frase for comprida
+				count_lbl.text += " · " + tr(str(pv["text"]))
+			count_lbl.label_settings.font_color = Color("ff7a6a") if countdown <= 1 or bool(pv["warn"]) else Color("ffcfa8")
 		var cw := UiKit.bold_font().get_string_size(count_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x / 100.0
 		count_lbl.label_settings.font_size = mini(UiKit.fs(19), int(708.0 / maxf(cw, 1.0)))
 	skill_btn.meter = meter
 	# dicas de primeira vez (no máximo uma por sessão)
 	if intro_done and not ended:
-		if meter >= 0.999:
-			UiKit.tip(ui, "tip_skill", "Disparo Certeiro pronto! Toque no arco para um tiro forte.", Vector2(790, Lay.h() - Lay.bottom() - BAR_H - 6), false)
-		elif bool(st.hard):
-			UiKit.tip(ui, "tip_moves", "Fase difícil: as jogadas são contadas. Peças especiais rendem mais por jogada!", Vector2(700, Lay.top() + 100), true)
+		if meter >= 0.999 and Unlocks.has("disparo"):
+			UiKit.tip(ui, "tip_skill", "Toque no arco!", Vector2(790, Lay.h() - Lay.bottom() - BAR_H - 6), false)
 		elif int(st.ice) > 0 and ice_lbl:
-			UiKit.tip(ui, "tip_ice", "Faça conjuntos ao lado das peças congeladas para quebrar o gelo.", ice_lbl.get_global_rect().get_center() + Vector2(0, 30), true)
+			UiKit.tip(ui, "tip_ice", "Junte peças ao lado do gelo para quebrá-lo.", ice_lbl.get_global_rect().get_center() + Vector2(0, 30), true)
+		elif int(st.collect) > 0 and collect_lbl:
+			UiKit.tip(ui, "tip_bolota", "Leve as bolotas até o fundo do tabuleiro.", collect_lbl.get_global_rect().get_center() + Vector2(0, 30), true)
+		elif bool(st.hard):
+			UiKit.tip(ui, "tip_moves", "Aqui as jogadas são contadas.", Vector2(700, Lay.top() + 100), true)
 		elif int(enemy.get("every", 0)) > 0 and countdown <= 1 and not enemy.get("dead", false):
-			UiKit.tip(ui, "tip_intent", "O medalhão vermelho conta os turnos até o ataque. Junte Escudos azuis antes dele!", Vector2(76, Lay.top() + FOE_Y + FOE_H), true)
+			UiKit.tip(ui, "tip_intent", "O número conta os turnos até o ataque.", Vector2(76, Lay.top() + FOE_Y + FOE_H), true)
 
 
 func _to_fx(screen_pos: Vector2) -> Vector2:
@@ -699,8 +732,7 @@ func _land(kind: int, v: float, crit := false) -> void:
 		1:
 			block = minf(block + v, GameData.max_hp() * 0.75)
 			var p := _ctrl_pos(shield_icon)
-			fx.ring(p, Color("8fc0ff"), 46, 5, 0.3)
-			fx.sparks(p, Color("cfe2ff"), 3, 260, 0.25)
+			fx.sparks(p, Color("8fc0ff"), 4, 420, 0.25)
 			_agg_text("shield", p + Vector2(60, -10), v, Color("a9cdff"), 26)
 			shield_icon.bump()
 			Sfx.play("shield", randf_range(0.95, 1.1), -6.0, 0.05)
@@ -801,7 +833,6 @@ func _damage_enemy(v: float, big: bool, crit := false) -> void:
 	fx.glow_flash(p, Color(1, 0.95, 0.8, 0.8), 34 * k, 0.12)
 	if crit:
 		fx.sparkles(p, Color(1, 0.85, 0.3), 4, 40, 0.5)
-		fx.ring(p, Color(1, 0.85, 0.35), 70, 6, 0.25)
 	# reação do alvo
 	_actor_hit(enemy_node, 1.0 if big else (0.6 if crit else 0.32))
 	# som em camadas
@@ -829,7 +860,7 @@ func _damage_enemy(v: float, big: bool, crit := false) -> void:
 
 func _show_overkill() -> void:
 	var p := _enemy_hit_pos() + Vector2(10, -30)
-	var txt := "EXCESSO +%d" % maxi(1, int(round(_overkill)))
+	var txt := tr("EXCESSO +%d") % maxi(1, int(round(_overkill)))
 	if fx.text_alive(_overkill_txt):
 		fx.retext(_overkill_txt, txt, 0.45, 0.6)
 		_overkill_txt["sz"] = mini(int(_overkill_txt["sz"]) + 1, 52)
@@ -868,11 +899,11 @@ func _on_group(shape: String, kind: int, center: Vector2, count: int, combo: int
 	var light := col.lightened(0.35)
 	match shape:
 		"4":
-			fx.text(center + Vector2(0, -20), "Perfurante!", light, 36, 0.9, Vector2(0, -60), 0.7, -0.05, Color(col, 0.3))
+			fx.text(center + Vector2(0, -20), "Perfurante!", light, 32, 0.75, Vector2(0, -60), 0.7, -0.05, Color(col, 0.3))
 		"5":
-			fx.text(center + Vector2(0, -20), "Explosiva!", Color(1, 0.8, 0.45), 42, 1.0, Vector2(0, -60), 0.9, 0.05, Color(1, 0.6, 0.2, 0.35))
+			fx.text(center + Vector2(0, -20), "Explosiva!", Color(1, 0.8, 0.45), 36, 0.8, Vector2(0, -60), 0.9, 0.05, Color(1, 0.6, 0.2, 0.35))
 		"L":
-			fx.text(center + Vector2(0, -20), "RAJADA DE %s!" % PLURAL[kind].to_upper(), light, 48, 1.2, Vector2(0, -50), 1.1, -0.04, Color(col, 0.4))
+			fx.text(center + Vector2(0, -20), tr("Rajada de %s!") % tr(PLURAL[kind]), light, 42, 0.95, Vector2(0, -50), 1.1, -0.04, Color(col, 0.4))
 		_:
 			if shape.begins_with("combo:"):
 				fx.text(center + Vector2(0, -20), shape.substr(6), Color(1, 0.9, 0.5), 54, 1.3, Vector2(0, -40), 1.2, 0.0, Color(1, 0.6, 0.2, 0.45))
@@ -880,14 +911,14 @@ func _on_group(shape: String, kind: int, center: Vector2, count: int, combo: int
 
 func _on_cascade(c: int) -> void:
 	best_combo = maxi(best_combo, c)
-	if c < 2:
+	if c < 3:
 		return
 	var word: String = PRAISE[mini(c, PRAISE.size() - 1)]
 	var cols := [Color.WHITE, Color.WHITE, Color("bff0ff"), Color("ffe58a"), Color("ffb347"), Color("ff7ad9"), Color("c08cff"), Color("ff5a5a")]
 	var col: Color = cols[mini(c, cols.size() - 1)]
-	var txt := word if word != "" else "Combo x%d" % c
+	var txt := tr(word) if word != "" else tr("COMBO x%d") % c
 	var rot := (0.06 if c % 2 == 0 else -0.06) * minf(1.0, c / 4.0)
-	fx.text(_board_top() + Vector2(0, 10 + (c % 2) * 6), txt, col, 40 + mini(c, 8) * 6, 1.1, Vector2(0, -30), 1.0 + 0.1 * mini(c, 6), rot, Color(col, 0.18 + 0.04 * mini(c, 6)))
+	fx.text(_board_top() + Vector2(0, 10 + (c % 2) * 6), txt, col, 40 + mini(c, 8) * 5, 0.8, Vector2(0, -24), 1.0 + 0.1 * mini(c, 6), rot, Color(col, 0.18 + 0.04 * mini(c, 6)))
 	if c >= 3:
 		fx.sparkles(_board_top(), col, 6 + c * 2, 200)
 	if c >= 4:
@@ -936,7 +967,7 @@ func _collect_landed() -> void:
 	collected += 1
 	if collect_icon:
 		collect_icon.bump()
-		fx.ring(_ctrl_pos(collect_icon), Color("f2c037"), 50, 6, 0.35)
+		fx.sparkles(_ctrl_pos(collect_icon), Color("f2c037"), 6, 40)
 	Sfx.play("coin", 0.8, -4.0)
 	_update_ui()
 	if collected >= int(st.collect):
@@ -971,7 +1002,7 @@ func _spawn_enemy(i: int, animated: bool) -> void:
 		tw.tween_property(enemy_node, "position", ENEMY_POS, 0.55).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		tw.tween_callback(_enemy_landed)
 		Sfx.play("roar", randf_range(0.9, 1.2), -6.0)
-		fx.text(_to_fx(ENEMY_POS + Vector2(0, -280) * ACTOR_S), enemy.name + "!", Color("ffcfa8"), 34, 1.2)
+		fx.text(_to_fx(ENEMY_POS + Vector2(0, -280) * ACTOR_S), tr(enemy.name) + "!", Color("ffcfa8"), 34, 1.2)
 	else:
 		enemy_node.position = ENEMY_POS
 	_refresh_intent()
@@ -1032,17 +1063,16 @@ func _enemy_defeated() -> void:
 	screen_flash(Color(1, 0.95, 0.8), float(j["flash"]))
 	_flash_node(enemy_node, Color.WHITE, 1.0, 0.35)
 	var deb: Color = ENEMY_DEBRIS.get(_enemy_id, Color("d9c7a8"))
-	fx.glow_flash(p, Color(1, 0.95, 0.8), 160 * k * 0.6, 0.3)
-	fx.ring(p, Color.WHITE, 220, 16, 0.5)
-	fx.ring(p, Color("ffd27a"), 160, 10, 0.4)
-	fx.ring(p, Color(1, 1, 1, 0.5), 320, 8, 0.7, 60)
+	fx.glow_flash(p, Color(1, 0.92, 0.7), 130 * k, 0.24)
+	fx.ring(p, Color("ffe2a0"), 250 if boss else 200, 16, 0.42)
+	fx.onda(p, 330.0 if boss else 250.0, 0.42)
 	fx.sparkles(p, Color("ffe08a"), 16 * k, 120, 1.0)
 	fx.shards(p, deb, 14 * k, 520, 11, 0.8)
 	fx.feathers(p, deb.lightened(0.2), 6 * k, 280, 12, 1.5)
 	fx.sparks(p, Color(1, 0.95, 0.7), 20 * k, 800, 0.45)
 	fx.dust(_to_fx(ENEMY_POS), 10 * k, 120, 34, 0.9)
 	fx.text(p + Vector2(0, -130), "EXPULSO!" if boss else "Derrotado!", Color("ffe08a"), 60 if boss else 48, 1.6, Vector2(0, -40), 1.3, -0.05, Color(1, 0.75, 0.2, 0.4))
-	fx.text(p + Vector2(0, 40), "+%d %s" % [amt, GameData.MATERIALS[drop].name], GameData.MATERIALS[drop].color.lightened(0.3), 26, 1.6, Vector2(0, -30), 0.5)
+	fx.text(p + Vector2(0, 40), "+%d %s" % [amt, tr(GameData.MATERIALS[drop].name)], GameData.MATERIALS[drop].color.lightened(0.3), 26, 1.6, Vector2(0, -30), 0.5)
 	Sfx.play("bighit", 0.8)
 	Sfx.play("drum", 0.9, -2.0)
 	Sfx.play("fanfare", 1.0, -2.0)
@@ -1129,7 +1159,7 @@ func _on_settled(_c: int) -> void:
 		_defeat(true)
 		return
 	if GameData.hp < turn_start_hp - 0.5 and GameData.hp < GameData.max_hp() * 0.25:
-		fx.text(_ctrl_pos(hp_bar) + Vector2(0, -60), "Vida baixa! Junte Ervas e Escudos", Color("ff8a7a"), 26, 1.6)
+		fx.text(_ctrl_pos(hp_bar) + Vector2(0, -60), "Saúde baixa! Junte Ervas e Escudos", Color("ff8a7a"), 26, 1.6)
 	board.locked = false
 
 
@@ -1184,7 +1214,7 @@ func _enemy_strike() -> void:
 		var dp := _hero_pos()
 		fx.ring(dp, Color("9be3ff"), 190, 16, 0.4)
 		fx.shards(dp + Vector2(70, 0), Color("cfefff"), 14, 420, 11, 0.6, Vector2(1, -0.4), 1.1)
-		fx.text(dp + Vector2(150, -210), "Defesa! -%d" % int(saved), Color("b8ecff"), 38, 1.2, Vector2(0, -50), 1.2, -0.04, Color(0.3, 0.7, 1.0, 0.35))
+		fx.text(dp + Vector2(150, -210), tr("Defesa! -%d") % int(saved), Color("b8ecff"), 38, 1.2, Vector2(0, -50), 1.2, -0.04, Color(0.3, 0.7, 1.0, 0.35))
 		Sfx.play("shield", 1.25)
 	var had_block := block
 	var absorbed := minf(block, dmg)
@@ -1195,11 +1225,10 @@ func _enemy_strike() -> void:
 	if absorbed > 0.0:
 		var sp := hp_pos + Vector2(60, 0)
 		var jb := Juice.ev("block")
-		fx.ring(sp, Color("8fc0ff"), 140, 14, 0.4)
-		fx.ring(sp, Color(1, 1, 1, 0.7), 90, 6, 0.25)
+		fx.ring(sp, Color("a9d2ff"), 135, 14, 0.34)
 		fx.shards(sp, Color("8fc0ff"), 10 * float(jb["parts"]), 380, 11, 0.6, Vector2(1, -0.3), 1.0)
 		fx.sparks(sp, Color("dceaff"), 10, 600, 0.3, Vector2(1, 0), 1.0)
-		fx.text(hp_pos + Vector2(130, -95), "Bloqueou %d" % int(round(absorbed)), Color("a9cdff"), 30, 1.1, Vector2(0, -70), 1.0, 0.05, Color(0.3, 0.55, 1.0, 0.3))
+		fx.text(hp_pos + Vector2(130, -95), tr("Bloqueou %d") % int(round(absorbed)), Color("a9cdff"), 30, 1.1, Vector2(0, -70), 1.0, 0.05, Color(0.3, 0.55, 1.0, 0.3))
 		shield_icon.bump()
 		Sfx.play("shield", 0.8)
 		if dmg > 0.0 or block <= 0.01:
@@ -1277,7 +1306,9 @@ func _defense_qte(en: Node2D) -> void:
 	qte = null
 	if _qte_mode() == 2 or (GameData.autotest and not GameData.args.has("qte")):
 		return
-	var first: bool = await _qte_tutorial("qte_def", "Defenda-se!", "O bicho vai atacar! Um anel dourado se fecha em volta do escudo.\nToque na tela quando ele encostar: você bloqueia 20% do golpe.\nCada bicho ataca num ritmo diferente. Errar não piora nada.", "q_escudo")
+	if not Unlocks.has("toques"):
+		return
+	var first: bool = await _qte_tutorial("qte_def", "Defenda-se!", "Toque na tela quando o anel dourado encostar no escudo: você bloqueia 20% do golpe. Errar não piora nada.", "q_escudo")
 	var lead := 0.45
 	if en.has_method("attack_lead"):
 		lead = en.attack_lead()
@@ -1319,8 +1350,6 @@ func _on_skill() -> void:
 		hero.look_at_point(enemy_node.global_position)
 	fx.converge(bow, Color("c9a6ff"), 26, 240, 0.5, 8.0)
 	fx.converge(bow, Color("f2c94c"), 12, 160, 0.45, 6.0)
-	for i in 3:
-		fx.ring(bow, Color(0.8, 0.65, 1.0, 0.7), 20, 4, 0.35, 150 - i * 30)
 	edge_flash(Color(0.6, 0.4, 1.0), 0.45, 0.5)
 	_zoom_hold_focus = (bow + target) * 0.5
 	_zoom_hold_target = 0.03
@@ -1330,7 +1359,7 @@ func _on_skill() -> void:
 	if _qte_mode() == 2:
 		skill_mult = 1.15
 	elif not GameData.autotest or GameData.args.has("qte"):
-		var first: bool = await _qte_tutorial("qte_sk", "Disparo Certeiro", "Agora a flecha é com você!\nToque quando o anel dourado encostar na mira:\nbom = +20% de dano, perfeito = +35%.\nSe errar, a flecha sai com a força normal.", "q_mira")
+		var first: bool = await _qte_tutorial("qte_sk", "Disparo Certeiro", "Toque quando o anel encostar na mira. Quanto mais certeiro, mais forte a flecha!", "q_mira")
 		var q := _start_qte("mira", target, 0.0, 1.5 if first else 1.0)
 		q.color = Color("c9a6ff")
 		await q.done
@@ -1343,13 +1372,12 @@ func _on_skill() -> void:
 	hero.pull = 0.0
 	Sfx.play("arrow", 0.6, 2.0)
 	Sfx.play("whoosh", 0.7, -2.0)
-	fx.ring(bow, Color("f2c94c"), 120, 12, 0.3)
-	fx.glow_flash(bow, Color(1, 0.9, 0.6), 90, 0.2)
+	fx.glow_flash(bow, Color(1, 0.9, 0.6), 110, 0.18)
 	fx.sparks(bow, Color(1, 0.95, 0.7), 14, 600, 0.3, Vector2(1, 0), 0.6)
 	var hp0 := hero.position
-	var tr := hero.create_tween()
-	tr.tween_property(hero, "position", hp0 + Vector2(-26, 0), 0.06).set_ease(Tween.EASE_OUT)
-	tr.tween_property(hero, "position", hp0, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var rec := hero.create_tween()
+	rec.tween_property(hero, "position", hp0 + Vector2(-26, 0), 0.06).set_ease(Tween.EASE_OUT)
+	rec.tween_property(hero, "position", hp0, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	add_trauma(0.22, Vector2(-1, 0))
 	slowmo(0.22, 0.4)
 	in_flight += 1
@@ -1368,12 +1396,9 @@ func _skill_hit() -> void:
 	in_flight = maxi(0, in_flight - 1)
 	var p := _enemy_hit_pos()
 	# impacto em camadas: núcleo, anéis, onda de choque, estilhaços, penas, número enorme
-	fx.glow_flash(p, Color(1, 1, 1), 140, 0.15)
-	fx.glow_flash(p, Color("c9a6ff"), 240, 0.45)
-	fx.ring(p, Color.WHITE, 260, 20, 0.5)
-	fx.ring(p, Color("c9a6ff"), 200, 14, 0.6)
-	fx.ring(p, Color("f2c94c"), 140, 10, 0.45)
-	fx.ring(p, Color(1, 1, 1, 0.35), 480, 30, 0.8, 80)
+	fx.glow_flash(p, Color("e2ccff"), 240, 0.34)
+	fx.ring(p, Color("e8d2ff"), 290, 20, 0.5)
+	fx.onda(p, 420.0, 0.5)
 	fx.shards(p, Color("e8d8ff"), 24, 820, 13, 0.9, Vector2(1, -0.2), 1.2)
 	fx.sparks(p, Color(1, 0.95, 0.75), 30, 1100, 0.45, Vector2(1, 0), 1.0)
 	fx.sparkles(p, Color("f2c94c"), 16, 140, 0.9)
@@ -1388,7 +1413,7 @@ func _skill_hit() -> void:
 	twd.tween_property(dim_rect, "color:a", 0.0, 0.35)
 	var dmg := roundf(GameData.skill_dmg() * skill_mult)
 	if skill_mult > 1.0:
-		fx.text(p + Vector2(0, -215), "Tiro perfeito! +35%" if skill_mult > 1.3 else "Boa mira! +%d%%" % int(round((skill_mult - 1.0) * 100)), Color("ffe08a"), 40, 1.3, Vector2(0, -40), 1.2, -0.03, Color(1, 0.75, 0.2, 0.4))
+		fx.text(p + Vector2(0, -215), "Tiro perfeito! +35%" if skill_mult > 1.3 else tr("Boa mira! +%d%%") % int(round((skill_mult - 1.0) * 100)), Color("ffe08a"), 40, 1.3, Vector2(0, -40), 1.2, -0.03, Color(1, 0.75, 0.2, 0.4))
 	var lethal := float(enemy.get("hp_cur", 0.0)) <= dmg
 	_damage_enemy(dmg, true)
 	if not lethal:
@@ -1446,7 +1471,7 @@ func _victory() -> void:
 	if moves_left > 0:
 		bonus_moves = moves_left
 		n_rain = mini(bonus_moves, 14)
-		fx.text(Vector2(450, mid + 110), "Chuva de Flechas! +%d moedas" % (bonus_moves * 3), Color("ffe08a"), 40, 2.0, Vector2(0, -20), 0.9, 0.0, Color(1, 0.7, 0.2, 0.3))
+		fx.text(Vector2(450, mid + 110), tr("Chuva de Flechas! +%d moedas") % (bonus_moves * 3), Color("ffe08a"), 40, 2.0, Vector2(0, -20), 0.9, 0.0, Color(1, 0.7, 0.2, 0.3))
 	else:
 		fx.text(Vector2(450, mid + 110), "Chuva de Flechas!", Color("ffe08a"), 40, 1.6, Vector2(0, -20), 0.9, 0.0, Color(1, 0.7, 0.2, 0.3))
 	var rain_t: float = board.finale_blast(n_rain)
@@ -1456,19 +1481,19 @@ func _victory() -> void:
 		_update_ui()
 	var hp_ratio := GameData.hp / mh
 	var s := 1
-	var reasons := [["Vitória", true]]
+	var reasons := [["", true]]
 	var has_obj := int(st.ice) > 0 or int(st.collect) > 0
 	if has_obj:
 		var ok: bool = (board.ice_left() == 0 or int(st.ice) == 0) and collected >= int(st.collect)
-		var txt := "Quebrar todo o gelo" if int(st.ice) > 0 else "Coletar todas as bolotas"
+		var txt := "Para mais uma estrela: quebre todo o gelo." if int(st.ice) > 0 else "Para mais uma estrela: leve todas as bolotas ao fundo."
 		reasons.append([txt, ok])
 		if ok:
 			s += 1
 	else:
-		reasons.append(["Fazer um combo x3 ou maior", best_combo >= 3])
+		reasons.append(["Para mais uma estrela: faça um combo x3.", best_combo >= 3])
 		if best_combo >= 3:
 			s += 1
-	reasons.append(["Terminar com 60% de vida ou mais", hp_ratio >= 0.6])
+	reasons.append(["Para mais uma estrela: termine com 60% da saúde.", hp_ratio >= 0.6])
 	if hp_ratio >= 0.6:
 		s += 1
 	hooks.on_victory(s)
@@ -1502,7 +1527,57 @@ func _victory() -> void:
 	_show_result(true, s, reasons, reward_coins, GameData.hp - hp_before, new_unlock, act_end)
 
 
+## Acabaram as jogadas: um anúncio premiado vale +5 (uma vez por fase). Devolve true se continuar.
+func _offer_moves() -> bool:
+	if extra_used or not Ads.ready() or not Unlocks.has("vila"):
+		return false
+	extra_used = true
+	board.locked = true
+	var layer := CanvasLayer.new()
+	layer.layer = 22
+	add_child(layer)
+	var root := Control.new()
+	root.theme = UiKit.get_theme()
+	layer.add_child(root)
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UiKit.dim(root, 0.62)
+	var win := UiKit.window("Acabaram as jogadas!", 760, "danger", 32)
+	UiKit.center_in(root, win)
+	var v := UiKit.body(win)
+	v.add_theme_constant_override("separation", 16)
+	v.add_child(Art.rect("ui_passos", Vector2(150, 150)))
+	var out := [0]
+	var ad := UiKit.video_button(tr("+%d jogadas") % 5, Vector2(560, 84))
+	ad.pressed.connect(func(): out[0] = 1)
+	v.add_child(ad)
+	v.add_child(UiKit.ink("1 anúncio. É opcional.", 18, UiKit.INK_SOFT))
+	var no := UiKit.button("Encerrar a fase", Vector2(420, 66), false, 23)
+	no.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	no.pressed.connect(func(): out[0] = 2)
+	v.add_child(no)
+	UiKit.keys(win, {KEY_ESCAPE: no})
+	UiKit.pop_in(win)
+	while out[0] == 0:
+		await get_tree().process_frame
+	var ok := false
+	if out[0] == 1:
+		ad.disabled = true
+		ok = await Ads.rewarded("jogadas")
+	layer.queue_free()
+	if ok:
+		moves_left += 5
+		_update_ui()
+		board.locked = false
+		Sfx.play("heal", 1.2)
+		fx.text(_board_top() + Vector2(0, 120), tr("+%d jogadas") % 5, UiKit.GOLD, 60, 1.4)
+	return ok
+
+
 func _defeat(no_moves: bool) -> void:
+	if ended:
+		return
+	if no_moves and not GameData.autotest and await _offer_moves():
+		return
 	if ended:
 		return
 	ended = true
@@ -1518,11 +1593,13 @@ func _defeat(no_moves: bool) -> void:
 	var tw := hero.create_tween()
 	tw.tween_property(hero, "modulate", Color(0.5, 0.5, 0.5, 1), 0.5)
 	await get_tree().create_timer(0.8).timeout
-	_show_result(false, 0, [["Sem jogadas" if no_moves else "A vida de Arch chegou a zero", false]], kept, 0.0, 0, false)
+	_show_result(false, 0, [["Acabaram as jogadas." if no_moves else "Arch precisou recuar.", false]], kept, 0.0, 0, false)
 
 
-func _show_result(win: bool, s: int, reasons: Array, reward: int, healed: float, new_unlock: int, act_end: bool) -> void:
+## Resultado: estrelas, o que faltou (se faltou), o que ganhou e Continuar.
+func _show_result(win: bool, s: int, reasons: Array, reward: int, _healed: float, new_unlock: int, act_end: bool) -> void:
 	const Hud = preload("res://scripts/ui_hud.gd")
+	Ads.battle_done()
 	var layer := CanvasLayer.new()
 	layer.layer = 20
 	add_child(layer)
@@ -1532,132 +1609,148 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, healed: float,
 	layer.add_child(root)
 	var d := UiKit.dim(root, 0.0)
 	var tw0 := d.create_tween()
-	tw0.tween_property(d, "color:a", 0.62, 0.3)
+	tw0.tween_property(d, "color:a", 0.66, 0.3)
 	if win:
 		var rays = Hud.Rays.new()
 		rays.position = Vector2.ZERO
 		rays.size = Vector2(900, Lay.h())
 		root.add_child(rays)
-	var head := "Vitória!" if win else "Arch recuou"
-	var panel := UiKit.window(head, 840, "gold" if win else "danger", 44)
+	var panel := UiKit.window("Vitória!" if win else "Quase!", 780, "gold" if win else "danger", 48)
 	var cc := UiKit.center_in(root, panel)
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var v := UiKit.body(panel)
-	v.add_theme_constant_override("separation", 10)
-	v.add_child(UiKit.ink("Fase %d · %s" % [n, st.title], 20, UiKit.INK_SOFT))
+	v.add_theme_constant_override("separation", 16)
 	var stars_w = Widgets.Stars.new()
 	stars_w.count = 3
-	stars_w.custom_minimum_size = Vector2(480, 140)
-	stars_w.star_size = 54
-	stars_w.anim = [1.0, 1.0, 1.0] if not win else [1.0, 1.0, 1.0]
+	stars_w.custom_minimum_size = Vector2(560, 180)
+	stars_w.star_size = 68
+	stars_w.anim = [1.0, 1.0, 1.0]
 	stars_w.lit = 0
+	var miss := reasons.filter(func(r): return not bool(r[1]))
 	if win:
 		v.add_child(stars_w)
-	# critérios das estrelas
-	var crit := VBoxContainer.new()
-	crit.add_theme_constant_override("separation", 4)
-	crit.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	crit.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	v.add_child(crit)
-	for r in reasons:
-		crit.add_child(Hud.check_row(str(r[0]), bool(r[1])))
-	v.add_child(UiKit.divider(720))
-	# recompensas em chips
-	v.add_child(UiKit.ink("Recompensas" if win else "Você guardou", 21, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true))
-	var rew := UiKit.flow(10)
+		# só o que faltou para a estrela que não veio
+		if not miss.is_empty():
+			v.add_child(UiKit.wrap(UiKit.ink(str(miss[0][0]), 20, UiKit.INK_SOFT), 660.0))
+	else:
+		v.add_child(UiKit.wrap(UiKit.ink(str(reasons[0][0]), 24, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true), 660.0))
+	# recompensas em quadros grandes
+	var rew := UiKit.hbox(16)
 	v.add_child(rew)
-	var coin_chip := Widgets.chip(4, "+0", "", "", UiKit.GOLD, 26)
-	rew.add_child(coin_chip)
-	var coin_l: Label = coin_chip.lbl
-	for line in hooks.result_lines(win):
-		var lc: Color = line[1]
-		var pc := UiKit.P_ACTION
-		if lc.g > lc.r:
-			pc = UiKit.P_BUY
-		elif lc.a < 0.9:
-			pc = UiKit.INK_SOFT
-		var ll := UiKit.ink(str(line[0]), 18, pc, HORIZONTAL_ALIGNMENT_CENTER, true)
-		ll.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		ll.custom_minimum_size = Vector2(720, 0)
-		v.add_child(ll)
-	if win:
-		var all_drops := drops.duplicate()
+	var tiles := {}
+	if Unlocks.has("vila") or not win:
+		tiles["coins"] = Widgets.tile("coins", "+0", 0, 128.0, Callable(), true)
+	var all_drops := {}
+	if win and Unlocks.has("itens"):
+		all_drops = drops.duplicate()
 		if collected > 0:
 			all_drops["bolota"] = collected
 		for k in all_drops:
-			rew.add_child(Widgets.chip(-1, "+%d" % int(all_drops[k]), k, GameData.MATERIALS[k].name, Color(0, 0, 0, 0), 22))
-		if act_end:
-			v.add_child(UiKit.ink("Ato 1 concluído! Vida totalmente restaurada.", 21, UiKit.P_BUY, HORIZONTAL_ALIGNMENT_CENTER, true))
-		elif healed > 0.5:
-			var hr := UiKit.hbox(8)
-			hr.add_child(Widgets.icon(Widgets.IC_HEART, 12))
-			hr.add_child(UiKit.ink("Descanso rápido: +%d de vida" % int(round(healed)), 19, UiKit.P_BUY, HORIZONTAL_ALIGNMENT_LEFT, true))
-			v.add_child(hr)
-		if new_unlock > 0 and not act_end:
-			v.add_child(UiKit.ink("Fase %d liberada!" % new_unlock, 19, UiKit.P_ACTION, HORIZONTAL_ALIGNMENT_CENTER, true))
-	else:
-		v.add_child(UiKit.ink("Metade das moedas ficou com você.\nArch se recuperou até 70% da vida.", 19, UiKit.INK))
-		var tip_l := UiKit.ink("Dica do Mestre Oren: “Corda tensa, mão calma.” Melhorias na Vila deixam suas peças mais fortes.", 17, UiKit.INK_SOFT)
-		tip_l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		tip_l.custom_minimum_size = Vector2(720, 0)
-		v.add_child(tip_l)
-	var btns := UiKit.hbox(14)
-	v.add_child(btns)
+			tiles[k] = Widgets.tile(k, "+%d" % int(all_drops[k]), 0, 128.0, Callable(), true)
+	for k in tiles:
+		rew.add_child(tiles[k])
+	rew.visible = not tiles.is_empty()
+	var coin_l: Label = tiles["coins"].get_child(1) if tiles.has("coins") else null
+	# dobrar os itens com 1 anúncio
+	if win and not all_drops.is_empty() and Ads.ready() and Unlocks.has("colheita"):
+		var dbl := UiKit.video_button("Dobrar itens", Vector2(460, 74))
+		dbl.pressed.connect(_double_drops.bind(dbl, all_drops, tiles))
+		v.add_child(dbl)
 	var primary: Button
-	if win and n < GameData.stages.size():
-		primary = UiKit.button("Próxima fase  ▸", Vector2(360, 74), true, 26)
-		primary.pressed.connect(func(): main.goto_battle(n + 1))
-	elif win:
-		primary = UiKit.button("Ver o final  ▸", Vector2(360, 74), true, 26)
-		primary.pressed.connect(func(): main.goto_map({"story": "end"}))
+	var btns := UiKit.hbox(16)
+	if win:
+		primary = UiKit.button("Continuar" if not act_end else "Ver o final", Vector2(480, 88), true, 34)
+		primary.pressed.connect(_leave.bind({"story": "end"} if act_end else {"unlocked": new_unlock, "open": mini(n + 1, GameData.stages.size())}))
 	else:
-		primary = UiKit.button("Tentar de novo", Vector2(360, 74), true, 26)
-		primary.pressed.connect(func(): main.goto_battle(n))
-	var vila := UiKit.button("Vila", Vector2(150, 74), false, 22)
-	vila.pressed.connect(func(): main.goto_village())
-	var mapa := UiKit.button("Mapa", Vector2(150, 74), false, 22)
-	mapa.pressed.connect(func(): main.goto_map({"unlocked": new_unlock}))
-	btns.add_child(mapa)
-	btns.add_child(vila)
+		var mapa := UiKit.button("Mapa", Vector2(220, 80), false, 26)
+		mapa.pressed.connect(_leave.bind({}))
+		btns.add_child(mapa)
+		primary = UiKit.button("Tentar de novo", Vector2(440, 88), true, 30)
+		primary.pressed.connect(func():
+			if GameData.lives_now() <= 0 and not GameData.autotest:
+				Lives.open(self)
+			else:
+				main.goto_battle(n))
+		UiKit.keys(root, {KEY_ESCAPE: mapa})
 	btns.add_child(primary)
-	UiKit.add_keycap(primary, "Enter")
-	UiKit.add_keycap(mapa, "Esc")
-	UiKit.keys(root, {KEY_ENTER: primary, KEY_SPACE: primary, KEY_ESCAPE: mapa, KEY_V: vila})
+	v.add_child(btns)
+	UiKit.keys(root, {KEY_ENTER: primary, KEY_SPACE: primary})
 	UiKit.pop_in(panel)
-	# animação de estrelas e contagem
+	# as estrelas batem uma a uma; as moedas contam
 	if win:
 		stars_w.anim = [0.0, 0.0, 0.0]
 		stars_w.lit = 3
 		stars_w.queue_redraw()
 		await get_tree().create_timer(0.25).timeout
 		for i in 3:
-			await get_tree().create_timer(0.32).timeout
+			await get_tree().create_timer(0.3).timeout
 			if i < s:
-				stars_w.lit = 3
 				var tws := stars_w.create_tween()
-				tws.tween_method(_star_anim.bind(stars_w, i), 2.2, 1.0, 0.3).set_trans(Tween.TRANS_BACK)
+				tws.tween_method(_star_anim.bind(stars_w, i), 3.0, 0.82, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+				tws.tween_method(_star_anim.bind(stars_w, i), 0.82, 1.0, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+				await get_tree().create_timer(0.16).timeout
 				Sfx.play("star", 1.0 + i * 0.15)
+				Sfx.play("thud", 1.2 + i * 0.1, -4.0)
 				var sp := stars_w.get_global_rect().get_center() + Vector2((i - 1) * stars_w.star_size * 2.3, -stars_w.star_size * 0.3 if i == 1 else 0.0)
-				fx.sparkles(fx.to_local(sp), UiKit.GOLD, 16, 50)
-				fx.burst(fx.to_local(sp), Color(1, 0.9, 0.5), 10, 260, 8, 0.5)
+				_star_fx(root, sp)
 			else:
 				stars_w.lit = s
 				var tws2 := stars_w.create_tween()
 				tws2.tween_method(_star_anim.bind(stars_w, i), 0.4, 1.0, 0.2)
 		stars_w.lit = s
 		stars_w.queue_redraw()
-	var steps := 24
-	for i in steps + 1:
-		coin_l.text = "+" + UiKit.fmt_int(reward * i / float(steps))
-		if i % 3 == 0:
-			Sfx.play("coin", 1.0 + i * 0.02, -12.0)
-			coin_chip.icon_node.bump()
-		await get_tree().create_timer(0.025).timeout
+	if coin_l:
+		for i in 25:
+			coin_l.text = "+" + UiKit.fmt_int(reward * i / 24.0)
+			if i % 3 == 0:
+				Sfx.play("coin", 1.0 + i * 0.02, -12.0)
+			await get_tree().create_timer(0.025).timeout
 	if win:
 		UiKit.pulse(primary, 1.05, 1.1)
 	if GameData.autotest and not GameData.args.has("shots"):
 		await get_tree().create_timer(0.3).timeout
 		main.autotest_next(n, win)
+
+
+## Faíscas da estrela, por cima da janela (o fx da batalha fica atrás dela).
+func _star_fx(root: Control, at: Vector2) -> void:
+	var f = Fx.new()
+	root.add_child(f)
+	f.sparkles(at, UiKit.GOLD, 16, 60)
+	f.burst(at, Color(1, 0.9, 0.5), 14, 420, 9, 0.6)
+	f.ring(at, Color(1, 0.95, 0.7), 150, 10, 0.35)
+	get_tree().create_timer(2.0).timeout.connect(func():
+		if is_instance_valid(f):
+			f.queue_free())
+
+
+## Sai do resultado para o mapa. É o único lugar com intersticial (nunca antes de começar uma fase).
+func _leave(params: Dictionary) -> void:
+	if _leaving:
+		return
+	_leaving = true
+	await Ads.interstitial()
+	main.goto_map(params)
+
+
+var _leaving := false
+
+
+func _double_drops(b: Button, all_drops: Dictionary, tiles: Dictionary) -> void:
+	b.disabled = true
+	if not await Ads.rewarded("dobrar"):
+		b.disabled = false
+		return
+	b.visible = false
+	for k in all_drops:
+		GameData.add_mat(k, int(all_drops[k]))
+		var tl: Control = tiles[k]
+		(tl.get_child(1) as Label).text = "+%d" % (int(all_drops[k]) * 2)
+		tl.pivot_offset = tl.size * 0.5
+		tl.scale = Vector2(1.4, 1.4)
+		tl.create_tween().tween_property(tl, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	GameData.save_game()
+	Sfx.play("fanfare", 1.2, -4.0)
 
 
 func _star_anim(x: float, w: Control, i: int) -> void:
@@ -1689,7 +1782,7 @@ func toggle_pause() -> void:
 	UiKit.center_in(pause_layer, panel)
 	var v := UiKit.body(panel)
 	v.add_theme_constant_override("separation", 12)
-	v.add_child(UiKit.ink("Fase %d · %s" % [n, st.title], 19, UiKit.INK_SOFT))
+	v.add_child(UiKit.ink(str(st.title), 20, UiKit.INK_SOFT))
 	var b1 := UiKit.button("Continuar", Vector2(540, 74), true, 28)
 	b1.pressed.connect(_close_pause)
 	v.add_child(b1)

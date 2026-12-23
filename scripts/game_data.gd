@@ -1,4 +1,6 @@
 extends Node
+const Loc = preload("res://scripts/loc.gd")
+const UiKit = preload("res://scripts/ui_kit.gd")
 ## Dados do jogo: fases, inimigos, melhorias, progresso salvo e configurações.
 
 signal data_changed
@@ -22,7 +24,7 @@ const MATERIALS := {
 	"manta": {"name": "Manta de Lã", "color": Color("b7c8e0"), "cat": "craft"},
 	"corda_arq": {"name": "Corda de Arqueiro", "color": Color("6fd0a8"), "cat": "craft"},
 	"b_perf": {"name": "Flecha Perfurante", "color": Color("ff8a6a"), "cat": "booster", "desc": "Começa com 1 Perfurante no tabuleiro."},
-	"b_cha": {"name": "Chá de Bolota", "color": Color("8fe08a"), "cat": "booster", "desc": "Cura 30% da vida ao começar a fase."},
+	"b_cha": {"name": "Chá de Bolota", "color": Color("8fe08a"), "cat": "booster", "desc": "Cura 30% da saúde ao começar a fase."},
 	"b_capa": {"name": "Capa de Lã", "color": Color("8fc0ff"), "cat": "booster", "desc": "Começa a fase com 30 de escudo."},
 	"b_isca": {"name": "Isca de Fumaça", "color": Color("b9b2c8"), "cat": "booster", "desc": "O 1º inimigo ataca 2 turnos mais tarde."},
 }
@@ -51,7 +53,7 @@ const ABILITY_INFO := {
 	"rouba": {"name": "Ladrão", "desc": "Cada bicada rouba algumas moedas recolhidas na fase."},
 	"investida": {"name": "Investida", "desc": "Um ataque sim, outro não, avança com dano dobrado (avisa antes)."},
 	"uivo": {"name": "Uivo", "desc": "Cada ataque vem com um uivo: +15% de ataque (até 3 vezes)."},
-	"fases": {"name": "Olho-de-Brasa", "desc": "Abaixo de 50% de vida, se enfurece: ataca mais rápido e mais forte."},
+	"fases": {"name": "Olho-de-Brasa", "desc": "Com menos da metade da saúde, se enfurece: ataca mais rápido e mais forte."},
 }
 
 # Curva "serrote": por bloco de 10 fases, 7 fáceis, 2 médias e 1 difícil (a única com jogadas máximas).
@@ -98,7 +100,7 @@ const UPGRADES := [
 	{"id": "arco", "name": "Arco de Teixo", "desc": "Cada Flecha causa +15% de dano.", "icon": 0, "max": 12, "base": 30, "tiers": ["palha", "corda", "corda_ref", "corda_arq"]},
 	{"id": "escudo", "name": "Escudo de Couro", "desc": "Cada Escudo bloqueia +20%.", "icon": 1, "max": 10, "base": 28, "tiers": ["palha", "pelagem", "couro_cur", "presa"]},
 	{"id": "ervas", "name": "Bolsa de Ervas", "desc": "Cada Erva cura +20%.", "icon": 2, "max": 10, "base": 26, "tiers": ["palha", "pelagem", "bolota", "manta"]},
-	{"id": "vigor", "name": "Vigor do Arqueiro", "desc": "+12 de vida máxima.", "icon": 5, "max": 12, "base": 45, "tiers": ["pelagem", "couro", "manta", "presa"]},
+	{"id": "vigor", "name": "Gibão de Vigia", "desc": "+12 de saúde máxima.", "icon": 5, "max": 12, "base": 45, "tiers": ["pelagem", "couro", "manta", "presa"]},
 	{"id": "aljava", "name": "Aljava Encantada", "desc": "Disparo Certeiro: carga +6% e dano +12%.", "icon": 3, "max": 10, "base": 40, "tiers": ["palha", "penas", "couro_cur", "corda_arq"]},
 	{"id": "pontas", "name": "Pontas Afiadas", "desc": "Peças de especiais e combos valem +12%.", "icon": 6, "max": 10, "base": 50, "tiers": ["pelagem", "bolota", "penas", "presa"]},
 ]
@@ -116,7 +118,7 @@ const STORY := {
 	"m4": [
 		["Tomé, o pastor", "Arch! Os coelhos estão comendo a horta inteira... e MORDERAM a Dona Lã!"],
 		["Arch", "Coelho mordendo ovelha? Isso não é normal."],
-		["Mestre Oren", "Bicho com fome revida. Junte Escudos para bloquear e Ervas para curar. A vida não volta sozinha entre as lutas."],
+		["Mestre Oren", "Bicho com fome revida. Junte Escudos para bloquear e Ervas para curar."],
 	],
 	"m10": [
 		["Tomé, o pastor", "É o Rasga-Raiz! O javali mais velho do bosque está revirando a plantação!"],
@@ -198,13 +200,16 @@ var quest_next := 0           # próxima missão da lista fixa
 var chests_opened := 0        # baús de progresso já abertos (ordem fixa)
 var streak := 0               # vitórias seguidas
 var wool := 0                 # lã pronta no Curral, esperando a colheita
-var folego := 5               # usos da colheita rápida
-var folego_t := 0             # hora (unix) em que o fôlego atual começou a recarregar
+var lives := 5                # vidas: cada partida gasta 1, mesmo na vitória
+var lives_t := 0              # hora (unix) em que a próxima vida começou a recarregar
+var life_ads := 0             # anúncios já vistos para a próxima vida (0 ou 1)
 var next_booster := ""        # consumível escolhido para a próxima fase
 
 var settings := {
 	"resolution": 1, "window_mode": 0, "vsync": true, "fx_quality": 2, "shake": true,
 	"sfx_volume": 0.8, "music_volume": 0.45, "fps_cap": 0, "msaa": 0, "hint": true, "flashes": true, "touch_qte": 0,
+	# idioma ("" = o do aparelho), faixa de idade ("", "13", "17", "18"), anúncios personalizados e termos vistos
+	"lang": "", "age": "", "ads_personal": false, "terms_seen": false,
 }
 
 
@@ -226,6 +231,10 @@ func _ready() -> void:
 		Engine.time_scale = base_time_scale
 	_build_stages()
 	load_settings()
+	if autotest or args.has("qa"):
+		settings.lang = str(args.get("lang", "pt"))
+	Loc.apply()
+	UiKit.reload_fonts()
 	if autotest:
 		reset_progress(false)
 		if args.has("fx"):
@@ -323,28 +332,64 @@ func sources(mat_id: String) -> Array:
 	return out
 
 
-# ---------- fôlego (colheita rápida) ----------
+# ---------- vidas (tentativas) ----------
+# Cada partida gasta 1 vida, mesmo na vitória; a colheita rápida também gasta 1.
+# Uma volta a cada 20 minutos, até 5. Dois anúncios premiados devolvem 1.
 
-const FOLEGO_MAX := 5
-const FOLEGO_SECS := 1200     # 1 de fôlego a cada 20 minutos
+const LIVES_MAX := 5
+const LIFE_SECS := 1200
+const ADS_PER_LIFE := 2
 
-func folego_now() -> int:
-	var now := int(Time.get_unix_time_from_system())
-	if folego >= FOLEGO_MAX or folego_t <= 0 or folego_t > now:
-		folego_t = now
+func _now() -> int:
+	return int(Time.get_unix_time_from_system())
+
+
+func lives_now() -> int:
+	var now := _now()
+	if lives >= LIVES_MAX or lives_t <= 0 or lives_t > now:
+		lives_t = now
 	else:
-		var gain := (now - folego_t) / FOLEGO_SECS
+		var gain := (now - lives_t) / LIFE_SECS
 		if gain > 0:
-			folego = mini(FOLEGO_MAX, folego + gain)
-			folego_t += gain * FOLEGO_SECS
-	return folego
+			lives = mini(LIVES_MAX, lives + gain)
+			lives_t += gain * LIFE_SECS
+	return lives
 
 
-func folego_wait() -> String:
-	if folego_now() >= FOLEGO_MAX:
-		return "cheio"
-	var left := FOLEGO_SECS - (int(Time.get_unix_time_from_system()) - folego_t)
-	return "+1 em %d:%02d" % [left / 60, left % 60]
+## Segundos até a próxima vida (0 = cheio).
+func life_left() -> int:
+	if lives_now() >= LIVES_MAX:
+		return 0
+	return maxi(0, LIFE_SECS - (_now() - lives_t))
+
+
+func life_clock() -> String:
+	var s := life_left()
+	return "%d:%02d" % [s / 60, s % 60]
+
+
+func use_life() -> bool:
+	if autotest or args.has("qa") and not args.has("vidas"):
+		return true
+	if lives_now() <= 0:
+		return false
+	lives -= 1
+	save_game()
+	data_changed.emit()
+	return true
+
+
+## Conta um anúncio premiado assistido; a cada dois, +1 vida. Devolve true quando a vida chega.
+func life_ad_watched() -> bool:
+	life_ads += 1
+	var got := life_ads >= ADS_PER_LIFE
+	if got:
+		life_ads = 0
+		lives_now()
+		lives = mini(LIVES_MAX, lives + 1)
+	save_game()
+	data_changed.emit()
+	return got
 
 
 # ---------- melhorias e atributos ----------
@@ -506,8 +551,9 @@ func reset_progress(save := true) -> void:
 	streak = 0
 	next_booster = ""
 	wool = 0
-	folego = FOLEGO_MAX
-	folego_t = 0
+	lives = LIVES_MAX
+	lives_t = 0
+	life_ads = 0
 	if save:
 		save_game()
 	data_changed.emit()
@@ -519,7 +565,7 @@ func save_game() -> void:
 		"upgrades": upgrades, "hp": hp, "seen_story": seen_story, "best_combo": best_combo, "act_done": act_done,
 		"stars_spent": stars_spent, "buildings": buildings, "counters": counters, "quests": quests,
 		"quest_next": quest_next, "chests_opened": chests_opened, "streak": streak, "next_booster": next_booster,
-		"wool": wool, "folego": folego, "folego_t": folego_t,
+		"wool": wool, "lives": lives, "lives_t": lives_t, "life_ads": life_ads,
 	}
 	var f := FileAccess.open(save_path, FileAccess.WRITE)
 	if f:
@@ -562,8 +608,10 @@ func load_game() -> void:
 	chests_opened = maxi(0, _num(d, "chests_opened", 0))
 	streak = maxi(0, _num(d, "streak", 0))
 	wool = clampi(_num(d, "wool", 0), 0, 99)
-	folego = clampi(_num(d, "folego", FOLEGO_MAX), 0, FOLEGO_MAX)
-	folego_t = maxi(0, _num(d, "folego_t", 0))
+	# saves da 0.8 guardavam "folego" (só da colheita): vira vida
+	lives = clampi(_num(d, "lives", _num(d, "folego", LIVES_MAX)), 0, LIVES_MAX)
+	lives_t = maxi(0, _num(d, "lives_t", _num(d, "folego_t", 0)))
+	life_ads = clampi(_num(d, "life_ads", 0), 0, ADS_PER_LIFE - 1)
 	next_booster = str(d.get("next_booster", ""))
 	if not MATERIALS.has(next_booster):
 		next_booster = ""

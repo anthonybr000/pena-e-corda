@@ -2,12 +2,15 @@ extends Node
 ## Controlador principal: troca de telas com transição, história nos marcos, configurações.
 
 const UiKit = preload("res://scripts/ui_kit.gd")
+const Loc = preload("res://scripts/loc.gd")
 const Battle = preload("res://scripts/battle.gd")
 const MapScreen = preload("res://scripts/map.gd")
 const Village = preload("res://scripts/village.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const Dialog = preload("res://scripts/dialog.gd")
 const Meta = preload("res://scripts/meta.gd")
+const TitleScreen = preload("res://scripts/title.gd")
+const Lives = preload("res://scripts/lives.gd")
 
 var current: Node
 var top: CanvasLayer
@@ -42,7 +45,7 @@ func _ready() -> void:
 		_auto_buy(int(GameData.args.get("stage", "1")))
 		goto_battle(int(GameData.args.get("stage", "1")))
 	else:
-		goto_map({})
+		goto_title()
 
 
 ## Cortina de transição: escurece as bordas e fecha num círculo (íris), com a pena no centro.
@@ -158,7 +161,7 @@ func go_back() -> void:
 			get_tree().quit()
 			return
 		_back_ms = now
-		current.fx.text(Vector2(450, current.cam + get_viewport().get_visible_rect().size.y * 0.72), "Toque em voltar de novo para sair", UiKit.CREAM, 28, 2.2, Vector2.ZERO, 0.2)
+		current.fx.text(Vector2(450, current.cam + get_viewport().get_visible_rect().size.y * 0.72), tr("Toque em voltar de novo para sair"), UiKit.CREAM, 28, 2.2, Vector2.ZERO, 0.2)
 		return
 	for down in [true, false]:
 		var e := InputEventKey.new()
@@ -206,6 +209,25 @@ func _make_village() -> Node:
 	return v
 
 
+func goto_title() -> void:
+	_switch(func():
+		var s = TitleScreen.new()
+		s.setup(self)
+		return s)
+
+
+## Refaz a tela atual (troca de idioma). A batalha segue como está até a próxima tela.
+func refresh_screen() -> void:
+	if not is_instance_valid(current) or switching:
+		return
+	if current.get_script() == MapScreen:
+		goto_map({})
+	elif current.get_script() == Village:
+		goto_village()
+	elif current.get_script() == TitleScreen:
+		goto_title()
+
+
 func goto_map(params: Dictionary = {}) -> void:
 	_switch(_make_map.bind(params))
 
@@ -214,10 +236,17 @@ func goto_village() -> void:
 	_switch(_make_village)
 
 
+## Começa a fase n: gasta 1 vida (mesmo que vença). Sem vidas, abre a janela das vidas.
 func goto_battle(n: int) -> void:
+	if switching:
+		return
+	if GameData.lives_now() <= 0 and not GameData.autotest and not GameData.args.has("qa"):
+		Lives.open(current if is_instance_valid(current) else self)
+		return
 	var key := "m%d" % n
 	if GameData.STORY.has(key) and not GameData.seen_story.has(key):
 		await show_story(key)
+	GameData.use_life()
 	_switch(_make_battle.bind(n))
 
 
@@ -324,91 +353,191 @@ func _snap(file_name: String) -> void:
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	img.save_png(GameData.args.shots.path_join(file_name + ".png"))
+	if Loc.current() != "pt":
+		_sem_traducao(get_tree().root, file_name)
+
+
+## Só nas capturas: avisa no console o texto que continuou em português noutro idioma.
+var _avisados := {}
+
+func _sem_traducao(raiz: Node, tela: String) -> void:
+	var re := RegEx.create_from_string("[ãõçÃÕÇ]|\\b(de|da|do|para|você|fase|vida|uma?|com|jogadas|moedas)\\b")
+	for tipo in ["Label", "Button"]:
+		for c in raiz.find_children("*", tipo, true, false):
+			var s: String = tr(c.text)
+			if s != "" and not _avisados.has(s) and re.search(s) and c.is_visible_in_tree() and c.auto_translate_mode != Node.AUTO_TRANSLATE_MODE_DISABLED:
+				if Loc.current() == "es" and not s.contains("ã") and not s.contains("ç"):
+					continue
+				_avisados[s] = true
+				print("SEM TRADUCAO ", tela, ": ", s)
 
 
 func _wait_real(s: float) -> void:
 	await get_tree().create_timer(s).timeout
 
 
-## Capturas da versão 0.8: guia, ficha de item, baú, obra, colheita e desafios de toque.
+## Capturas da 0.9: abertura, mapa em vários pontos, janelas, baú, Vila, vidas, opções e anúncio de teste.
 func _shots_novo() -> void:
+	var only: String = str(GameData.args.get("novo", "1"))
+	GameData.autotest = false
+	if only in ["1", "ini"]:
+		goto_title()
+		await _wait_real(1.6)
+		await _snap("30_titulo")
+		goto_map({})
+		await _wait_real(1.8)
+		await _snap("31_mapa1")
+		current._open_stage(1)
+		await _wait_real(0.6)
+		await _snap("32_fase1")
+		GameData.seen_story["m1"] = true
+		goto_battle(1)
+		await _wait_real(4.0)
+		await _snap("33_batalha1")
+	_state_mid()
+	for k in GameData.STORY:
+		GameData.seen_story[k] = true
+	for k in ["farm", "ex_la", "qte_def", "qte_sk", "r0", "r1"]:
+		GameData.seen_story[k] = true
+	if only in ["1", "mapa"]:
+		GameData.seen_story["r0"] = true
+		GameData.seen_story["r1"] = true
+		goto_map({"unlocked": 13})
+		await _wait_real(2.4)
+		await _snap("34_mapa13")
+		current._close_popup()
+		current._open_stage(12)
+		await _wait_real(0.7)
+		await _snap("35_fase12")
+		current._details(12)
+		await _wait_real(0.6)
+		await _snap("36_detalhes")
+		current._close_popup()
+		current.get_child(current.get_child_count() - 1).queue_free()
+		current._open_bau()
+		await _wait_real(0.7)
+		await _snap("37_bau")
+		current._close_popup()
+		Lives.open(self)
+		await _wait_real(0.9)
+		await _snap("38_vidas")
+		get_child(get_child_count() - 1)._close()
+		open_settings()
+		await _wait_real(0.6)
+		await _snap("39_opcoes")
+		var sp = get_child(get_child_count() - 1).get_child(0)
+		sp._privacy()
+		await _wait_real(0.5)
+		await _snap("39b_privacidade")
+		get_child(get_child_count() - 1).queue_free()
+		var lg = preload("res://scripts/legal.gd").open(self, "privacy")
+		await _wait_real(0.5)
+		await _snap("39c_politica")
+		lg.queue_free()
+		GameData.settings.age = ""
+		Ads.ask_age()
+		await _wait_real(0.5)
+		await _snap("39d_idade")
+		for c in Ads.get_children():
+			c.queue_free()
+		GameData.settings.age = "18"
+		GameData.seen_story.erase("novo_vila")
+		current._show_news(5)
+		await _wait_real(0.6)
+		await _snap("39e_novidade")
+		get_tree().quit() if only == "mapa" else null
+	if only in ["1", "vila"]:
+		goto_village()
+		await _wait_real(1.6)
+		current._set_tab("equip")
+		await _wait_real(0.4)
+		await _snap("40_vila_equip")
+		for tb in ["obras", "itens", "oficina", "missoes"]:
+			current._set_tab(tb)
+			await _wait_real(0.6)
+			await _snap("41_vila_" + tb)
+	if only in ["1", "bau"]:
+		goto_map({})
+		await _wait_real(1.2)
+		current._do_open_bau()
+		await get_tree().process_frame
+		var r = null
+		for c in current.get_children():
+			if c is CanvasLayer and c.layer == 36:
+				r = c
+		for i in 5:
+			await _wait_real(0.14)
+			await _snap("50_bau_a%d" % i)
+		await _wait_real(0.9)
+		await _snap("50_bau_b")
+		r._tap()
+		for i in 22:
+			await _wait_real(0.07)
+			await _snap("51_bau_c%02d" % i)
+		for i in 6:
+			await _wait_real(0.9)
+			if r.state == "item":
+				await _snap("52_bau_item%d" % i)
+				r._tap()
+		await _wait_real(1.0)
+		await _snap("53_bau_fim")
+	if only in ["1", "res"]:
+		goto_battle(12)
+		await _wait_real(3.4)
+		await _snap("60_batalha12")
+		current.drops = {"couro": 2}
+		current._victory()
+		await _wait_real(6.5)
+		await _snap("61_vitoria")
+	get_tree().quit()
+
+
+func _state_mid() -> void:
 	GameData.unlocked = 13
 	for i in range(1, 13):
 		GameData.stars[str(i)] = 1 + (i % 3)
 	GameData.coins = 640
-	GameData.mats = {"palha": 19, "pelagem": 9, "penas": 4, "couro": 3, "la": 2, "corda": 1, "b_cha": 1}
+	GameData.mats = {"palha": 19, "pelagem": 9, "penas": 4, "couro": 3, "la": 2, "corda": 1, "b_cha": 1, "b_perf": 2}
 	GameData.buildings = {"estalagem": 1, "oficina": 2, "curral": 1, "campo": 1}
+	GameData.upgrades = {"arco": 3, "escudo": 2, "vigor": 1}
 	GameData.stars_spent = 8
 	GameData.wool = 4
-	GameData.folego = 3
-	GameData.folego_t = int(Time.get_unix_time_from_system()) - 300
+	GameData.lives = 3
+	GameData.lives_t = int(Time.get_unix_time_from_system()) - 300
 	Meta.fill_quests()
 	GameData.hp = 78
-	goto_village()
-	await _wait_real(1.4)
-	var v = current
-	await _snap("40_vila")
-	v._farm_guide()
-	for i in 4:
-		await _wait_real(0.6)
-		await _snap("41_guia%d" % i)
-		for c in v.get_children():
-			if c.has_method("next"):
-				c.next()
-	await _wait_real(0.3)
-	for k in ["pelagem", "la", "corda_ref"]:
-		v._info(k)
-		await _wait_real(0.6)
-		await _snap("42_item_" + k)
-		v.get_child(v.get_child_count() - 1)._close()
-		await _wait_real(0.1)
-	v._set_tab("oficina")
-	await _wait_real(0.6)
-	await _snap("43_oficina")
-	v._set_tab("missoes")
-	await _wait_real(0.6)
-	await _snap("44_missoes")
-	v._open_chest()
-	var r = v.get_child(v.get_child_count() - 1)
-	for i in 3:
-		await _wait_real(0.25)
-		await _snap("45_bau_a%d" % i)
-	await _wait_real(1.0)
-	await _snap("45_bau_b")
-	r._tap()
-	for i in 9:
-		await _wait_real(0.16)
-		await _snap("45_bau_c%d" % i)
-	await _wait_real(1.0)
-	await _snap("45_bau_d")
-	for i in 8:
-		if r.state == "item":
+
+
+## Roteiros para filmar a 60 quadros por segundo (--filme=bau|espada|golpe|vitoria).
+func _filme(o: String) -> void:
+	_state_mid()
+	for k in GameData.STORY:
+		GameData.seen_story[k] = true
+	for k in ["farm", "ex_la", "qte_def", "qte_sk", "r0", "r1"]:
+		GameData.seen_story[k] = true
+	match o:
+		"bau":
+			goto_map({})
+			await get_tree().create_timer(0.9).timeout
+			current._do_open_bau()
+			var r = null
+			for c in current.get_children():
+				if c is CanvasLayer and c.layer == 36:
+					r = c
+			await get_tree().create_timer(2.6).timeout
 			r._tap()
-			await _wait_real(0.8)
-			await _snap("45_bau_e%d" % i)
-	await _wait_real(0.8)
-	await _snap("45_bau_f")
-	r._close()
-	v._set_tab("obras")
-	await _wait_real(0.5)
-	v._do_build("horta")
-	for i in 6:
-		await _wait_real(0.3)
-		await _snap("46_obra%d" % i)
-	await _wait_real(1.5)
-	await _snap("46_obra_fim")
-	goto_map({})
-	await _wait_real(1.4)
-	current._open_stage(7)
-	await _wait_real(0.6)
-	await _snap("47_popup")
-	current._quick(7)
-	await _wait_real(1.3)
-	await _snap("48_colheita")
-	get_tree().quit()
+			while is_instance_valid(r) and r.state != "summary":
+				await get_tree().create_timer(1.5).timeout
+				r._tap()
+		_:
+			goto_battle(int(GameData.args.get("stage", "12")))
+			current.debug_demo({"golpe": "atk", "espada": "sk", "vitoria": "win"}.get(o, "atk"))
 
 
 func _shots_run() -> void:
+	if GameData.args.has("filme"):
+		_filme(str(GameData.args.filme))
+		return
 	if GameData.args.has("novo"):
 		await _shots_novo()
 		return

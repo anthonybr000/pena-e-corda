@@ -3,6 +3,9 @@ extends Control
 
 const UiKit = preload("res://scripts/ui_kit.gd")
 const Hud = preload("res://scripts/ui_hud.gd")
+const Loc = preload("res://scripts/loc.gd")
+const Legal = preload("res://scripts/legal.gd")
+const Unlocks = preload("res://scripts/unlocks.gd")
 
 signal closed
 
@@ -20,75 +23,123 @@ func _ready() -> void:
 	panel = UiKit.window("Opções", 850, "wood", 34)
 	UiKit.center_in(self, panel)
 	var v := UiKit.body(panel)
-	v.add_theme_constant_override("separation", 14)
-	var cols := VBoxContainer.new()
-	cols.add_theme_constant_override("separation", 18)
-	cols.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	v.add_child(cols)
-	var g := _column(cols, "Vídeo")
-	var desk := not OS.has_feature("mobile")
-	if desk:
-		_option(g, "Modo de janela", ["Janela", "Tela cheia", "Tela cheia exclusiva"], "window_mode")
-	var res_names := []
-	for r in GameData.RESOLUTIONS:
-		res_names.append("%d × %d" % [r.x, r.y])
-	if desk:
-		_option(g, "Resolução (janela)", res_names, "resolution")
-		_check(g, "Sincronia vertical (VSync)", "vsync")
-	var fps_vals := [0, 30, 60, 120, 144, 240]
-	var fps_opt := _option(g, "Limite de FPS", ["Sem limite", "30", "60", "120", "144", "240"], "", maxi(0, fps_vals.find(int(GameData.settings.fps_cap))))
-	fps_opt.item_selected.connect(func(i): _apply_setting("fps_cap", fps_vals[i]))
-	_option(g, "Qualidade dos efeitos", GameData.FX_NAMES, "fx_quality")
-
-	var g2 := _column(cols, "Jogo e áudio")
-	_slider(g2, "Volume dos efeitos", "sfx_volume")
-	_slider(g2, "Volume da música", "music_volume")
-	_option(g2, "Desafios de toque", ["Normal", "Fácil", "Desligado"], "touch_qte")
-	_check(g2, "Dica após 7 s parado", "hint")
-	_check(g2, "Tremor de tela", "shake")
-	_check(g2, "Flashes de tela", "flashes")
-	var ts := _option(g2, "Tamanho do texto", ["Normal", "Grande", "Maior"], "", UiKit.text_scale_index())
+	v.add_theme_constant_override("separation", 12)
+	var g := _grid(v)
+	var lg := _option(g, "Idioma", Loc.names(), "", Loc.index())
+	lg.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	lg.get_popup().auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	lg.item_selected.connect(_language)
+	_slider(g, "Volume dos efeitos", "sfx_volume")
+	_slider(g, "Volume da música", "music_volume")
+	if Unlocks.has("toques"):
+		_option(g, "Desafios de toque", ["Normal", "Fácil", "Desligado"], "touch_qte")
+	var ts := _option(g, "Tamanho do texto", ["Normal", "Grande", "Maior"], "", UiKit.text_scale_index())
 	ts.item_selected.connect(_text_scale)
-
-	var note := UiKit.wrap(UiKit.ink("Efeitos e tamanho do texto valem a partir da próxima tela.", 17, UiKit.INK_SOFT), 740.0)
-	v.add_child(note)
+	_option(g, "Qualidade dos efeitos", GameData.FX_NAMES, "fx_quality")
+	if not OS.has_feature("mobile"):
+		_option(g, "Modo de janela", ["Janela", "Tela cheia", "Tela cheia exclusiva"], "window_mode")
+	_check(g, "Dica após 7 s parado", "hint")
+	_check(g, "Tremor de tela", "shake")
+	_check(g, "Flashes de tela", "flashes")
 	v.add_child(UiKit.divider(740))
-	var btns := HBoxContainer.new()
-	btns.add_theme_constant_override("separation", 14)
-	btns.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var links := UiKit.hbox(12)
+	v.add_child(links)
+	var pv := UiKit.button("Privacidade", Vector2(250, 60), false, 20)
+	pv.pressed.connect(_privacy)
+	links.add_child(pv)
+	var tm := UiKit.button("Termos de uso", Vector2(250, 60), false, 20)
+	tm.pressed.connect(func(): Legal.open(get_parent(), "terms"))
+	links.add_child(tm)
+	var cr := UiKit.button("Créditos", Vector2(220, 60), false, 20)
+	cr.pressed.connect(func(): Legal.open(get_parent(), "credits"))
+	links.add_child(cr)
+	var btns := UiKit.hbox(14)
 	v.add_child(btns)
-	reset_btn = UiKit.button("Apagar progresso…", Vector2(330, 60), false, 19)
-	reset_btn.tooltip_text = "Apaga fases, estrelas, moedas e melhorias. Pede confirmação."
+	reset_btn = UiKit.button("Apagar progresso", Vector2(380, 64), false, 20)
 	reset_btn.pressed.connect(_reset)
 	btns.add_child(reset_btn)
-	var sp := Control.new()
-	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	sp.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	btns.add_child(sp)
-	close_btn = UiKit.button("Fechar", Vector2(300, 68), true, 26)
+	close_btn = UiKit.button("Fechar", Vector2(340, 68), true, 26)
 	close_btn.pressed.connect(_close)
 	btns.add_child(close_btn)
-	UiKit.add_keycap(close_btn, "Esc")
 	UiKit.keys(self, {KEY_ESCAPE: close_btn, KEY_ENTER: close_btn})
 	UiKit.pop_in(panel)
 
 
-func _column(parent: Control, title: String) -> GridContainer:
-	var col := VBoxContainer.new()
-	col.add_theme_constant_override("separation", 8)
-	col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	parent.add_child(col)
-	var h := UiKit.ink(title, 24, UiKit.FOREST, HORIZONTAL_ALIGNMENT_LEFT, true)
-	col.add_child(h)
-	col.add_child(UiKit.divider(740, Color(0.18, 0.35, 0.22, 0.6)))
+func _grid(parent: Control) -> GridContainer:
 	var g := GridContainer.new()
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 16)
-	g.add_theme_constant_override("v_separation", 8)
+	g.add_theme_constant_override("v_separation", 4)
 	g.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	col.add_child(g)
+	parent.add_child(g)
 	return g
+
+
+## Troca de idioma: vale na hora; a tela de trás é refeita ao fechar.
+func _language(i: int) -> void:
+	Loc.set_lang(str(Loc.LANGS[i][0]))
+	UiKit.reload_fonts()
+	get_tree().root.theme = UiKit.get_theme()
+	var layer := get_parent()
+	var m = get_tree().root.get_node_or_null("Main")
+	if m:
+		m.refresh_screen()
+	# reabre a janela já no idioma novo
+	var p = load("res://scripts/settings_panel.gd").new()
+	layer.add_child(p)
+	queue_free()
+
+
+## Privacidade: política, idade, anúncios personalizados e o formulário do Google quando exigido.
+func _privacy() -> void:
+	var layer := Control.new()
+	layer.theme = UiKit.get_theme()
+	add_child(layer)
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UiKit.dim(layer, 0.55, layer.queue_free)
+	var win := UiKit.window("Privacidade", 820, "wood", 32)
+	UiKit.center_in(layer, win)
+	var v := UiKit.body(win)
+	v.add_theme_constant_override("separation", 14)
+	var pol := UiKit.button("Política de privacidade", Vector2(620, 66), false, 24)
+	pol.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	pol.pressed.connect(func(): Legal.open(get_parent(), "privacy"))
+	v.add_child(pol)
+	var g := _grid(v)
+	var ages := ["", "13", "17", "18"]
+	var ag := _option(g, "Faixa de idade", ["Não informada", "Menos de 13", "13 a 17", "18 ou mais"], "", maxi(0, ages.find(str(GameData.settings.age))))
+	var box := VBoxContainer.new()
+	v.add_child(box)
+	ag.item_selected.connect(func(i):
+		GameData.settings.age = ages[i]
+		if ages[i] != "18":
+			GameData.settings.ads_personal = false
+		GameData.save_settings()
+		Ads.apply_age()
+		_ads_row(box))
+	_ads_row(box)
+	if Ads.privacy_form:
+		var gf := UiKit.button("Opções de anúncios do Google", Vector2(620, 66), false, 22)
+		gf.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		gf.pressed.connect(func(): Ads.open_privacy_form())
+		v.add_child(gf)
+	v.add_child(UiKit.wrap(UiKit.ink("Seu progresso fica só neste aparelho. Não pedimos nome, e-mail nem login.", 18, UiKit.INK_SOFT), 720.0))
+	var b := UiKit.button("Fechar", Vector2(320, 66), true, 25)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(layer.queue_free)
+	v.add_child(b)
+	UiKit.keys(layer, {KEY_ESCAPE: b})
+	UiKit.pop_in(win)
+
+
+## Chave dos anúncios personalizados: só aparece para maiores de 18.
+func _ads_row(box: Control) -> void:
+	for c in box.get_children():
+		c.queue_free()
+	if str(GameData.settings.age) == "18":
+		_check(_grid(box), "Anúncios personalizados", "ads_personal")
+	else:
+		box.add_child(UiKit.wrap(UiKit.ink("Anúncios personalizados ficam desligados para menores de 18 anos.", 18, UiKit.INK_SOFT), 720.0))
 
 
 func _row_label(g: GridContainer, txt: String) -> void:

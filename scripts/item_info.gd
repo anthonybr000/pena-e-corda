@@ -6,6 +6,7 @@ const UiKit = preload("res://scripts/ui_kit.gd")
 const Widgets = preload("res://scripts/widgets.gd")
 const Art = preload("res://scripts/art.gd")
 const Meta = preload("res://scripts/meta.gd")
+const Unlocks = preload("res://scripts/unlocks.gd")
 const Lay = preload("res://scripts/lay.gd")
 const RewardShow = preload("res://scripts/reward_show.gd")
 
@@ -13,16 +14,16 @@ signal closed
 
 const USES := {
 	"palha": "O básico de tudo: cordas, obras e as primeiras melhorias.",
-	"pelagem": "Fecha cordas reforçadas e melhora Escudo, Ervas e Vigor.",
+	"pelagem": "Fecha cordas reforçadas e melhora Escudo, Ervas e Gibão.",
 	"penas": "Vão para a Aljava, a Corda de Arqueiro e os consumíveis.",
-	"couro": "Vira Couro Curtido na Oficina e fortalece o Vigor.",
+	"couro": "Vira Couro Curtido na Oficina e fortalece o Gibão.",
 	"bolota": "Ingrediente do Chá de Bolota e da Bolsa de Ervas.",
 	"presa": "Rara: melhorias avançadas, a Torre e a Corda de Arqueiro.",
 	"la": "Vira Manta e Capa de Lã.",
 	"corda": "Peça de obras e do Arco de Teixo.",
 	"corda_ref": "Corda mais forte, para obras maiores e o Arco.",
 	"couro_cur": "Para o Escudo, a Aljava e as obras finais.",
-	"manta": "Para Ervas e Vigor nos níveis altos.",
+	"manta": "Para Ervas e Gibão nos níveis altos.",
 	"corda_arq": "A melhor corda: últimos níveis do Arco e da Aljava.",
 }
 
@@ -68,7 +69,7 @@ func _build(first := false) -> void:
 	hv.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	hv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(hv)
-	hv.add_child(UiKit.ink("Você tem %d" % GameData.mat(key), 24, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
+	hv.add_child(UiKit.ink(tr("Você tem %d") % GameData.mat(key), 24, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
 	hv.add_child(UiKit.wrap(UiKit.ink(str(m.get("desc", USES.get(key, ""))), 18, UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT), 560.0))
 	v.add_child(UiKit.divider(740))
 	if str(m["cat"]) == "raw":
@@ -94,8 +95,10 @@ func _sources(v: VBoxContainer) -> void:
 	v.add_child(UiKit.ink("Onde conseguir", 22, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true))
 	var fh := UiKit.hbox(8)
 	v.add_child(fh)
-	fh.add_child(Widgets.icon(0, 14, "folego"))
-	fh.add_child(UiKit.ink("Fôlego %d/%d  ·  %s" % [GameData.folego_now(), GameData.FOLEGO_MAX, GameData.folego_wait()], 18, UiKit.P_INFO, HORIZONTAL_ALIGNMENT_LEFT, true))
+	fh.visible = Unlocks.has("colheita")
+	fh.add_child(UiKit.ink("Colher na hora gasta 1 vida.", 18, UiKit.INK_SOFT))
+	fh.add_child(Art.rect("heart1", Vector2(38, 38)))
+	fh.add_child(UiKit.ink(str(GameData.lives_now()), 20, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
 	var shown := 0
 	var next_n := 0
 	for s in GameData.sources(key):
@@ -107,7 +110,7 @@ func _sources(v: VBoxContainer) -> void:
 			v.add_child(_row(s))
 			shown += 1
 	if shown == 0 and next_n > 0:
-		v.add_child(UiKit.wrap(UiKit.ink("Aparece a partir da fase %d · %s." % [next_n, GameData.stage(next_n).title], 19, UiKit.P_LACK), 740.0))
+		v.add_child(UiKit.wrap(UiKit.ink(tr("Aparece a partir da fase %d · %s.") % [next_n, tr(GameData.stage(next_n).title)], 19, UiKit.P_LACK), 740.0))
 	v.add_child(UiKit.wrap(UiKit.ink("Mais estrelas na fase, mais itens. Nada é sorteio.", 17, UiKit.INK_SOFT), 740.0))
 
 
@@ -122,7 +125,7 @@ func _row(s: Dictionary) -> Control:
 	lv.add_theme_constant_override("separation", 0)
 	lv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	h.add_child(lv)
-	lv.add_child(UiKit.wrap(UiKit.ink("%d · %s" % [n, GameData.stage(n).title], 19, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true), 350.0))
+	lv.add_child(UiKit.wrap(UiKit.ink("%d · %s" % [n, tr(GameData.stage(n).title)], 19, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true), 350.0))
 	var sr := UiKit.hbox(6, false)
 	lv.add_child(sr)
 	var sw = Widgets.Stars.new()
@@ -131,17 +134,17 @@ func _row(s: Dictionary) -> Control:
 	sw.star_size = 13
 	sw.custom_minimum_size = Vector2(100, 34)
 	sr.add_child(sw)
-	var qty := "rende %d a %d" % [int(s["min"]), int(s["max"])] if st == 0 else "rende %d para você" % int(GameData.stage_loot(n, st).get(key, 0))
+	var qty := tr("rende %d a %d") % [int(s["min"]), int(s["max"])] if st == 0 else tr("rende %d para você") % int(GameData.stage_loot(n, st).get(key, 0))
 	if st == 0 and int(s["min"]) == int(s["max"]):
-		qty = "rende %d" % int(s["max"])
+		qty = tr("rende %d") % int(s["max"])
 	sr.add_child(UiKit.ink(qty, 17, UiKit.P_BUY, HORIZONTAL_ALIGNMENT_LEFT, true))
 	var play := UiKit.button("Jogar", Vector2(130, 56), false, 18)
 	play.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	play.pressed.connect(func(): main.goto_battle(n))
-	if st > 0:
+	if st > 0 and Unlocks.has("colheita"):
 		var q := UiKit.button("Colher", Vector2(150, 56), true, 18)
 		q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		q.disabled = GameData.folego_now() <= 0
+		q.disabled = GameData.lives_now() <= 0
 		q.pressed.connect(_farm.bind(n))
 		h.add_child(q)
 	h.add_child(play)
@@ -153,7 +156,7 @@ func _farm(n: int) -> void:
 	if got.is_empty():
 		Sfx.play("nope")
 		return
-	var r = RewardShow.open(self, got, false, "Colheita rápida", "Fase %d · %s" % [n, GameData.stage(n).title])
+	var r = RewardShow.open(self, got, false, "Colheita rápida", tr("Fase %d · %s") % [n, tr(GameData.stage(n).title)])
 	r.closed.connect(func(): _build())
 
 

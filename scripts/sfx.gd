@@ -116,6 +116,13 @@ func play_music(track: String) -> void:
 
 # ---------------- síntese ----------------
 
+## Cala a música durante um anúncio de tela cheia. Devolve como estava antes.
+func music_paused(on: bool) -> bool:
+	var was := music.stream_paused
+	music.stream_paused = on
+	return was
+
+
 func _buf(dur: float) -> PackedFloat32Array:
 	var b := PackedFloat32Array()
 	b.resize(int(dur * RATE))

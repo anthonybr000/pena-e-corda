@@ -1,56 +1,135 @@
 extends Node2D
-## Sistema de efeitos: partículas, anéis, raios, feixes, projéteis e números flutuantes.
-## Tudo desenhado em lote (3 camadas) para rodar leve mesmo com muitos efeitos.
+## Efeitos: partículas com textura (cacos, fumaça, penas, faíscas), fitas de luz, flechas e números.
+## Tudo sai de um atlas (art/fx_atlas.png) e de um shader que mistura desenho normal e brilho no
+## mesmo lote, então centenas de partículas custam 1 chamada de desenho. As fitas custam outra.
+## Regras de direção: cada efeito herda a força de quem bateu; trinca é discreta, especial é grande.
 
 const UiKit = preload("res://scripts/ui_kit.gd")
-const DOT := 0
-const SHARD := 1
-const SPARK := 2
-const RING := 3
-const BEAM := 4
-const BOLT := 5
-const STAR := 6
-const TEXT := 7
-const FEATHER := 8   # pena/folha que cai balançando (jogo família: nada de sangue)
-const PUFF := 9      # poeira macia (mistura normal)
-const CONV := 10     # partícula que converge para um ponto (carga)
-const AIM := 11      # linha de mira tracejada
+const Art = preload("res://scripts/art.gd")
+const REG := {
+	"anel": Rect2(0, 0, 256, 256), "raio": Rect2(256, 0, 128, 256),
+	"fumaca1": Rect2(384, 0, 128, 128), "fumaca2": Rect2(512, 0, 128, 128), "fumaca3": Rect2(640, 0, 128, 128), "fumaca4": Rect2(768, 0, 128, 128),
+	"caco1": Rect2(384, 128, 128, 128), "caco2": Rect2(512, 128, 128, 128), "caco3": Rect2(640, 128, 128, 128), "caco4": Rect2(768, 128, 128, 128),
+	"estrela": Rect2(896, 0, 128, 128), "nucleo": Rect2(896, 128, 128, 128),
+	"folha1": Rect2(0, 256, 128, 128), "folha2": Rect2(128, 256, 128, 128), "pena1": Rect2(256, 256, 128, 128), "pena2": Rect2(384, 256, 128, 128),
+	"poeira": Rect2(512, 256, 128, 128), "respingo": Rect2(640, 256, 128, 128), "faisca": Rect2(768, 256, 128, 32),
+	"flecha": Rect2(0, 400, 512, 96), "flecha_pena": Rect2(512, 400, 170, 96),
+}
+const MAX := 760
+## Cor com alfa negativo = soma (brilho); positivo = mistura normal. O sumiço é por erosão da borda.
+const LOTE := "shader_type canvas_item;
+render_mode blend_premul_alpha, unshaded;
+varying flat float soma;
+varying vec4 cor;
+void vertex() {
+	soma = step(COLOR.a, 0.0);
+	cor = vec4(COLOR.rgb, abs(COLOR.a));
+}
+void fragment() {
+	vec4 t = texture(TEXTURE, UV);
+	float e = 1.0 - clamp(cor.a, 0.0, 1.0);
+	float a = max(t.a - e, 0.0) / max(1.0 - e, 0.05) * smoothstep(0.0, 0.55, cor.a);
+	COLOR = vec4(t.rgb * cor.rgb * a, a * (1.0 - soma));
+}"
 
-var parts: Array = []
+## Onda que entorta a imagem por baixo (um golpe grande por vez).
+const ONDA := "shader_type canvas_item;
+uniform sampler2D tela : hint_screen_texture, repeat_disable, filter_linear;
+uniform float k = 0.0;
+uniform float forca = 0.045;
+void fragment() {
+	vec2 p = UV * 2.0 - 1.0;
+	float r = length(p);
+	float e = 1.0 - pow(1.0 - k, 2.6);
+	float d = (r - mix(0.05, 0.86, e)) / mix(0.10, 0.26, e);
+	float onda = exp(-d * d * 3.0) * (1.0 - k);
+	vec2 dir = r > 0.001 ? p / r : vec2(0.0);
+	vec2 desl = dir * onda * forca * vec2(1.0, SCREEN_PIXEL_SIZE.y / SCREEN_PIXEL_SIZE.x);
+	vec3 c = textureLod(tela, SCREEN_UV - desl, 0.0).rgb;
+	COLOR = vec4(c * (1.0 + onda * 0.35), smoothstep(1.0, 0.92, r));
+}"
+
+static var _sh: Shader
+static var _sh_onda: Shader
+var _onda: ColorRect
+
+
+class P:
+	var reg: Rect2
+	var pos: Vector2
+	var vel: Vector2
+	var t := 0.0
+	var vida := 1.0
+	var tam := 20.0            # meia-largura
+	var asp := 1.0
+	var t0 := 1.0              # escala ao nascer
+	var t1 := 1.0              # escala ao morrer
+	var pico := 0.12
+	var rot := 0.0
+	var giro := 0.0
+	var arr := 0.0             # arrasto (1/s)
+	var grav := 0.0
+	var c0 := Color.WHITE
+	var c1 := Color.WHITE
+	var some := 0.4            # fração final em que apaga
+	var soma := false
+	var estica := 0.0          # alinha com a velocidade
+	var vira := 0.0            # vira no ar como folha
+	var fase := 0.0
+	var conv := false          # converge de `de` até `ate`
+	var de := Vector2.ZERO
+	var ate := Vector2.ZERO
+
+
+## Fita de luz: segue um projétil (preso) ou nasce pronta (raio).
+class Fita:
+	var pts := PackedVector2Array()
+	var ts := PackedFloat32Array()
+	var cor := Color.WHITE
+	var larg := 16.0
+	var vida := 0.22
+	var preso := true
+
+	func ponto(p: Vector2) -> void:
+		if pts.is_empty() or pts[-1].distance_squared_to(p) > 30.0:
+			pts.append(p)
+			ts.append(0.0)
+
+
+var parts: Array[P] = []
 var orbs: Array = []
-var norm_layer: Node2D
-var add_layer: Node2D
+var texts: Array = []
+var fitas: Array[Fita] = []
+var lancas: Array = []         # rasgos retos (especial de linha)
+var miras: Array = []
+var lote: Node2D
+var luz: Node2D
 var text_layer: Node2D
-var glow: Texture2D
-var font: Font
+var atlas: Texture2D
+var fita_tex: Texture2D
 
 
 func _ready() -> void:
-	norm_layer = Node2D.new()
-	add_child(norm_layer)
-	add_layer = Node2D.new()
+	atlas = Art.tex("fx_atlas")
+	fita_tex = Art.tex("fx_rastro")
+	luz = Node2D.new()
 	var m := CanvasItemMaterial.new()
 	m.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
-	add_layer.material = m
-	add_child(add_layer)
+	luz.material = m
+	add_child(luz)
+	lote = Node2D.new()
+	if _sh == null:
+		_sh = Shader.new()
+		_sh.code = LOTE
+	var sm := ShaderMaterial.new()
+	sm.shader = _sh
+	lote.material = sm
+	add_child(lote)
 	text_layer = Node2D.new()
 	add_child(text_layer)
-	norm_layer.draw.connect(_draw_norm)
-	add_layer.draw.connect(_draw_add)
+	luz.draw.connect(_draw_luz)
+	lote.draw.connect(_draw_lote)
 	text_layer.draw.connect(_draw_text)
-	font = ThemeDB.fallback_font
-	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.set_color(1, Color(1, 1, 1, 0))
-	g.add_point(0.35, Color(1, 1, 1, 0.55))
-	var tex := GradientTexture2D.new()
-	tex.gradient = g
-	tex.fill = GradientTexture2D.FILL_RADIAL
-	tex.fill_from = Vector2(0.5, 0.5)
-	tex.fill_to = Vector2(1.0, 0.5)
-	tex.width = 64
-	tex.height = 64
-	glow = tex
 
 
 func q() -> float:
@@ -61,133 +140,259 @@ func _n(n: float) -> int:
 	return maxi(1, int(round(n * q())))
 
 
-func _add(p: Dictionary) -> void:
-	if parts.size() > 2600:
-		return
-	parts.append(p)
-
-
-# ---------------- API ----------------
-
-func burst(pos: Vector2, color: Color, n := 14.0, speed := 280.0, size := 11.0, life := 0.6) -> void:
-	for i in _n(n):
-		var a := randf() * TAU
-		var v := Vector2(cos(a), sin(a)) * speed * randf_range(0.35, 1.0)
-		_add({"ty": DOT, "pos": pos, "vel": v, "t": 0.0, "life": life * randf_range(0.6, 1.1), "sz": size * randf_range(0.6, 1.3), "color": color, "drag": 3.2, "grav": 220.0})
-	for i in _n(n * 0.6):
-		var a := randf() * TAU
-		var v := Vector2(cos(a), sin(a)) * speed * randf_range(0.6, 1.4)
-		_add({"ty": SHARD, "pos": pos, "vel": v, "t": 0.0, "life": life * randf_range(0.7, 1.3), "sz": size * randf_range(0.5, 0.9), "color": color.lightened(randf_range(0.0, 0.3)), "drag": 2.0, "grav": 900.0, "rot": randf() * TAU, "rv": randf_range(-12.0, 12.0)})
-	for i in _n(n * 0.5):
-		var a := randf() * TAU
-		var v := Vector2(cos(a), sin(a)) * speed * randf_range(1.0, 1.9)
-		_add({"ty": SPARK, "pos": pos, "vel": v, "t": 0.0, "life": life * 0.55, "sz": 3.0, "color": Color(1, 1, 0.9).lerp(color, 0.3), "drag": 4.0, "grav": 0.0})
-
-
-## Estilhaços na cor, espalhados num cone (dir = Vector2.ZERO → em volta).
-func shards(pos: Vector2, color: Color, n := 8.0, speed := 320.0, size := 9.0, life := 0.55, dir := Vector2.ZERO, spread := PI) -> void:
-	var base := dir.angle() if dir.length() > 0.01 else 0.0
-	for i in _n(n):
-		var a := base + randf_range(-spread, spread) if dir.length() > 0.01 else randf() * TAU
-		var v := Vector2.from_angle(a) * speed * randf_range(0.5, 1.25)
-		_add({"ty": SHARD, "pos": pos, "vel": v, "t": 0.0, "life": life * randf_range(0.7, 1.2), "sz": size * randf_range(0.6, 1.2), "color": color.lightened(randf_range(0.0, 0.35)), "drag": 2.2, "grav": 980.0, "rot": randf() * TAU, "rv": randf_range(-14.0, 14.0)})
-
-
-func sparks(pos: Vector2, color: Color, n := 8.0, speed := 520.0, life := 0.3, dir := Vector2.ZERO, spread := PI) -> void:
-	var base := dir.angle() if dir.length() > 0.01 else 0.0
-	for i in _n(n):
-		var a := base + randf_range(-spread, spread) if dir.length() > 0.01 else randf() * TAU
-		var v := Vector2.from_angle(a) * speed * randf_range(0.5, 1.3)
-		_add({"ty": SPARK, "pos": pos, "vel": v, "t": 0.0, "life": life * randf_range(0.6, 1.2), "sz": 3.0, "color": color, "drag": 4.5, "grav": 300.0})
-
-
-## Penas/folhas que caem balançando.
-func feathers(pos: Vector2, color: Color, n := 5.0, speed := 220.0, size := 12.0, life := 1.2) -> void:
-	for i in _n(n):
-		var a := -PI * 0.5 + randf_range(-1.3, 1.3)
-		var v := Vector2.from_angle(a) * speed * randf_range(0.4, 1.0)
-		_add({"ty": FEATHER, "pos": pos, "vel": v, "t": 0.0, "life": life * randf_range(0.7, 1.2), "sz": size * randf_range(0.7, 1.2), "color": color, "drag": 3.0, "grav": 160.0, "rot": randf() * TAU, "rv": randf_range(-4.0, 4.0), "ph": randf() * TAU})
-
-
-## Poeira macia (nuvenzinhas) — chão, impactos, expulsões.
-func dust(pos: Vector2, n := 6.0, spread := 60.0, size := 26.0, life := 0.7, color := Color(0.92, 0.86, 0.74, 0.55), up := 60.0) -> void:
-	for i in _n(n):
-		var v := Vector2(randf_range(-1, 1) * spread * 2.2, -randf_range(0.2, 1.0) * up)
-		_add({"ty": PUFF, "pos": pos + Vector2(randf_range(-spread, spread) * 0.4, 0), "vel": v, "t": 0.0, "life": life * randf_range(0.7, 1.2), "sz": size * randf_range(0.6, 1.3), "color": color, "drag": 3.0, "grav": -20.0})
-
-
-func sparkles(pos: Vector2, color: Color, n := 8.0, radius := 30.0, life := 0.7) -> void:
-	for i in _n(n):
-		var off := Vector2.from_angle(randf() * TAU) * randf() * radius
-		_add({"ty": STAR, "pos": pos + off, "vel": Vector2(randf_range(-30, 30), randf_range(-90, -20)), "t": -randf() * 0.15, "life": life * randf_range(0.6, 1.2), "sz": randf_range(6.0, 13.0), "color": color, "drag": 1.5, "grav": 0.0})
-
-
-## Partículas que convergem até `pos` (carga, prelúdio de combo).
-func converge(pos: Vector2, color: Color, n := 16.0, radius := 180.0, life := 0.45, size := 7.0) -> void:
-	for i in _n(n):
-		var off := Vector2.from_angle(randf() * TAU) * radius * randf_range(0.55, 1.0)
-		_add({"ty": CONV, "pos": pos + off, "from": pos + off, "to": pos, "vel": Vector2.ZERO, "t": -randf() * life * 0.4, "life": life * randf_range(0.75, 1.0), "sz": size * randf_range(0.7, 1.3), "color": color, "drag": 0.0, "grav": 0.0})
-
-
-func ring(pos: Vector2, color: Color, r1 := 90.0, width := 10.0, life := 0.4, r0 := 8.0) -> void:
-	_add({"ty": RING, "pos": pos, "t": 0.0, "life": life, "r0": r0, "r1": r1, "w": width, "color": color, "vel": Vector2.ZERO, "drag": 0.0, "grav": 0.0})
-
-
-func glow_flash(pos: Vector2, color: Color, size := 80.0, life := 0.25) -> void:
-	_add({"ty": DOT, "pos": pos, "vel": Vector2.ZERO, "t": 0.0, "life": life, "sz": size, "color": color, "drag": 0.0, "grav": 0.0, "grow": true})
-
-
-func beam(a: Vector2, b: Vector2, color: Color, width := 34.0, life := 0.35) -> void:
-	_add({"ty": BEAM, "pos": a, "b": b, "t": 0.0, "life": life, "w": width, "color": color, "vel": Vector2.ZERO, "drag": 0.0, "grav": 0.0})
-	var steps := _n(14)
-	for i in steps:
-		var p := a.lerp(b, float(i) / maxf(1.0, steps - 1))
-		var perp := (b - a).normalized().orthogonal()
-		_add({"ty": DOT, "pos": p, "vel": perp * randf_range(-160, 160), "t": 0.0, "life": randf_range(0.25, 0.5), "sz": randf_range(6, 12), "color": color.lightened(0.3), "drag": 4.0, "grav": 0.0})
-
-
-## Rastro de luz simples (sem partículas extras).
-func streak(a: Vector2, b: Vector2, color: Color, width := 10.0, life := 0.2) -> void:
-	_add({"ty": BEAM, "pos": a, "b": b, "t": 0.0, "life": life, "w": width, "color": color, "vel": Vector2.ZERO, "drag": 0.0, "grav": 0.0})
-
-
-func aim_line(a: Vector2, b: Vector2, color: Color, life := 0.5) -> void:
-	_add({"ty": AIM, "pos": a, "b": b, "t": 0.0, "life": life, "color": color, "vel": Vector2.ZERO, "drag": 0.0, "grav": 0.0})
-
-
-func bolt(a: Vector2, b: Vector2, color: Color, life := 0.3, jag := 22.0) -> void:
-	var pts := PackedVector2Array()
-	var seg := 9
-	var perp := (b - a).normalized().orthogonal()
-	for i in seg + 1:
-		var f := float(i) / seg
-		var j := 0.0 if (i == 0 or i == seg) else randf_range(-1.0, 1.0) * jag * sin(f * PI)
-		pts.append(a.lerp(b, f) + perp * j)
-	_add({"ty": BOLT, "pos": a, "pts": pts, "t": 0.0, "life": life, "color": color, "vel": Vector2.ZERO, "drag": 0.0, "grav": 0.0})
-
-
-## Texto flutuante. Devolve o dicionário da partícula para quem quiser atualizar
-## (números agregados que "ticam"). glowc: brilho atrás do texto; rot: inclinação.
-func text(pos: Vector2, txt: String, color: Color, size := 40, life := 0.95, vel := Vector2(0, -70), pop := 1.0, rot := 0.0, glowc := Color(0, 0, 0, 0)) -> Dictionary:
-	# retrato: letras mais legíveis, sem sair pelas laterais da tela
-	size = int(size * 1.12 + 5.0)
-	var tw := UiKit.bold_font().get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	if tw > 850.0:
-		size = int(size * 850.0 / tw)
-		tw = 850.0
-	pos.x = clampf(pos.x, 22.0 + tw * 0.5, 878.0 - tw * 0.5)
-	var p := {"ty": TEXT, "pos": pos, "vel": vel, "t": 0.0, "life": life, "txt": txt, "sz": size, "color": color, "drag": 2.2, "grav": 0.0, "pop": pop, "rot": rot, "glowc": glowc, "pt": 0.0}
-	if parts.size() > 2600:
-		parts[0]["gone"] = true
-		parts.pop_front()
-	parts.append(p)
+func _nova(nome: String, pos: Vector2, vel: Vector2, vida: float, tam: float, cor: Color) -> P:
+	var p := P.new()
+	p.reg = REG[nome]
+	p.asp = p.reg.size.y / p.reg.size.x
+	p.pos = pos
+	p.vel = vel
+	p.vida = vida
+	p.tam = tam
+	p.c0 = cor
+	p.c1 = cor
+	p.fase = randf() * TAU
+	if parts.size() < MAX:
+		parts.append(p)
 	return p
 
 
-## Reanima um texto já existente (contador que cresce).
+static func _ang(dir: Vector2, spread: float) -> float:
+	return dir.angle() + randf_range(-spread, spread) if dir.length() > 0.01 else randf() * TAU
+
+
+# ---------------- peças e golpes ----------------
+
+## Peça que quebra: poucos cacos grandes que giram, um brilho curto e pó. `emp` = de onde veio a força.
+func quebra(pos: Vector2, cor: Color, emp := Vector2.ZERO, forca := 1.0) -> void:
+	var n := _n(5 + 2.5 * forca)
+	for i in n:
+		var a := (TAU * i / n) + randf_range(-0.5, 0.5)
+		var rap := randf()
+		var v := Vector2.from_angle(a) * lerpf(130, 560, rap * rap) * forca + emp * randf_range(0.3, 1.0) + Vector2(0, -170)
+		var p := _nova("caco%d" % (randi() % 4 + 1), pos + Vector2.from_angle(a) * 14.0, v, randf_range(0.42, 0.75), lerpf(31, 13, rap) * randf_range(0.8, 1.2), cor.lightened(randf_range(0.0, 0.3)))
+		p.rot = randf() * TAU
+		p.giro = randf_range(6, 16) * (1.0 if randf() < 0.5 else -1.0)
+		p.arr = 1.3
+		p.grav = 1900.0
+		p.t1 = 0.55
+		p.some = 0.25
+	var f := _nova("nucleo", pos, Vector2.ZERO, 0.13, 74.0 * minf(forca, 1.4), cor.lightened(0.5))
+	f.soma = true
+	f.t0 = 0.7
+	f.some = 0.8
+	var po := _nova("poeira", pos, emp * 0.15, 0.34, 46.0, Color(cor.lightened(0.5), 0.9))
+	po.rot = randf() * TAU
+	po.t0 = 0.4
+	po.t1 = 1.5
+	po.pico = 0.5
+	po.soma = true
+
+
+## Explosão: cacos, faíscas e fumaça da cor quente, tudo saindo do centro.
+func burst(pos: Vector2, color: Color, n := 14.0, speed := 280.0, size := 11.0, life := 0.6) -> void:
+	shards(pos, color, n * 0.35, speed * 1.1, size, life)
+	sparks(pos, color.lightened(0.4), n * 0.5, speed * 1.9, life * 0.6)
+	for i in _n(n * 0.12):
+		var p := _nova("poeira", pos, Vector2.ZERO, life * randf_range(0.6, 0.9), size * randf_range(6.0, 9.0), color.lightened(0.35))
+		p.rot = randf() * TAU
+		p.t0 = 0.3
+		p.t1 = 1.4
+		p.pico = 0.5
+		p.soma = true
+
+
+## Estilhaços com faces, espalhados num cone (dir zero = em volta).
+func shards(pos: Vector2, color: Color, n := 8.0, speed := 320.0, size := 9.0, life := 0.55, dir := Vector2.ZERO, spread := PI) -> void:
+	for i in _n(n):
+		var k := randf()
+		var v := Vector2.from_angle(_ang(dir, spread)) * speed * lerpf(0.35, 1.5, k * k) + Vector2(0, -120)
+		var p := _nova("caco%d" % (randi() % 4 + 1), pos, v, life * randf_range(0.8, 1.35), size * lerpf(2.3, 1.1, k) * randf_range(0.8, 1.2), color.lightened(randf_range(0.0, 0.3)))
+		p.rot = randf() * TAU
+		p.giro = randf_range(6, 16) * (1.0 if randf() < 0.5 else -1.0)
+		p.arr = 1.4
+		p.grav = 1700.0
+		p.t1 = 0.5
+		p.some = 0.25
+
+
+func sparks(pos: Vector2, color: Color, n := 8.0, speed := 520.0, life := 0.3, dir := Vector2.ZERO, spread := PI) -> void:
+	for i in _n(n):
+		var k := randf()
+		var p := _nova("faisca", pos, Vector2.from_angle(_ang(dir, spread)) * speed * lerpf(0.45, 1.6, k * k), life * randf_range(0.6, 1.3), randf_range(16, 34), Color(1, 0.98, 0.9))
+		p.c1 = color
+		p.estica = 0.0011
+		p.arr = 5.5
+		p.grav = 700.0
+		p.soma = true
+		p.some = 0.6
+
+
+## Penas (ou folhas) que caem virando no ar.
+func feathers(pos: Vector2, color: Color, n := 5.0, speed := 220.0, size := 12.0, life := 1.2, nome := "pena") -> void:
+	for i in _n(n):
+		var v := Vector2.from_angle(-PI / 2 + randf_range(-1.35, 1.35)) * speed * randf_range(0.5, 1.9)
+		var p := _nova("%s%d" % [nome, randi() % 2 + 1], pos, v, life * randf_range(0.9, 1.5), size * randf_range(1.5, 2.4), color.lightened(randf_range(0.0, 0.2)))
+		p.rot = randf() * TAU
+		p.giro = randf_range(-2.5, 2.5)
+		p.arr = 3.4
+		p.grav = 520.0
+		p.vira = randf_range(5.0, 9.0)
+		p.some = 0.3
+
+
+## Fumaça baixa que rola para os lados e se desfaz em fiapos.
+func dust(pos: Vector2, n := 6.0, spread := 60.0, size := 26.0, life := 0.7, color := Color(0.92, 0.86, 0.74, 0.55), up := 60.0) -> void:
+	for i in _n(minf(n, 14.0) * 0.8):
+		var a := randf() * TAU
+		var p := _nova("fumaca%d" % (randi() % 4 + 1), pos + Vector2(randf_range(-spread, spread) * 0.45, 0), Vector2(cos(a) * spread * 4.0, -absf(sin(a)) * up * 1.5), life * randf_range(0.8, 1.35), size * randf_range(0.9, 1.7), Color(color, minf(1.0, color.a * 1.5)))
+		p.rot = randf() * TAU
+		p.giro = randf_range(-1.1, 1.1)
+		p.arr = 4.2
+		p.grav = -40.0
+		p.t0 = 0.35
+		p.t1 = 1.45
+		p.pico = 0.45
+		p.some = 0.7
+
+
+func sparkles(pos: Vector2, color: Color, n := 8.0, radius := 30.0, life := 0.7) -> void:
+	for i in _n(n * 0.75):
+		var p := _nova("estrela", pos + Vector2.from_angle(randf() * TAU) * sqrt(randf()) * radius, Vector2(0, randf_range(-60, -10)), life * randf_range(0.45, 0.95), randf_range(16, 40), color)
+		p.t = -randf() * 0.25
+		p.t0 = 0.0
+		p.t1 = 0.0
+		p.pico = 0.3
+		p.giro = randf_range(-0.7, 0.7)
+		p.soma = true
+
+
+## Faíscas que são puxadas até `pos` (carga de um golpe).
+func converge(pos: Vector2, color: Color, n := 16.0, radius := 180.0, life := 0.45, _size := 7.0) -> void:
+	for i in _n(n):
+		var off := Vector2.from_angle(randf() * TAU) * radius * randf_range(0.55, 1.15)
+		var p := _nova("faisca", pos + off, Vector2.ZERO, life * randf_range(0.7, 1.0), randf_range(16, 30), color.lightened(0.3))
+		p.t = -randf() * life * 0.4
+		p.conv = true
+		p.de = pos + off
+		p.ate = pos
+		p.soma = true
+		p.t0 = 0.3
+		p.pico = 0.5
+		p.some = 0.12
+
+
+## Anel pincelado. Reserve para golpe grande: um por evento.
+func ring(pos: Vector2, color: Color, r1 := 90.0, _width := 10.0, life := 0.4, r0 := 8.0, achata := 1.0) -> void:
+	var fecha := r0 > r1
+	var p := _nova("anel", pos, Vector2.ZERO, life, maxf(r0, r1) * 1.33, color)
+	p.asp = achata
+	if achata > 0.95:
+		p.rot = randf() * TAU
+		p.giro = randf_range(-1.2, 1.2)
+	p.soma = true
+	if fecha:
+		p.t0 = 1.0
+		p.t1 = r1 / r0
+		p.pico = 0.01
+		p.some = 0.3
+	else:
+		p.t0 = clampf(r0 / r1, 0.16, 0.8)
+		p.pico = 0.9
+		p.some = 0.85
+
+
+func onda(pos: Vector2, raio: float, vida := 0.38) -> void:
+	if q() < 0.9 or not GameData.settings.flashes or is_instance_valid(_onda):
+		return
+	if _sh_onda == null:
+		_sh_onda = Shader.new()
+		_sh_onda.code = ONDA
+	_onda = ColorRect.new()
+	_onda.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_onda.size = Vector2(raio, raio) * 2.0
+	_onda.position = pos - Vector2(raio, raio)
+	var m := ShaderMaterial.new()
+	m.shader = _sh_onda
+	_onda.material = m
+	add_child(_onda)
+	move_child(_onda, 0)
+	var tw := _onda.create_tween()
+	tw.tween_method(func(v): m.set_shader_parameter("k", v), 0.0, 1.0, vida)
+	tw.tween_callback(_onda.queue_free)
+
+
+func glow_flash(pos: Vector2, color: Color, size := 80.0, life := 0.25) -> void:
+	var p := _nova("nucleo", pos, Vector2.ZERO, life, size * 1.5, color)
+	p.soma = true
+	p.t0 = 0.55
+	p.t1 = 1.15
+	p.pico = 0.25
+	p.some = 0.75
+
+
+# ---------------- fitas e raios ----------------
+
+## Rasgo de luz que corre de `o` até as duas pontas e se apaga de dentro para fora.
+func lance(o: Vector2, a: Vector2, b: Vector2, color: Color, width := 60.0, life := 0.42) -> void:
+	for fim in [a, b]:
+		if o.distance_to(fim) > 4.0:
+			lancas.append({"a": o, "b": fim, "t": 0.0, "life": life, "w": width, "color": color})
+
+
+func beam(a: Vector2, b: Vector2, color: Color, width := 34.0, life := 0.35) -> void:
+	lance((a + b) * 0.5, a, b, color, width * 1.6, life)
+
+
+func streak(a: Vector2, b: Vector2, color: Color, width := 10.0, life := 0.2) -> void:
+	lancas.append({"a": a, "b": b, "t": 0.0, "life": life, "w": width * 1.4, "color": color})
+
+
+func aim_line(a: Vector2, b: Vector2, color: Color, life := 0.5) -> void:
+	miras.append({"a": a, "b": b, "t": 0.0, "life": life, "color": color})
+
+
+func bolt(a: Vector2, b: Vector2, color: Color, life := 0.3, jag := 22.0) -> void:
+	var perp := (b - a).normalized().orthogonal()
+	for camada in 2:
+		var f := Fita.new()
+		f.preso = false
+		f.vida = life * (1.0 - 0.3 * camada)
+		f.larg = 34.0 - 20.0 * camada
+		f.cor = color if camada == 0 else Color(1, 1, 1, color.a)
+		for i in 9:
+			var k := i / 8.0
+			var j := 0.0 if i == 0 or i == 8 else randf_range(-1.0, 1.0) * jag * sin(k * PI)
+			f.pts.append(a.lerp(b, k) + perp * j)
+			f.ts.append(-0.01 * i * life)
+		fitas.append(f)
+
+
+# ---------------- textos ----------------
+
+## Texto flutuante: cada letra entra com a sua mola. Devolve o dicionário para quem quiser atualizar
+## (números que somam). glowc: brilho atrás; rot: inclinação.
+func text(pos: Vector2, txt: String, color: Color, size := 40, life := 0.95, vel := Vector2(0, -70), pop := 1.0, rot := 0.0, glowc := Color(0, 0, 0, 0)) -> Dictionary:
+	size = int(size * 1.12 + 5.0)
+	txt = tr(txt)
+	var tw := UiKit.bold_font().get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	if tw > 830.0:
+		size = int(size * 830.0 / tw)
+		tw = 830.0
+	pos.x = clampf(pos.x, 30.0 + tw * 0.5, 870.0 - tw * 0.5)
+	var p := {"pos": pos, "vel": vel, "t": 0.0, "life": life, "txt": txt, "sz": size, "color": color, "pop": pop, "rot": rot, "glowc": glowc, "pt": 0.0, "novo": true}
+	if texts.size() > 40:
+		texts[0]["gone"] = true
+		texts.pop_front()
+	texts.append(p)
+	return p
+
+
+## Reanima um texto já existente (contador que cresce): peteleco, não recria.
 func retext(p: Dictionary, txt: String, pop := 0.5, extend := 0.5) -> void:
 	p["txt"] = txt
-	p["pt"] = 0.0
+	if float(p["t"]) > 0.16:
+		p["pt"] = 0.0
+		p["novo"] = false
 	p["pop"] = pop
 	p["life"] = maxf(float(p["life"]), float(p["t"]) + extend)
 
@@ -196,8 +401,10 @@ func text_alive(p: Dictionary) -> bool:
 	return not p.is_empty() and not p.has("gone") and float(p["t"]) < float(p["life"]) * 0.7
 
 
+# ---------------- projéteis ----------------
+
 ## Projétil que viaja em arco até o alvo e chama cb ao chegar.
-## style: 0 = orbe brilhante, 1 = flecha, 2 = flecha gigante (Disparo Certeiro), 3 = flecha caindo (chuva)
+## style: 0 = bola de luz, 1 = flecha, 2 = flecha gigante (Disparo Certeiro), 3 = flecha caindo (chuva)
 func orb(from: Vector2, to: Vector2, color: Color, delay: float, dur: float, cb: Callable, style := 0, size := 12.0, arc := -1.0) -> void:
 	var mid := (from + to) * 0.5
 	var perp := (to - from).normalized().orthogonal()
@@ -206,265 +413,308 @@ func orb(from: Vector2, to: Vector2, color: Color, delay: float, dur: float, cb:
 	var ctrl := mid + perp * arc + Vector2(0, -minf(160.0, from.distance_to(to) * 0.25))
 	if style == 3:
 		ctrl = mid
-	orbs.append({"from": from, "ctrl": ctrl, "to": to, "t": -delay, "dur": dur, "color": color, "cb": cb, "style": style, "sz": size, "pos": from, "prev": from, "emit": 0.0, "trail": PackedVector2Array()})
+	var f := Fita.new()
+	f.cor = Color(color, 0.9)
+	f.larg = size * [2.4, 2.2, 7.0, 2.2][style]
+	f.vida = [0.20, 0.15, 0.30, 0.14][style]
+	fitas.append(f)
+	orbs.append({"from": from, "ctrl": ctrl, "to": to, "t": -delay, "dur": dur, "color": color, "cb": cb, "style": style, "sz": size, "pos": from, "prev": from, "emit": 0.0, "fita": f})
 
 
 func clear_all() -> void:
-	for p in parts:
+	for p in texts:
 		p["gone"] = true
+	texts.clear()
 	parts.clear()
 	orbs.clear()
+	fitas.clear()
+	lancas.clear()
+	miras.clear()
 
 
 # ---------------- simulação ----------------
 
 func _process(delta: float) -> void:
+	# na parada de impacto o mundo quase congela, mas a faísca do golpe continua viva
+	var dt := delta
+	var rel := Engine.time_scale / maxf(0.00001, GameData.base_time_scale)
+	if rel < 0.2:
+		dt = delta / rel * 0.35
 	var i := parts.size() - 1
 	while i >= 0:
-		var p: Dictionary = parts[i]
-		p.t += delta
-		if p.t >= p.life:
-			if p.ty == TEXT:
-				p["gone"] = true
+		var p := parts[i]
+		p.t += dt
+		if p.t >= p.vida:
 			parts[i] = parts[parts.size() - 1]
 			parts.pop_back()
-		elif p.t >= 0.0:
-			var ty: int = p.ty
-			if ty == CONV:
-				var f: float = p.t / p.life
-				var e := f * f * f
-				p.pos = (p.from as Vector2).lerp(p.to, e)
+		elif p.t > 0.0:
+			if p.conv:
+				var f := p.t / p.vida
+				p.pos = p.de.lerp(p.ate, f * f * f)
 			else:
-				var v: Vector2 = p.vel
-				v *= maxf(0.0, 1.0 - p.drag * delta)
-				v.y += p.grav * delta
-				if ty == FEATHER:
-					v.x += sin(p.t * 7.0 + p.ph) * 260.0 * delta
-					v.y = minf(v.y, 90.0)
-				p.vel = v
-				p.pos += v * delta
-				if p.has("rot") and ty != TEXT:
-					p.rot += p.rv * delta
-				if ty == TEXT:
-					p.pt += delta
+				if p.arr > 0.0:
+					p.vel *= exp(-p.arr * dt)
+				p.vel.y += p.grav * dt
+				if p.vira > 0.0:
+					p.vel.x += cos(p.t * p.vira + p.fase) * 340.0 * dt
+				p.pos += p.vel * dt
+				p.rot += p.giro * dt
 		i -= 1
-	var trail_len := 7 if q() < 0.5 else (10 if q() < 1.2 else 13)
+	for lista in [lancas, miras]:
+		for k in range(lista.size() - 1, -1, -1):
+			lista[k]["t"] += dt
+			if lista[k]["t"] >= lista[k]["life"]:
+				lista.remove_at(k)
+	for k in range(texts.size() - 1, -1, -1):
+		var p: Dictionary = texts[k]
+		p["t"] += delta
+		p["pt"] += delta
+		p["vel"] *= maxf(0.0, 1.0 - 2.2 * delta)
+		p["pos"] += p["vel"] * delta
+		if p["t"] >= p["life"]:
+			p["gone"] = true
+			texts.remove_at(k)
+	_voa(delta)
+	for k in range(fitas.size() - 1, -1, -1):
+		var f := fitas[k]
+		var fora := 0
+		for j in f.ts.size():
+			f.ts[j] += dt
+			if f.ts[j] > f.vida:
+				fora = j + 1
+		if fora > 0:
+			f.pts = f.pts.slice(fora)
+			f.ts = f.ts.slice(fora)
+		if not f.preso and f.pts.size() < 2:
+			fitas.remove_at(k)
+	luz.queue_redraw()
+	lote.queue_redraw()
+	text_layer.queue_redraw()
+
+
+func _voa(delta: float) -> void:
 	var j := orbs.size() - 1
 	while j >= 0:
 		var o: Dictionary = orbs[j]
 		o.t += delta
 		if o.t >= 0.0:
 			var f := clampf(o.t / o.dur, 0.0, 1.0)
-			var e := f * f * (1.6 - 0.6 * f)
+			# sai rápida da corda e ganha peso no fim; a chuva só acelera
+			var e := f * (0.72 + 0.28 * f)
 			if o.style == 3:
 				e = f * f
+			elif o.style == 0:
+				e = f * f * (1.6 - 0.6 * f)
 			var a: Vector2 = o.from
 			var c: Vector2 = o.ctrl
 			var b: Vector2 = o.to
 			o.prev = o.pos
 			o.pos = a * (1 - e) * (1 - e) + c * 2.0 * (1 - e) * e + b * e * e
-			var tr: PackedVector2Array = o.trail
-			tr.append(o.pos)
-			if tr.size() > trail_len:
-				tr.remove_at(0)
-			o.trail = tr
+			(o.fita as Fita).ponto(o.pos)
 			o.emit += delta
-			var rate := (0.016 if o.style == 0 else 0.045) / q()
-			if o.style == 2:
-				rate = 0.012 / q()
+			var rate: float = [0.05, 0.06, 0.016, 0.07][o.style] / q()
 			while o.emit > rate:
 				o.emit -= rate
-				var col: Color = o.color
-				if o.style == 0:
-					_add({"ty": DOT, "pos": o.pos + Vector2(randf_range(-3, 3), randf_range(-3, 3)), "vel": Vector2.ZERO, "t": 0.0, "life": 0.28, "sz": o.sz * 0.9, "color": col, "drag": 0.0, "grav": 0.0})
-				elif o.style == 2:
-					_add({"ty": DOT, "pos": o.pos + Vector2(randf_range(-6, 6), randf_range(-6, 6)), "vel": Vector2.ZERO, "t": 0.0, "life": 0.5, "sz": o.sz * 2.0, "color": col, "drag": 0.0, "grav": 0.0})
-					_add({"ty": STAR, "pos": o.pos + Vector2(randf_range(-20, 20), randf_range(-20, 20)), "vel": Vector2(randf_range(-40, 40), randf_range(-60, 20)), "t": 0.0, "life": 0.45, "sz": randf_range(7.0, 12.0), "color": Color(1, 0.92, 0.6), "drag": 1.5, "grav": 0.0})
-				else:
-					_add({"ty": STAR, "pos": o.pos + Vector2(randf_range(-4, 4), randf_range(-4, 4)), "vel": Vector2.ZERO, "t": 0.0, "life": 0.25, "sz": randf_range(4.0, 7.0), "color": col.lightened(0.4), "drag": 0.0, "grav": 0.0})
+				var p := _nova("estrela" if randf() < 0.4 else "faisca", o.pos + Vector2(randf_range(-8, 8), randf_range(-8, 8)) * (2.0 if o.style == 2 else 1.0), Vector2(randf_range(-50, 50), randf_range(-70, 20)), 0.3, randf_range(9, 16) * (1.6 if o.style == 2 else 1.0), (o.color as Color).lightened(0.4))
+				p.soma = true
+				p.t1 = 0.0
+				p.rot = randf() * TAU
 			if f >= 1.0:
+				(o.fita as Fita).preso = false
 				orbs[j] = orbs[orbs.size() - 1]
 				orbs.pop_back()
 				var cb: Callable = o.cb
 				if cb.is_valid():
 					cb.call()
 		j -= 1
-	norm_layer.queue_redraw()
-	add_layer.queue_redraw()
-	text_layer.queue_redraw()
 
 
 # ---------------- desenho ----------------
 
-func _draw_norm() -> void:
+func _quad(nome: String, pos: Vector2, ang: float, hx: float, hy: float, cor: Color) -> void:
+	lote.draw_set_transform(pos, ang, Vector2.ONE)
+	lote.draw_texture_rect_region(atlas, Rect2(-hx, -hy, hx * 2.0, hy * 2.0), REG[nome], cor)
+
+
+func _draw_lote() -> void:
 	for p in parts:
 		if p.t < 0.0:
 			continue
-		var ty: int = p.ty
-		if ty == SHARD:
-			var k: float = 1.0 - p.t / p.life
-			var s: float = p.sz * (0.4 + 0.6 * k)
-			if s < 1.0:
-				continue
-			var rot: float = p.rot
-			var pts := PackedVector2Array([
-				p.pos + Vector2(s, 0).rotated(rot), p.pos + Vector2(0, s * 0.55).rotated(rot),
-				p.pos + Vector2(-s * 0.8, 0).rotated(rot), p.pos + Vector2(0, -s * 0.55).rotated(rot)])
-			var c: Color = p.color
-			c.a *= minf(1.0, k * 2.0)
-			norm_layer.draw_colored_polygon(pts, c)
-		elif ty == FEATHER:
-			var k: float = 1.0 - p.t / p.life
-			var s: float = p.sz
-			var rot: float = p.rot + sin(p.t * 7.0 + p.ph) * 0.6
-			var d := Vector2.from_angle(rot)
-			var nn := d.orthogonal()
-			var c: Color = p.color
-			c.a *= minf(1.0, k * 2.5)
-			var pts := PackedVector2Array([p.pos + d * s, p.pos + nn * s * 0.32, p.pos - d * s * 0.9, p.pos - nn * s * 0.32])
-			norm_layer.draw_colored_polygon(pts, c)
-			norm_layer.draw_line(p.pos - d * s * 1.1, p.pos + d * s * 0.9, Color(1, 1, 1, c.a * 0.55), 1.2, true)
-		elif ty == PUFF:
-			var k: float = 1.0 - p.t / p.life
-			var f: float = p.t / p.life
-			var s: float = p.sz * (0.5 + f * 0.9)
-			var c: Color = p.color
-			c.a *= k * minf(1.0, f * 6.0)
-			norm_layer.draw_texture_rect(glow, Rect2(p.pos - Vector2(s, s), Vector2(s, s) * 2.0), false, c)
-	for o in orbs:
-		if o.t < 0.0 or o.style == 0:
+		var k := p.t / p.vida
+		var s: float
+		if k < p.pico:
+			var u := 1.0 - k / p.pico
+			s = lerpf(p.t0, 1.0, 1.0 - u * u * u)
+		else:
+			s = lerpf(1.0, p.t1, (k - p.pico) / (1.0 - p.pico))
+		var c := p.c0.lerp(p.c1, k)
+		if k > 1.0 - p.some:
+			var f := (1.0 - k) / p.some
+			c.a *= f * f * (3.0 - 2.0 * f)
+		if c.a < 0.004 or s < 0.01:
 			continue
-		var dir: Vector2 = (o.pos - o.prev)
-		var ang := dir.angle() if dir.length() > 0.01 else ((o.to - o.from) as Vector2).angle()
-		var sc := 1.0 if o.style == 1 else (2.6 if o.style == 2 else 1.3)
-		_draw_arrow(o.pos, ang, sc, o.color)
-
-
-func _draw_arrow(pos: Vector2, ang: float, sc: float, col: Color) -> void:
-	var d := Vector2.from_angle(ang)
-	var n := d.orthogonal()
-	var tail := pos - d * 46.0 * sc
-	norm_layer.draw_line(tail, pos, Color("7a5230"), 4.0 * sc, true)
-	norm_layer.draw_colored_polygon(PackedVector2Array([pos + d * 14.0 * sc, pos - d * 4.0 * sc + n * 7.0 * sc, pos - d * 4.0 * sc - n * 7.0 * sc]), Color("d9dde3"))
-	for k in 2:
-		var b := tail + d * (4.0 + k * 7.0) * sc
-		norm_layer.draw_line(b, b - d * 9.0 * sc + n * 7.0 * sc, col, 3.0 * sc, true)
-		norm_layer.draw_line(b, b - d * 9.0 * sc - n * 7.0 * sc, col, 3.0 * sc, true)
-
-
-func _draw_add() -> void:
-	for p in parts:
-		if p.t < 0.0:
-			continue
-		var k: float = 1.0 - p.t / p.life
-		var c: Color = p.color
-		match int(p.ty):
-			DOT:
-				var s: float = p.sz * (k if not p.has("grow") else (0.6 + (1.0 - k) * 0.8))
-				c.a *= k
-				add_layer.draw_texture_rect(glow, Rect2(p.pos - Vector2(s, s), Vector2(s, s) * 2.0), false, c)
-			SPARK:
-				c.a *= k
-				add_layer.draw_line(p.pos, p.pos - p.vel * 0.035, c, 3.0, true)
-			RING:
-				var f: float = 1.0 - pow(k, 2.2)
-				var r: float = lerpf(p.r0, p.r1, f)
-				c.a *= k
-				add_layer.draw_arc(p.pos, r, 0, TAU, 56, c, maxf(1.0, p.w * k), true)
-			BEAM:
-				var w: float = p.w * (0.3 + 0.7 * k)
-				c.a *= k
-				add_layer.draw_line(p.pos, p.b, c, w, true)
-				add_layer.draw_line(p.pos, p.b, Color(1, 1, 1, k), w * 0.3, true)
-			BOLT:
-				c.a *= k
-				add_layer.draw_polyline(p.pts, c, 6.0 * k + 1.0, true)
-				add_layer.draw_polyline(p.pts, Color(1, 1, 1, k), 2.0, true)
-			STAR:
-				var tw := sin((p.t / p.life) * PI)
-				var s: float = p.sz * tw
-				c.a *= tw
-				if s < 1.5:
-					continue
-				var pts := PackedVector2Array()
-				for i in 8:
-					var rr := s if i % 2 == 0 else s * 0.28
-					var a: float = TAU * i / 8.0 + p.t * 2.0
-					pts.append(p.pos + Vector2(cos(a), sin(a)) * rr)
-				add_layer.draw_colored_polygon(pts, c)
-				add_layer.draw_texture_rect(glow, Rect2(p.pos - Vector2(s, s), Vector2(s, s) * 2.0), false, Color(c, c.a * 0.6))
-			CONV:
-				var f: float = p.t / p.life
-				var s: float = p.sz * (0.5 + f * 0.8)
-				c.a *= minf(1.0, f * 4.0)
-				var back: Vector2 = (p.from as Vector2).lerp(p.to, maxf(0.0, pow(f, 3.0) - 0.08))
-				add_layer.draw_line(back, p.pos, Color(c, c.a * 0.6), s * 0.6, true)
-				add_layer.draw_texture_rect(glow, Rect2(p.pos - Vector2(s, s), Vector2(s, s) * 2.0), false, c)
-			AIM:
-				var f: float = p.t / p.life
-				var a: Vector2 = p.pos
-				var b: Vector2 = p.b
-				var dl := a.distance_to(b)
-				var dir := (b - a) / maxf(1.0, dl)
-				var alpha := minf(1.0, f * 5.0) * k
-				var dash := 26.0
-				var off := fmod(p.t * 260.0, dash * 2.0)
-				var x := -dash * 2.0 + off
-				while x < dl:
-					var s0 := maxf(0.0, x)
-					var s1 := minf(dl, x + dash)
-					if s1 > s0:
-						add_layer.draw_line(a + dir * s0, a + dir * s1, Color(c, alpha * 0.9), 4.0, true)
-					x += dash * 2.0
-				add_layer.draw_arc(b, 34.0 - 10.0 * f, 0, TAU, 32, Color(c, alpha), 3.0, true)
-				add_layer.draw_line(b + Vector2(-46, 0), b + Vector2(-22, 0), Color(c, alpha), 3.0, true)
-				add_layer.draw_line(b + Vector2(22, 0), b + Vector2(46, 0), Color(c, alpha), 3.0, true)
-				add_layer.draw_line(b + Vector2(0, -46), b + Vector2(0, -22), Color(c, alpha), 3.0, true)
-				add_layer.draw_line(b + Vector2(0, 22), b + Vector2(0, 46), Color(c, alpha), 3.0, true)
-			TEXT:
-				var gc: Color = p.glowc
-				if gc.a > 0.01:
-					var f: float = p.t / p.life
-					var a := 1.0 if f < 0.65 else 1.0 - (f - 0.65) / 0.35
-					var s: float = float(p.sz) * (1.3 + 0.4 * maxf(0.0, 1.0 - p.pt / 0.2))
-					add_layer.draw_texture_rect(glow, Rect2(p.pos - Vector2(s * 1.6, s * 0.9), Vector2(s * 3.2, s * 1.8)), false, Color(gc, gc.a * a))
+		if p.soma:
+			c.a = -c.a
+		var hx := p.tam * s
+		var hy := hx * p.asp
+		var ang := p.rot
+		if p.conv:
+			ang = (p.ate - p.de).angle()
+			hx *= 0.6 + k * 1.4
+		elif p.estica > 0.0:
+			ang = p.vel.angle()
+			hx *= 0.35 + p.vel.length() * p.estica
+		if p.vira > 0.0:
+			hy *= 0.25 + 0.75 * absf(sin(p.t * p.vira * 0.8 + p.fase))
+		lote.draw_set_transform(p.pos, ang, Vector2.ONE)
+		lote.draw_texture_rect_region(atlas, Rect2(-hx, -hy, hx * 2.0, hy * 2.0), p.reg, c)
+	for m in miras:
+		_draw_mira(m)
 	for o in orbs:
 		if o.t < 0.0:
 			continue
-		# rastro em fita afinando
-		var tr: PackedVector2Array = o.trail
-		var nt := tr.size()
-		if nt >= 2:
-			var base_w: float = o.sz * (0.9 if o.style == 0 else (0.75 if o.style != 2 else 1.6))
-			var col: Color = o.color
-			for i in range(1, nt):
-				var f := float(i) / (nt - 1)
-				add_layer.draw_line(tr[i - 1], tr[i], Color(col, 0.55 * f), maxf(1.0, base_w * f), true)
-			if o.style != 0:
-				for i in range(maxi(1, nt - 4), nt):
-					add_layer.draw_line(tr[i - 1], tr[i], Color(1, 1, 1, 0.5), maxf(1.0, base_w * 0.3), true)
-		var s: float = o.sz * (1.6 if o.style == 0 else (1.0 if o.style != 2 else 3.0))
-		add_layer.draw_texture_rect(glow, Rect2(o.pos - Vector2(s, s) * 1.6, Vector2(s, s) * 3.2), false, o.color)
+		var col: Color = o.color
 		if o.style == 0:
-			add_layer.draw_texture_rect(glow, Rect2(o.pos - Vector2(s, s) * 0.6, Vector2(s, s) * 1.2), false, Color(1, 1, 1, 0.9))
+			var s: float = o.sz * 3.0
+			_quad("nucleo", o.pos, 0.0, s, s, Color(col, -0.95))
+			_quad("nucleo", o.pos, 0.0, s * 0.5, s * 0.5, Color(1, 1, 1, -0.95))
+			continue
+		var dir: Vector2 = o.pos - o.prev
+		var ang := dir.angle() if dir.length() > 0.01 else ((o.to - o.from) as Vector2).angle()
+		var hx: float = 40.0 * [1.0, 1.0, 2.7, 1.25][o.style]
+		if o.style == 2:
+			_quad("nucleo", o.pos, 0.0, 150, 150, Color(col, -0.8))
+		# a ponta da flecha fica na posição do projétil
+		var centro: Vector2 = o.pos - Vector2.from_angle(ang) * hx * 0.7
+		_quad("flecha", centro, ang, hx, hx * 96.0 / 512.0, Color.WHITE)
+		_quad("flecha_pena", centro - Vector2.from_angle(ang) * hx * (1.0 - 170.0 / 512.0), ang, hx * 170.0 / 512.0, hx * 96.0 / 512.0, col.lightened(0.25))
+	lote.draw_set_transform(Vector2.ZERO)
+
+
+## Mira: riscos que correm até o alvo e um anel que fecha em cima dele.
+func _draw_mira(m: Dictionary) -> void:
+	var a: Vector2 = m["a"]
+	var b: Vector2 = m["b"]
+	var f: float = m["t"] / m["life"]
+	var al := minf(1.0, f * 5.0) * minf(1.0, (1.0 - f) * 4.0)
+	var c := Color(m["color"], -al)
+	var dl := a.distance_to(b)
+	var d := (b - a) / maxf(1.0, dl)
+	var x := fmod(m["t"] * 420.0, 58.0)
+	while x < dl - 40.0:
+		_quad("faisca", a + d * x, d.angle(), 24, 7, Color(c, c.a * smoothstep(0.0, 90.0, x)))
+		x += 58.0
+	var r := lerpf(110.0, 56.0, 1.0 - pow(1.0 - f, 3.0))
+	_quad("anel", b, m["t"] * 2.4, r, r, c)
+	for i in 4:
+		var u := Vector2.from_angle(TAU * i / 4.0 + m["t"] * 1.2)
+		_quad("faisca", b + u * r * 1.05, u.angle() + PI, 20, 6, c)
+
+
+func _draw_luz() -> void:
+	var v := PackedVector2Array()
+	var uv := PackedVector2Array()
+	var cs := PackedColorArray()
+	var ix := PackedInt32Array()
+	for r in fitas:
+		var n := r.pts.size()
+		if n < 2:
+			continue
+		var b := v.size()
+		for i in n:
+			var a := r.pts[maxi(i - 1, 0)]
+			var c := r.pts[mini(i + 1, n - 1)]
+			var nn := (c - a).normalized().orthogonal()
+			var f := float(i) / (n - 1)
+			var idade := clampf(1.0 - r.ts[i] / r.vida, 0.0, 1.0)
+			var w := r.larg * 0.5 * pow(f if r.preso or r.ts[0] > 0.0 else 1.0, 0.7) * (0.35 + 0.65 * idade)
+			v.append(r.pts[i] + nn * w)
+			v.append(r.pts[i] - nn * w)
+			uv.append(Vector2(f, 0.0))
+			uv.append(Vector2(f, 1.0))
+			var col := r.cor.lerp(Color(1, 1, 1, r.cor.a), f * f * 0.65)
+			col.a *= sqrt(f) * idade
+			cs.append(col)
+			cs.append(col)
+			if i > 0:
+				var k := b + i * 2
+				ix.append_array([k - 2, k - 1, k, k - 1, k + 1, k])
+	for l in lancas:
+		var k: float = l["t"] / l["life"]
+		var ponta := 1.0 - pow(1.0 - minf(1.0, k / 0.42), 2.2)
+		var cauda := smoothstep(0.30, 1.0, k)
+		var a: Vector2 = l["a"]
+		var d: Vector2 = l["b"] - a
+		var nn := d.normalized().orthogonal()
+		for camada in 2:
+			var b := v.size()
+			for i in 11:
+				var f := i / 10.0
+				var u := lerpf(cauda, ponta, f)
+				# gordo atrás da ponta, afinando para a cauda
+				var perfil := pow(f, 0.55) * (1.0 - pow(f, 9.0) * 0.85)
+				var w: float = l["w"] * 0.5 * perfil * (1.0 - 0.55 * k) * (1.0 if camada == 0 else 0.42)
+				var p := a + d * u
+				v.append(p + nn * w)
+				v.append(p - nn * w)
+				uv.append(Vector2(f, 0.0))
+				uv.append(Vector2(f, 1.0))
+				var col: Color = l["color"] if camada == 0 else Color(1, 1, 0.94, l["color"].a)
+				col.a *= (0.25 + 0.75 * f) * (1.0 - k * k)
+				cs.append(col)
+				cs.append(col)
+				if i > 0:
+					var q0 := b + i * 2
+					ix.append_array([q0 - 2, q0 - 1, q0, q0 - 1, q0 + 1, q0])
+	if ix.size() >= 3:
+		RenderingServer.canvas_item_add_triangle_array(luz.get_canvas_item(), ix, v, cs, uv, PackedInt32Array(), PackedFloat32Array(), fita_tex.get_rid())
+	# halo atrás de textos especiais
+	var g := Art.tex("fx_atlas")
+	for p in texts:
+		var gc: Color = p["glowc"]
+		if gc.a > 0.01:
+			var a := 1.0 - smoothstep(0.65, 1.0, p["t"] / p["life"])
+			var s: float = float(p["sz"]) * 1.5
+			luz.draw_texture_rect_region(g, Rect2(p["pos"] - Vector2(s * 2.6, s * 1.5), Vector2(s * 5.2, s * 3.0)), REG["nucleo"], Color(gc, gc.a * a))
 
 
 func _draw_text() -> void:
-	for p in parts:
-		if p.ty != TEXT or p.t < 0.0:
-			continue
-		var f: float = p.t / p.life
-		var pt: float = p.pt
-		var s: float = 1.0 + float(p.pop) * 0.9 * maxf(0.0, 1.0 - pt / 0.14)
-		if pt < 0.06:
-			s = lerpf(0.3 if p.t < 0.06 else 1.0, 1.0 + float(p.pop) * 0.9, pt / 0.06)
-		var a := 1.0 if f < 0.65 else 1.0 - (f - 0.65) / 0.35
-		var size: int = p.sz
-		var w := font.get_string_size(p.txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-		text_layer.draw_set_transform(p.pos, float(p.rot), Vector2(s, s))
-		var origin := Vector2(-w * 0.5, size * 0.35)
-		text_layer.draw_string_outline(font, origin, p.txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size, maxi(4, size / 6), Color(0.05, 0.03, 0.02, 0.85 * a))
-		var c: Color = p.color
-		c.a *= a
-		text_layer.draw_string(font, origin, p.txt, HORIZONTAL_ALIGNMENT_LEFT, -1, size, c)
-	text_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	if texts.is_empty():
+		return
+	var font := UiKit.bold_font()
+	for p in texts:
+		var f: float = p["t"] / p["life"]
+		var a := 1.0 - smoothstep(0.70, 1.0, f)
+		var size: int = p["sz"]
+		var s: String = p["txt"]
+		var n := s.length()
+		var ws := PackedFloat32Array()
+		var tot := 0.0
+		for i in n:
+			var w := font.get_string_size(s[i], HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+			ws.append(w)
+			tot += w
+		var passo := minf(0.022, 0.16 / maxf(1.0, n))
+		var pop: float = p["pop"]
+		var rot: float = p["rot"]
+		# duas passadas: contorno de todas as letras, depois o miolo (nenhuma corta a vizinha)
+		for passada in 2:
+			var x := -tot * 0.5
+			for i in n:
+				var u: float = p["pt"] - i * passo if p["novo"] else p["pt"]
+				var e := 1.0
+				if p["novo"]:
+					e = 0.0 if u <= 0.0 else 1.0 - exp(-13.0 * u) * cos(30.0 * u) * 0.85
+				else:
+					e = 1.0 + pop * 0.42 * exp(-11.0 * u) * cos(26.0 * u)
+				if e > 0.02:
+					var c := Vector2(x + ws[i] * 0.5, 0).rotated(rot)
+					text_layer.draw_set_transform(p["pos"] + c, rot + (e - 1.0) * 0.22 * (1.0 if i % 2 == 0 else -1.0), Vector2(2.0 - e if e > 1.0 else e, e))
+					var o := Vector2(-ws[i] * 0.5, size * 0.34)
+					if passada == 0:
+						text_layer.draw_string_outline(font, o + Vector2(0, size * 0.06), s[i], HORIZONTAL_ALIGNMENT_LEFT, -1, size, maxi(8, size / 5), Color(0.13, 0.06, 0.08, a))
+					else:
+						var bate := 1.0 - smoothstep(0.0, 0.10, u)
+						text_layer.draw_string(font, o, s[i], HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color((p["color"] as Color).lerp(Color.WHITE, bate), a))
+				x += ws[i]
+	text_layer.draw_set_transform(Vector2.ZERO)

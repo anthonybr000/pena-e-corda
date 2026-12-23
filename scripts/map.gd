@@ -10,21 +10,25 @@ const Fx = preload("res://scripts/fx.gd")
 const Dialog = preload("res://scripts/dialog.gd")
 const Actor = preload("res://scripts/actor.gd")
 const Meta = preload("res://scripts/meta.gd")
-const BoosterPicker = preload("res://scripts/booster_picker.gd")
+const Unlocks = preload("res://scripts/unlocks.gd")
+const Guide = preload("res://scripts/guide.gd")
+const Lives = preload("res://scripts/lives.gd")
+const Art = preload("res://scripts/art.gd")
 
 const REGION_NAMES := ["Pedravale", "Bosque das Bétulas", "Colina dos Uivos"]
 const Lay = preload("res://scripts/lay.gd")
 const STEP := 172.0        # distância vertical entre fases
 const NODE_S := 1.45       # escala do desenho dos nós
-const HEAD_H := 146.0
+const HEAD_H := 104.0
 const FOOT_H := 150.0
 
-var TOP_H := 146.0
+var TOP_H := 104.0
 var map_h := 5600.0
 var cam := 0.0             # rolagem (0 = alto do mapa)
 var cam_v := 0.0
 var world: Node2D
 var ground: Node2D
+var trees: Node2D
 var pressing := false
 var press_pos := Vector2.ZERO
 var moved := 0.0
@@ -44,7 +48,9 @@ var fx: Node2D
 var ui: CanvasLayer
 var popup: Control
 var popup_play: Button
-var hp_bar
+var life_lbl: Label
+var life_clock: Label
+var bau_btn: Button
 var coin_lbl: Label
 var mats_box: HBoxContainer
 var drawer: Node2D
@@ -79,8 +85,29 @@ func _ready() -> void:
 	world = Node2D.new()
 	add_child(world)
 	ground = Node2D.new()
+	ground.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
 	world.add_child(ground)
 	ground.draw.connect(_draw_ground)
+	# trilha de terra: sombra e fita texturizada que repete
+	for camada in 2:
+		var ln := Line2D.new()
+		ln.points = path_pts
+		ln.width = 64.0
+		ln.joint_mode = Line2D.LINE_JOINT_ROUND
+		ln.begin_cap_mode = Line2D.LINE_CAP_ROUND
+		ln.end_cap_mode = Line2D.LINE_CAP_ROUND
+		if camada == 0:
+			ln.position = Vector2(0, 7)
+			ln.default_color = Color(0, 0, 0, 0.2)
+			ln.width = 58.0
+		else:
+			ln.texture = Art.tex("trilha")
+			ln.texture_mode = Line2D.LINE_TEXTURE_TILE
+			ln.texture_repeat = CanvasItem.TEXTURE_REPEAT_ENABLED
+		world.add_child(ln)
+	trees = Node2D.new()
+	world.add_child(trees)
+	trees.draw.connect(_draw_trees)
 	drawer = Node2D.new()
 	world.add_child(drawer)
 	drawer.draw.connect(_draw_map)
@@ -110,7 +137,22 @@ func _ready() -> void:
 	if params.get("story", "") == "end":
 		_show_story("end")
 	else:
-		_check_region_intro(unl if unl > 0 else cur)
+		_arrive(unl, cur)
+
+
+## Chegada ao mapa, em ordem: bandeira da região, novidades e, se for o caso, a janela da próxima fase.
+func _arrive(unl: int, cur: int) -> void:
+	await _check_region_intro(unl if unl > 0 else cur)
+	if unl > 0:
+		await get_tree().create_timer(1.5).timeout
+		if popup == null and is_inside_tree():
+			await _show_news(unl)
+	if not is_inside_tree() or popup != null:
+		return
+	var o := int(params.get("open", 0))
+	if o > 0 and not main.switching:
+		_open_stage(o)
+	else:
 		_maybe_tip()
 
 
@@ -226,24 +268,26 @@ func _tap(i: int) -> void:
 		_open_stage(n)
 	else:
 		Sfx.play("nope", 1.0, -6.0)
-		fx.text(nodes[i] + Vector2(0, -90), "Vença a fase %d primeiro" % GameData.unlocked, Color(1, 0.92, 0.85), 26, 1.3)
+		fx.text(nodes[i] + Vector2(0, -90), tr("Vença a fase %d primeiro") % GameData.unlocked, Color(1, 0.92, 0.85), 26, 1.3)
 
 
 # ---------------- desenho ----------------
 
-func _band_poly(y0: float, y1: float, phase: float, c0: Color, c1: Color) -> void:
+func _band_poly(y0: float, y1: float, phase: float, tom: Color, tx) -> void:
 	var pts := PackedVector2Array()
-	var cols := PackedColorArray()
+	var uvs := PackedVector2Array()
 	var steps := 32
 	for i in steps + 1:
 		var x := 900.0 * i / steps
 		pts.append(Vector2(x, y0 + sin(x * 0.006 + phase) * 14.0 + sin(x * 0.017 + phase * 2.0) * 6.0))
-		cols.append(c0)
 	pts.append(Vector2(900, y1))
-	cols.append(c1)
 	pts.append(Vector2(0, y1))
-	cols.append(c1)
-	ground.draw_polygon(pts, cols)
+	for p in pts:
+		uvs.append(p / 512.0)
+	if tx == null:
+		ground.draw_colored_polygon(pts, tom)
+	else:
+		ground.draw_colored_polygon(pts, tom, uvs, tx)
 
 
 ## Fronteira (y) entre a região r e a de baixo; a região 2 vai até o alto do mapa.
@@ -261,48 +305,63 @@ func _region_at(y: float) -> int:
 	return 2
 
 
-## Parte parada do mapa (regiões, árvores, placas, trilha): desenhada uma vez só.
+## Parte parada do mapa: chão de cada região com textura e borda ondulada.
 func _draw_ground() -> void:
-	var d := ground
-	var bands := [[Color("8ccb72"), Color("5f9f52")], [Color("d3ae62"), Color("9a7a3e")], [Color("4a4268"), Color("2b2742")]]
 	for r in [2, 1, 0]:
 		var y0 := _region_top(r)
 		var y1: float = map_h + 40.0 if r == 0 else _region_top(r - 1) + 60.0
 		if r < 2:
-			_band_poly(y0 - 8.0, y1, r * 1.7, Color(0, 0, 0, 0.18), Color(0, 0, 0, 0.18))
-		_band_poly(y0, y1, r * 1.7, bands[r][0], bands[r][1])
+			_band_poly(y0 - 12.0, y1, r * 1.7, Color(0, 0, 0, 0.16), null)
+		_band_poly(y0, y1, r * 1.7, Color.WHITE, Art.tex("chao%d" % r))
+
+
+## Árvores, moitas, pedras e placas, de trás para a frente.
+func _draw_trees() -> void:
+	var d := trees
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 42
-	for i in 330:
-		var p := Vector2(rng.randf() * 900, rng.randf_range(40, map_h))
-		var sz := rng.randf_range(1.05, 1.7)
-		var close := false
-		for k in range(0, path_pts.size(), 3):
-			if p.distance_to(path_pts[k]) < 104 or (p + Vector2(0, -60)).distance_to(path_pts[k]) < 104:
-				close = true
-				break
-		if close or _in_sign(p):
-			continue
+	var itens := []
+	var tipos := [
+		[["v_arvore", 150.0], ["v_moita", 78.0], ["v_arvore", 176.0], ["v_flores", 60.0], ["v_moita", 92.0], ["v_pedra", 56.0]],
+		[["v_betula", 150.0], ["v_betula", 180.0], ["v_betula", 128.0], ["v_pedra", 54.0]],
+		[["v_pinheiro", 160.0], ["v_pinheiro", 196.0], ["v_pinheiro", 132.0], ["v_pedra", 60.0]]]
+	for i in 420:
+		var p := Vector2(rng.randf_range(-10, 910), rng.randf_range(60, map_h))
 		var row := _region_at(p.y - 20.0)
-		d.draw_circle(p + Vector2(0, 4), 18 * sz, Color(0, 0, 0, 0.12))
-		if row == 0:
-			d.draw_circle(p, 20 * sz, Color("4f8a48"))
-			d.draw_circle(p + Vector2(-6, -7) * sz, 12 * sz, Color("6fae5e"))
-			d.draw_circle(p + Vector2(8, -2) * sz, 9 * sz, Color("5c9a50"))
-		elif row == 1:
-			d.draw_rect(Rect2(p.x - 4 * sz, p.y - 44 * sz, 8 * sz, 44 * sz), Color("ece8dc"))
-			d.draw_line(p + Vector2(-4, -30) * sz, p + Vector2(0, -30) * sz, Color("3a3a36"), 2.0)
-			d.draw_line(p + Vector2(0, -16) * sz, p + Vector2(4, -16) * sz, Color("3a3a36"), 2.0)
-			d.draw_circle(p + Vector2(0, -50) * sz, 22 * sz, Color(0.86, 0.6, 0.22))
-			d.draw_circle(p + Vector2(-7, -56) * sz, 11 * sz, Color(0.95, 0.72, 0.3))
-		else:
-			d.draw_colored_polygon(PackedVector2Array([p + Vector2(-24, 0) * sz, p + Vector2(24, 0) * sz, p + Vector2(0, -64) * sz]), Color("1d2a2c"))
-			d.draw_colored_polygon(PackedVector2Array([p + Vector2(-14, -30) * sz, p + Vector2(0, -30) * sz, p + Vector2(0, -64) * sz]), Color("2c3d40"))
+		var tp: Array = tipos[row][rng.randi() % tipos[row].size()]
+		var alt: float = tp[1] * rng.randf_range(0.9, 1.12)
+		var perto := false
+		for k in range(0, path_pts.size(), 3):
+			var q: Vector2 = path_pts[k]
+			if absf(p.x - q.x) < 74.0 + alt * 0.24 and q.y < p.y + 74.0 and q.y > p.y - alt - 58.0:
+				perto = true
+				break
+		if perto or _in_sign(p) or _in_sign(p - Vector2(0, alt * 0.6)):
+			continue
+		var junto := false
+		for o in itens:
+			if (o[0] as Vector2).distance_to(p) < 46.0 + minf(alt, o[2]) * 0.16:
+				junto = true
+				break
+		if junto:
+			continue
+		itens.append([p, tp[0], alt, rng.randf() < 0.5])
+	itens.sort_custom(func(a, b): return a[0].y < b[0].y)
+	var tons := [Color.WHITE, Color.WHITE, Color(0.62, 0.66, 0.92)]
+	for o in itens:
+		var tx := Art.tex(o[1])
+		if tx == null:
+			continue
+		var p: Vector2 = o[0]
+		var h: float = o[2]
+		var w := h * tx.get_width() / tx.get_height()
+		d.draw_set_transform(p, 0.0, Vector2(1.0, 0.32))
+		d.draw_circle(Vector2(6, 0), w * 0.36, Color(0, 0.03, 0.08, 0.22))
+		d.draw_set_transform(p, 0.0, Vector2(-1.0 if o[3] else 1.0, 1.0))
+		d.draw_texture_rect(tx, Rect2(-w * 0.5, -h + h * 0.04, w, h), false, tons[_region_at(p.y - 20.0)])
+	d.draw_set_transform(Vector2.ZERO)
 	for r in 3:
 		_draw_sign(_sign_rect(r), REGION_NAMES[r], r)
-	d.draw_polyline(path_pts, Color(0, 0, 0, 0.25), 44, true)
-	d.draw_polyline(path_pts, Color("5a4228"), 36, true)
-	d.draw_polyline(path_pts, Color("8a6a40"), 26, true)
 
 
 func _draw_map() -> void:
@@ -310,15 +369,17 @@ func _draw_map() -> void:
 	var lo := cam - 120.0
 	var hi := cam + Lay.h() + 120.0
 	var k := int(reveal)
+	# o caminho feito vira uma fileira de botões de ouro; o que falta, marcas na terra
+	var ouro := Art.tex("no_ouro")
 	for i in range(0, path_pts.size(), 4):
-		if i > k and path_pts[i].y > lo and path_pts[i].y < hi:
-			d.draw_circle(path_pts[i], 3.5, Color(0.25, 0.17, 0.08, 0.55))
-	if k > 0:
-		var done := path_pts.slice(0, mini(k + 1, path_pts.size()))
-		if done.size() >= 2:
-			d.draw_polyline(done, Color("8a5a12"), 23, true)
-			d.draw_polyline(done, Color("eab84a"), 16, true)
-			d.draw_polyline(done, Color("fff2c0", 0.8), 4, true)
+		var q: Vector2 = path_pts[i]
+		if q.y <= lo or q.y >= hi:
+			continue
+		if i <= k:
+			d.draw_texture_rect(ouro, Rect2(q - Vector2(12, 10), Vector2(24, 24)), false, Color(0, 0, 0, 0.3))
+			d.draw_texture_rect(ouro, Rect2(q - Vector2(12, 14), Vector2(24, 24)), false)
+		else:
+			d.draw_circle(q, 5.0, Color(0.28, 0.17, 0.08, 0.38))
 	for i in nodes.size():
 		if nodes[i].y > lo and nodes[i].y < hi:
 			_draw_node(i)
@@ -326,7 +387,7 @@ func _draw_map() -> void:
 
 
 func _sign_rect(r: int) -> Rect2:
-	var w := bold.get_string_size(REGION_NAMES[r], HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x + 52.0
+	var w := bold.get_string_size(tr(REGION_NAMES[r]), HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x + 52.0
 	var p: Vector2 = nodes[mini(r * 10, nodes.size() - 1)]
 	return Rect2(900.0 - 26.0 - w if p.x < Lay.CX else 26.0, p.y + 34.0, w, 60)
 
@@ -339,7 +400,8 @@ func _in_sign(p: Vector2) -> bool:
 
 
 func _draw_sign(rc: Rect2, txt: String, r: int) -> void:
-	var d := ground
+	txt = tr(txt)
+	var d := trees
 	for sx in [rc.position.x + 16, rc.end.x - 20]:
 		d.draw_rect(Rect2(sx, rc.end.y - 6, 5, 26), Color("4a2f17"))
 	d.draw_style_box(plank_box, rc)
@@ -368,52 +430,26 @@ func _draw_node(i: int) -> void:
 	if cur:
 		sc *= 1.0 + 0.04 * sin(t * 4.0)
 	r *= sc
-	# sombra
-	d.draw_circle(p + Vector2(0, 7), r + 2, Color(0, 0, 0, 0.32))
+	# botão em 3D: cinza (fechada), dourado (a jogar), verde (vencida), vermelho (difícil)
+	var nome := "no_cinza" if locked else ("no_vermelho" if hard else ("no_verde" if s > 0 and not cur else "no_ouro"))
+	var tx := Art.tex(nome)
+	var lado := r * 2.0 * (1.36 if nome == "no_vermelho" else 1.14)
 	if cur:
 		var pulse := 0.5 + 0.5 * sin(t * 4.0)
-		d.draw_circle(p, r + 14 + 8 * pulse, Color(1, 0.85, 0.3, 0.16 + 0.14 * pulse))
-		d.draw_arc(p, r + 9 + 5 * pulse, 0, TAU, 48, Color(1, 0.92, 0.55, 0.85 - 0.5 * pulse), 3.0, true)
-	if hard and not locked:
-		# coroa de espinhos (fase difícil)
-		var spikes := PackedVector2Array()
-		for k in 24:
-			var a := TAU * k / 24.0 + t * 0.15
-			var rr := r + (13.0 if k % 2 == 0 else 3.0)
-			spikes.append(p + Vector2.from_angle(a) * rr)
-		d.draw_colored_polygon(spikes, Color("5a140a"))
-	var fill: Color
-	var rim: Color
+		d.draw_circle(p, r + 14 + 8 * pulse, Color(1, 0.9, 0.4, 0.20 + 0.14 * pulse))
+		d.draw_arc(p, r + 9 + 5 * pulse, 0, TAU, 48, Color(1, 0.95, 0.65, 0.85 - 0.5 * pulse), 3.0, true)
+	d.draw_texture_rect(tx, Rect2(p - Vector2(lado, lado) * 0.5 + Vector2(0, 8), Vector2(lado, lado)), false, Color(0, 0, 0, 0.3))
+	d.draw_texture_rect(tx, Rect2(p - Vector2(lado, lado) * 0.5, Vector2(lado, lado)), false)
 	if locked:
-		fill = Color("77736a") if not hard else Color("7a5a52")
-		rim = Color("4a4740")
-	elif hard:
-		fill = Color("c4432e")
-		rim = Color("5a140a")
-	elif cur:
-		fill = Color("eeae36")
-		rim = Color("6b3c05")
-	else:
-		fill = Color("4c9a38") if s > 0 else Color("eeae36")
-		rim = Color("1d4413") if s > 0 else Color("6b3c05")
-	# disco com base 3D
-	d.draw_circle(p + Vector2(0, 4), r, rim)
-	d.draw_circle(p, r, rim)
-	d.draw_circle(p + Vector2(0, -1), r - 3, fill.darkened(0.15))
-	d.draw_circle(p + Vector2(0, -3), r - 6, fill)
-	d.draw_arc(p + Vector2(0, -3), r - 9, PI * 1.1, PI * 1.75, 16, Color(1, 1, 1, 0.35 if not locked else 0.15), 4.0, true)
-	if locked:
-		var lc := Color("d9d3c4")
-		d.draw_arc(p + Vector2(0, -8), 8.5, PI, TAU, 14, lc, 4.5, true)
-		d.draw_rect(Rect2(p + Vector2(-12, -8), Vector2(24, 18)), lc)
-		d.draw_circle(p + Vector2(0, 0), 3.2, Color("4a4740"))
-		d.draw_rect(Rect2(p + Vector2(-1.2, 0), Vector2(2.4, 6)), Color("4a4740"))
+		var cs := r * 1.02
+		d.draw_texture_rect(Art.tex("ui_cadeado"), Rect2(p - Vector2(cs, cs) * 0.5, Vector2(cs, cs)), false, Color(1, 1, 1, 0.92))
 	else:
 		var txt := str(n)
-		var fsz := 30 if not hard else 34
+		var fsz := 32 if not hard else 34
 		var w := bold.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
-		var tp := p + Vector2(-w * 0.5, fsz * 0.36 - 3)
-		d.draw_string_outline(bold, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, 8, rim.darkened(0.3))
+		var tp := p + Vector2(-w * 0.5, fsz * 0.34)
+		var rim: Color = {"no_verde": Color("0f4a1c"), "no_vermelho": Color("6a1020"), "no_ouro": Color("7a4205")}[nome]
+		d.draw_string_outline(bold, tp + Vector2(0, 2), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, 9, rim)
 		d.draw_string(bold, tp, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, Color.WHITE)
 	# selo de história (vem das chaves de STORY)
 	if GameData.STORY.has("m%d" % n) and not locked:
@@ -434,13 +470,13 @@ func _draw_node(i: int) -> void:
 			Widgets.draw_star(d, p + Vector2((si - 1) * 21, by), 9.5, si < s)
 	if hard:
 		var ty := r + (40.0 if not locked else 14.0)
-		var tw := bold.get_string_size("DIFÍCIL", HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
+		var tw := bold.get_string_size(tr("DIFÍCIL"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15).x
 		var rc := Rect2(p + Vector2(-tw * 0.5 - 10, ty - 10), Vector2(tw + 20, 22))
 		d.draw_colored_polygon(PackedVector2Array([rc.position + Vector2(-10, 0), rc.position, rc.position + Vector2(0, rc.size.y), rc.position + Vector2(-10, rc.size.y), rc.position + Vector2(-4, rc.size.y * 0.5)]), Color("7a1d10"))
 		d.draw_colored_polygon(PackedVector2Array([Vector2(rc.end.x + 10, rc.position.y), Vector2(rc.end.x, rc.position.y), rc.end, Vector2(rc.end.x + 10, rc.end.y), Vector2(rc.end.x + 4, rc.position.y + rc.size.y * 0.5)]), Color("7a1d10"))
 		d.draw_rect(rc, Color("c4432e") if not locked else Color("8a5a52"))
-		d.draw_string_outline(bold, rc.position + Vector2(10, 16), "DIFÍCIL", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color("5a140a"))
-		d.draw_string(bold, rc.position + Vector2(10, 16), "DIFÍCIL", HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
+		d.draw_string_outline(bold, rc.position + Vector2(10, 16), tr("DIFÍCIL"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, 4, Color("5a140a"))
+		d.draw_string(bold, rc.position + Vector2(10, 16), tr("DIFÍCIL"), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, Color.WHITE)
 
 
 var _pill_box: StyleBoxFlat
@@ -487,65 +523,170 @@ func _build_ui() -> void:
 	back.draw.connect(func(): _draw_topbar(back); _draw_foot(back))
 	root.add_child(back)
 	var y0 := Lay.top()
-	var title := UiKit.label("Pena & Corda", 38, UiKit.GOLD, 8)
-	title.position = Vector2(24, y0 + 8)
-	root.add_child(title)
-	# moedas e estrelas (os materiais ficam na Vila)
+	# vidas (toque para ver o tempo e ganhar mais)
+	var lb := UiKit.button("", Vector2(262, 60), false, 20)
+	lb.custom_minimum_size = Vector2(262, 80)
+	lb.position = Vector2(14, y0 + 10)
+	lb.pressed.connect(func(): Lives.open(self))
+	root.add_child(lb)
+	var hi := Art.rect("heart1", Vector2(74, 74))
+	lb.add_child(hi)
+	hi.position = Vector2(4, 1)
+	life_lbl = UiKit.label("", 26, Color.WHITE, 8, HORIZONTAL_ALIGNMENT_CENTER, true)
+	life_lbl.position = Vector2(4, 0)
+	life_lbl.size = Vector2(74, 72)
+	life_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lb.add_child(life_lbl)
+	life_clock = UiKit.label("", 19, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true)
+	life_clock.position = Vector2(78, 0)
+	life_clock.size = Vector2(174, 74)
+	life_clock.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	lb.add_child(life_clock)
+	# moedas e estrelas
 	var res := UiKit.hbox(10, false)
 	res.alignment = BoxContainer.ALIGNMENT_END
-	res.position = Vector2(400, y0 + 14)
-	res.size = Vector2(480, 50)
+	res.position = Vector2(290, y0 + 20)
+	res.size = Vector2(504, 60)
 	root.add_child(res)
-	mats_box = res
-	var coin_chip := Widgets.chip(4, GameData.coins, "", "", UiKit.GOLD, 22)
-	res.add_child(coin_chip)
-	coin_lbl = coin_chip.lbl
-	res.add_child(Widgets.chip(Widgets.IC_STAR, "%d/%d" % [GameData.total_stars(), GameData.stages.size() * 3], "", "", UiKit.GOLD, 22))
-	# vida
-	var hp_row := UiKit.hbox(10, false)
-	hp_row.position = Vector2(24, y0 + 80)
-	root.add_child(hp_row)
-	var heart := Widgets.icon(Widgets.IC_HEART, 15)
-	heart.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hp_row.add_child(heart)
-	hp_bar = Widgets.bar(Vector2(792, 44), Color("43c159"))
-	hp_bar.max_v = GameData.max_hp()
-	hp_bar.low_warn = 0.4
-	hp_bar.set_value(GameData.hp, true)
-	hp_row.add_child(hp_bar)
-	# barra de baixo: Vila, Jogar, Opções
-	var by := Lay.h() - Lay.bottom() - FOOT_H + 14.0
-	vila_btn = UiKit.button("Vila", Vector2(186, 84), false, 26)
-	vila_btn.position = Vector2(16, by + 4)
-	vila_btn.pressed.connect(func(): main.goto_village())
-	root.add_child(vila_btn)
-	var cfg := UiKit.button("Opções", Vector2(186, 84), false, 24)
-	cfg.position = Vector2(698, by + 4)
+	if Unlocks.has("vila"):
+		res.add_child(Widgets.chip(4, UiKit.fmt_int(GameData.coins), "", "", UiKit.GOLD, 24))
+	res.add_child(Widgets.chip(Widgets.IC_STAR, str(GameData.total_stars()), "", "", UiKit.GOLD, 24))
+	var cfg := UiKit.round_button("", 80.0, "ui_config")
+	cfg.position = Vector2(806, y0 + 10)
 	cfg.pressed.connect(func(): main.open_settings())
 	root.add_child(cfg)
+	# barra de baixo: Baú, Jogar, Vila (cada botão só aparece depois de apresentado)
+	var by := Lay.h() - Lay.bottom() - FOOT_H + 14.0
 	var nxt := mini(GameData.unlocked, GameData.stages.size())
-	play_btn = UiKit.button("Jogar fase %d" % nxt, Vector2(464, 90), true, 34)
-	play_btn.position = Vector2(218, by)
+	play_btn = UiKit.button(tr("Fase %d") % nxt, Vector2(500, 92), true, 38)
+	play_btn.position = Vector2(200, by - 4)
 	play_btn.pressed.connect(func(): _open_stage(mini(GameData.unlocked, GameData.stages.size())))
 	root.add_child(play_btn)
 	play_btn.resized.connect(_pulse_play, CONNECT_ONE_SHOT)
-	var alert := Meta.village_alert()
-	if alert != "":
-		# selo verde ("comprar/melhorar/pegar") preso ao botão da Vila
-		vila_btn.tooltip_text = alert + ""
-		var badge := PanelContainer.new()
-		badge.theme_type_variation = "ChipDone"
-		badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		badge.add_child(UiKit.label(alert.trim_suffix("!").split(" ")[0] + "!", 15, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, true))
-		vila_btn.add_child(badge)
-		badge.position = Vector2(14, -30)
-		var tw := badge.create_tween().set_loops()
-		tw.tween_property(badge, "modulate:a", 0.55, 0.6)
-		tw.tween_property(badge, "modulate:a", 1.0, 0.6)
-	UiKit.keys(self, {
-		KEY_ENTER: _key.bind(play_btn), KEY_SPACE: _key.bind(play_btn),
-		KEY_V: _key.bind(vila_btn), KEY_O: _key.bind(cfg),
-	})
+	if Unlocks.has("bau"):
+		bau_btn = _corner_button("chest_00", "Baú", Vector2(14, by - 14))
+		bau_btn.pressed.connect(_open_bau)
+		root.add_child(bau_btn)
+		bau_btn.get_meta("dot").set_count(Meta.chests_ready())
+	if Unlocks.has("vila"):
+		vila_btn = _corner_button("v_estalagem_1", "Vila", Vector2(716, by - 14))
+		vila_btn.pressed.connect(func(): main.goto_village())
+		root.add_child(vila_btn)
+		vila_btn.get_meta("dot").set_text("!" if Meta.village_alert() != "" else "")
+	var tm := Timer.new()
+	tm.wait_time = 0.5
+	tm.autostart = true
+	tm.timeout.connect(_tick_lives)
+	add_child(tm)
+	_tick_lives()
+	var km := {KEY_ENTER: _key.bind(play_btn), KEY_SPACE: _key.bind(play_btn), KEY_O: _key.bind(cfg)}
+	if vila_btn:
+		km[KEY_V] = _key.bind(vila_btn)
+	UiKit.keys(self, km)
+
+
+## Botão quadrado do rodapé: desenho grande, nome curto embaixo e aviso no canto.
+func _corner_button(art: String, txt: String, pos: Vector2) -> Button:
+	var b := UiKit.button("", Vector2(170, 126.0 / 1.35), false, 18)
+	b.custom_minimum_size = Vector2(170, 126)
+	b.position = pos
+	var r := Art.rect(art, Vector2(132, 92))
+	b.add_child(r)
+	r.position = Vector2(19, 2)
+	var l := UiKit.label(txt, 18, Color("fff8e6"), 7, HORIZONTAL_ALIGNMENT_CENTER, true)
+	l.position = Vector2(0, 82)
+	l.size = Vector2(170, 36)
+	b.add_child(l)
+	var dot := UiKit.badge_dot()
+	b.add_child(dot)
+	dot.position = Vector2(136, -14)
+	b.set_meta("dot", dot)
+	return b
+
+
+func _tick_lives() -> void:
+	var n := GameData.lives_now()
+	life_lbl.text = str(n)
+	life_clock.text = tr("Cheias") if n >= GameData.LIVES_MAX else GameData.life_clock()
+
+
+# ---------------- baú de estrelas ----------------
+
+func _open_bau() -> void:
+	if popup:
+		return
+	var k := GameData.chests_opened
+	var n_ready := Meta.chests_ready()
+	popup = _popup_layer()
+	var win := UiKit.window("Baú de Estrelas", 800, "gold", 32)
+	UiKit.center_in(popup, win)
+	var v := UiKit.body(win)
+	v.add_theme_constant_override("separation", 12)
+	var pic := Art.rect("chest_00", Vector2(380, 300))
+	pic.pivot_offset = Vector2(190, 270)
+	v.add_child(pic)
+	if n_ready > 0:
+		_wiggle(pic)
+	var bar = Widgets.bar(Vector2(560, 46), UiKit.GOLD)
+	bar.max_v = float(Meta.CHEST_STEP)
+	var have := clampi(GameData.total_stars() - (Meta.chest_threshold(k) - Meta.CHEST_STEP), 0, Meta.CHEST_STEP)
+	bar.set_value(float(have), true)
+	bar.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(bar)
+	if n_ready <= 0:
+		v.add_child(UiKit.ink(tr("Faltam %d estrelas") % (Meta.CHEST_STEP - have), 21, UiKit.INK_SOFT))
+	var row := UiKit.hbox(12)
+	v.add_child(row)
+	var cont := Meta.chest_content(k)
+	for ck in cont:
+		row.add_child(Widgets.tile(ck, "x%d" % int(cont[ck]), 0, 112.0, Callable(), true))
+	var ob := UiKit.button("Abrir!" if n_ready > 0 else "Fechar", Vector2(440, 78), n_ready > 0, 32)
+	ob.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ob.pressed.connect(_do_open_bau if n_ready > 0 else _close_popup)
+	v.add_child(ob)
+	UiKit.keys(popup, {KEY_ENTER: ob, KEY_ESCAPE: ob})
+	UiKit.pop_in(win)
+
+
+func _wiggle(c: Control) -> void:
+	var tw := c.create_tween().set_loops()
+	tw.tween_interval(0.9)
+	for a in [0.06, -0.05, 0.035, 0.0]:
+		tw.tween_property(c, "rotation", a, 0.07).set_trans(Tween.TRANS_SINE)
+
+
+func _do_open_bau() -> void:
+	var k := GameData.chests_opened + 1
+	var got := Meta.open_chest()
+	_close_popup()
+	if got.is_empty():
+		return
+	var r = RewardShow.open(self, got, true, tr("Baú de Estrelas %d") % k)
+	r.auto = GameData.args.has("qa")
+	r.closed.connect(func(): main.goto_map({}))
+
+
+# ---------------- novidades ----------------
+
+## Um cartão por novidade, na hora em que ela aparece; o botão leva direto a ela.
+func _show_news(n: int) -> void:
+	for key in Unlocks.cards_for(n):
+		if GameData.seen_story.has("novo_" + key) or GameData.autotest:
+			continue
+		GameData.seen_story["novo_" + key] = true
+		GameData.save_game()
+		var c: Dictionary = Unlocks.CARDS[key]
+		var art := "chest_00" if c["art"] == "bau" else str(c["art"])
+		var g = Guide.open(self, [{"title": c["title"], "text": c["text"], "art": Art.rect(art, Vector2(340, 280)), "ok": "Ver agora" if c["go"] != "" else "Entendi!"}])
+		await g.closed
+		if not is_inside_tree():
+			return
+		if c["go"] == "vila":
+			main.goto_village()
+			return
+		if c["go"] == "bau" and Meta.chests_ready() > 0:
+			_open_bau()
+			return
 
 
 func _key(b: Button) -> void:
@@ -564,17 +705,11 @@ func _pulse_play() -> void:
 
 
 func _maybe_tip() -> void:
-	await get_tree().create_timer(1.2).timeout
+	await get_tree().create_timer(1.0).timeout
 	if popup != null or not is_inside_tree():
 		return
 	if GameData.unlocked <= 1:
-		UiKit.tip(ui, "tip_map_play", "Comece por aqui! Toque em Jogar para a fase 1.", Vector2(450, Lay.h() - Lay.bottom() - FOOT_H), false)
-		return
-	var alert := Meta.village_alert()
-	if alert != "":
-		UiKit.tip(ui, "tip_village", "%s Visite a Vila (selo verde) para fortalecer Arch." % alert, Vector2(110, Lay.h() - Lay.bottom() - FOOT_H - 16), false)
-	elif GameData.hp < GameData.max_hp() * 0.4:
-		UiKit.tip(ui, "tip_low_hp", "A vida de Arch não volta sozinha. Descanse na Estalagem da Vila.", Vector2(450, TOP_H), true)
+		UiKit.tip(ui, "tip_map_play", "Comece por aqui!", Vector2(450, Lay.h() - Lay.bottom() - FOOT_H), false)
 
 
 func _stage_rewards(n: int) -> Dictionary:
@@ -583,147 +718,200 @@ func _stage_rewards(n: int) -> Dictionary:
 	return {"coins": coins, "first": first}
 
 
+func _popup_layer() -> Control:
+	var layer := CanvasLayer.new()
+	layer.layer = 15
+	add_child(layer)
+	var p := Control.new()
+	p.theme = UiKit.get_theme()
+	p.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(p)
+	UiKit.dim(p, 0.6, _close_popup)
+	return p
+
+
+## Inimigos da fase sem repetir: [[id, quantos], ...]
+func _foes(st: Dictionary) -> Array:
+	var out := []
+	for id in st.enemies:
+		var hit := false
+		for o in out:
+			if o[0] == id:
+				o[1] += 1
+				hit = true
+		if not hit:
+			out.append([id, 1])
+	return out
+
+
+## Janela da fase: quem enfrentar, o que cumprir e Jogar. O resto mora em "Detalhes".
 func _open_stage(n: int) -> void:
 	if popup:
 		return
 	var st := GameData.stage(n)
 	var hard := bool(st.hard)
-	var layer := CanvasLayer.new()
-	layer.layer = 15
-	add_child(layer)
-	popup = Control.new()
-	popup.theme = UiKit.get_theme()
-	popup.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	layer.add_child(popup)
-	UiKit.dim(popup, 0.6, _close_popup)
-	var win := UiKit.window(str(st.title), 850, "danger" if hard else "gold", 32)
+	popup = _popup_layer()
+	var win := UiKit.window(str(st.title), 760, "danger" if hard else "gold", 34)
 	var cc := UiKit.center_in(popup, win)
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var v := UiKit.body(win)
-	v.add_theme_constant_override("separation", 10)
-	# cabeçalho: fase, região e estrelas
-	var region: String = REGION_NAMES[GameData.region_of(n)]
-	v.add_child(UiKit.ink("Fase %d · %s" % [n, region], 19, UiKit.INK_SOFT))
+	v.add_theme_constant_override("separation", 18)
 	var stw = Widgets.Stars.new()
 	stw.count = 3
 	stw.lit = GameData.stage_stars(n)
-	stw.star_size = 32
-	stw.custom_minimum_size = Vector2(300, 80)
+	stw.star_size = 38
+	stw.custom_minimum_size = Vector2(340, 96)
 	v.add_child(stw)
-	# dificuldade
-	var diff := UiKit.hbox(10)
-	v.add_child(diff)
-	if hard:
-		var b := PanelContainer.new()
-		b.theme_type_variation = "BadgeAlert"
-		b.add_child(UiKit.label("FASE DIFÍCIL", 18, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, true))
-		diff.add_child(b)
-		diff.add_child(Widgets.chip(Widgets.IC_MOVES, "%d jogadas" % int(st.moves), "", "", Color.WHITE, 19))
-	else:
-		var lvl := "Tranquila" if n <= 3 else "Normal"
-		diff.add_child(UiKit.ink("%s  ·  sem limite de jogadas" % lvl, 19, UiKit.P_BUY, HORIZONTAL_ALIGNMENT_CENTER, true))
-	v.add_child(UiKit.divider(740))
-	# inimigos com mini-retrato
-	v.add_child(UiKit.ink("Inimigos", 22, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true))
-	var foes := UiKit.hbox(8)
+	# inimigos: só o retrato e quantos são
+	var foes := UiKit.hbox(18)
 	v.add_child(foes)
-	var counted := {}
-	var order := []
-	for id in st.enemies:
-		if not counted.has(id):
-			order.append(id)
-		counted[id] = int(counted.get(id, 0)) + 1
-	for id in order:
-		var e := GameData.enemy_stats(id, n)
-		var col := VBoxContainer.new()
-		col.add_theme_constant_override("separation", 2)
-		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		col.custom_minimum_size = Vector2(minf(330.0, 752.0 / order.size()), 0)
-		var cw := col.custom_minimum_size.x
-		foes.add_child(col)
-		var pc := CenterContainer.new()
-		pc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		col.add_child(pc)
+	for f in _foes(st):
+		var e: Dictionary = GameData.ENEMIES[f[0]]
 		var boss := bool(e.get("boss", false))
-		var por := Widgets.portrait(str(e["look"]), 128.0 if not boss else 148.0, boss)
-		pc.add_child(por)
-		if int(counted[id]) > 1:
+		var por := Widgets.portrait(str(e["look"]), 190.0 if not boss else 220.0, boss)
+		foes.add_child(por)
+		if int(f[1]) > 1:
 			var cnt := PanelContainer.new()
 			cnt.theme_type_variation = "Badge"
-			cnt.add_child(UiKit.label("x%d" % int(counted[id]), 16, UiKit.GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER, true))
+			cnt.add_child(UiKit.label("x%d" % int(f[1]), 22, UiKit.GOLD, 3, HORIZONTAL_ALIGNMENT_CENTER, true))
 			por.add_child(cnt)
-			cnt.position = Vector2(por.custom_minimum_size.x - 26, -6)
-		var nm := UiKit.wrap(UiKit.ink(str(e["name"]), 19, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true), cw)
-		col.add_child(nm)
-		col.add_child(UiKit.ink("Vida %d" % int(e["hp"]), 16, UiKit.INK_SOFT))
-		if int(e["every"]) <= 0:
-			col.add_child(UiKit.ink("Não ataca", 16, UiKit.P_BUY))
-		else:
-			col.add_child(UiKit.wrap(UiKit.ink("Ataca %d a cada %d turnos" % [int(e["atk"]), int(e["every"])], 16, UiKit.P_LACK), cw))
-		# o que este bicho solta (sempre o mesmo item)
-		var dr := UiKit.hbox(4)
-		col.add_child(dr)
-		dr.add_child(UiKit.ink("solta", 16, UiKit.INK_SOFT))
-		dr.add_child(Widgets.icon(0, 15, str(e["drop"])))
-		dr.add_child(UiKit.ink("x%d" % GameData.drop_amount(e, n), 17, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
-	# objetivos
-	v.add_child(UiKit.divider(740))
-	var obj := UiKit.flow(12)
+			cnt.position = Vector2(por.custom_minimum_size.x - 40, -4)
+	# objetivos em fichas (só quando há algo além de vencer)
+	var obj := UiKit.hbox(12)
 	v.add_child(obj)
-	obj.add_child(UiKit.ink("Objetivo:", 19, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
-	obj.add_child(Widgets.chip(Widgets.IC_SWORD, "Vencer %d" % st.enemies.size() if st.enemies.size() > 1 else "Vencer", "", "", UiKit.CREAM, 18))
+	if hard:
+		obj.add_child(Widgets.chip(Widgets.IC_MOVES, tr("%d jogadas") % int(st.moves), "", "", Color("ffd2c0"), 23))
 	if int(st.ice) > 0:
-		obj.add_child(Widgets.chip(Widgets.IC_ICE, "%d gelos" % int(st.ice), "", "", Color("cfeaff"), 18, "Quebre o gelo fazendo conjuntos ao lado das peças congeladas."))
+		obj.add_child(Widgets.chip(Widgets.IC_ICE, str(int(st.ice)), "", "", Color("cfeaff"), 25))
 	if int(st.collect) > 0:
-		obj.add_child(Widgets.chip(Widgets.IC_ACORN, "%d bolotas" % int(st.collect), "", "", UiKit.GOLD, 18, "Leve as Bolotas Douradas até o fundo do tabuleiro."))
-	# recompensas: quantidade exata, do mínimo (1 estrela) ao máximo (3 estrelas)
-	var rw := _stage_rewards(n)
+		obj.add_child(Widgets.chip(Widgets.IC_ACORN, str(int(st.collect)), "", "", UiKit.GOLD, 25))
+	obj.visible = obj.get_child_count() > 0
+	# consumível: um toque liga, outro desliga
+	if Unlocks.has("consumiveis") and not Meta.owned_boosters().is_empty():
+		v.add_child(_booster_row())
+	if Unlocks.has("vila") and GameData.hp < GameData.max_hp() * 0.4:
+		v.add_child(UiKit.ink("Arch está ferido. Descanse na Vila!", 20, UiKit.P_LACK, HORIZONTAL_ALIGNMENT_CENTER, true))
+	popup_play = UiKit.button("Jogar", Vector2(480, 92), true, 40)
+	popup_play.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	popup_play.pressed.connect(_play.bind(n))
+	v.add_child(popup_play)
+	popup_play.add_child(_life_cost(Vector2(376, 22)))
+	var more := UiKit.hbox(14)
+	v.add_child(more)
+	if Unlocks.has("itens"):
+		var det := UiKit.button("Detalhes", Vector2(230, 62), false, 21)
+		det.pressed.connect(_details.bind(n))
+		more.add_child(det)
+	if GameData.stage_stars(n) > 0 and Unlocks.has("colheita"):
+		var qb := UiKit.button("Colheita rápida", Vector2(330, 62), false, 21, "buy")
+		qb.disabled = GameData.lives_now() <= 0
+		qb.pressed.connect(_quick.bind(n))
+		more.add_child(qb)
+	more.visible = more.get_child_count() > 0
+	# fechar: X no canto da janela
+	var close := UiKit.round_button("✕", 74.0, "", "danger")
+	win.add_child(close)
+	close.top_level = false
+	close.size_flags_horizontal = Control.SIZE_SHRINK_END
+	close.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	close.pressed.connect(_close_popup)
+	UiKit.keys(popup, {KEY_ESCAPE: close, KEY_ENTER: popup_play, KEY_SPACE: popup_play})
+	UiKit.pop_in(win)
+
+
+## "-1 coração" no canto do botão Jogar.
+func _life_cost(pos: Vector2) -> Control:
+	var h := UiKit.hbox(0, false)
+	h.position = pos
+	h.add_child(UiKit.label("-1", 24, Color.WHITE, 7, HORIZONTAL_ALIGNMENT_RIGHT, true))
+	var i := Art.rect("heart1", Vector2(48, 48))
+	h.add_child(i)
+	return h
+
+
+func _booster_row() -> Control:
+	var row := UiKit.hbox(12)
+	for k in Meta.owned_boosters():
+		var b := UiKit.button("", Vector2(118, 118.0 / 1.35), GameData.next_booster == k, 18)
+		b.custom_minimum_size = Vector2(118, 118)
+		var ic := Art.rect("it_" + k, Vector2(92, 92))
+		b.add_child(ic)
+		ic.position = Vector2(13, 8)
+		var c := UiKit.label(str(GameData.mat(k)), 22, Color.WHITE, 7, HORIZONTAL_ALIGNMENT_RIGHT, true)
+		c.position = Vector2(58, 72)
+		c.size = Vector2(52, 40)
+		b.add_child(c)
+		b.pressed.connect(func():
+			var on: bool = GameData.next_booster != k
+			Meta.select_booster(k if on else "")
+			for o in row.get_children():
+				o.theme_type_variation = "Primary" if o == b and on else ""
+			if on:
+				var p := b.get_global_rect().get_center() + Vector2(0, -76)
+				UiKit.toast(popup, str(GameData.MATERIALS[k]["desc"]), p))
+		row.add_child(b)
+	return row
+
+
+## Detalhes: vida, golpe, habilidade e item de cada bicho, e quanto a fase rende.
+func _details(n: int) -> void:
+	var st := GameData.stage(n)
+	var layer := CanvasLayer.new()
+	layer.layer = 16
+	add_child(layer)
+	var root := Control.new()
+	root.theme = UiKit.get_theme()
+	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(root)
+	UiKit.dim(root, 0.5, layer.queue_free)
+	var win := UiKit.window(tr("Fase %d") % n, 850, "wood", 32)
+	UiKit.center_in(root, win)
+	var v := UiKit.body(win)
+	v.add_theme_constant_override("separation", 12)
+	for f in _foes(st):
+		var e := GameData.enemy_stats(f[0], n)
+		var h := UiKit.hbox(16, false)
+		v.add_child(h)
+		var por := Widgets.portrait(str(e["look"]), 120.0, bool(e.get("boss", false)))
+		por.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(por)
+		var c := VBoxContainer.new()
+		c.add_theme_constant_override("separation", 0)
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.add_child(c)
+		c.add_child(UiKit.ink(str(e["name"]), 22, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
+		var line := tr("Saúde %d") % int(e["hp"])
+		if int(e["every"]) > 0:
+			line += "  ·  " + tr("Ataca %d a cada %d turnos") % [int(e["atk"]), int(e["every"])]
+		c.add_child(UiKit.ink(line, 17, UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT))
+		var ab := str(e.get("ability", ""))
+		if ab != "":
+			var a: Dictionary = GameData.ABILITY_INFO[ab]
+			var al := UiKit.wrap(UiKit.ink("%s: %s" % [tr(a["name"]), tr(a["desc"])], 17, UiKit.P_LACK, HORIZONTAL_ALIGNMENT_LEFT), 600.0)
+			c.add_child(al)
+		var dr := UiKit.hbox(6, false)
+		c.add_child(dr)
+		dr.add_child(UiKit.ink("Solta", 17, UiKit.INK_SOFT))
+		dr.add_child(Widgets.icon(0, 16, str(e["drop"])))
+		dr.add_child(UiKit.ink("x%d" % GameData.drop_amount(e, n), 18, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
 	v.add_child(UiKit.divider(740))
-	v.add_child(UiKit.ink("Você ganha", 22, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true))
+	v.add_child(UiKit.ink("A fase rende", 22, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true))
 	var rew := UiKit.hbox(14)
 	v.add_child(rew)
-	rew.add_child(Widgets.tile("coins", "%d+" % int(rw["coins"]), 0, 100.0, Callable(), true))
+	rew.add_child(Widgets.tile("coins", "%d+" % int(_stage_rewards(n)["coins"]), 0, 104.0, Callable(), true))
 	var rg := GameData.stage_range(n)
 	for k in rg:
 		var lo := int(rg[k][0])
 		var hi := int(rg[k][1])
-		rew.add_child(Widgets.tile(k, ("%d a %d" % [lo, hi]) if lo != hi else str(hi), 0, 100.0, _item_info.bind(k), true))
-	v.add_child(UiKit.ink("1 estrela = mínimo  ·  3 estrelas = máximo", 16, UiKit.INK_SOFT))
-	if bool(rw["first"]):
-		v.add_child(UiKit.ink("Bônus de primeira vitória incluído!", 16, UiKit.P_ACTION, HORIZONTAL_ALIGNMENT_CENTER, true))
-	# consumíveis, habilidades dos inimigos e sequência (do meta-jogo), sobre couro para manter o contraste
-	var picker = BoosterPicker.new()
-	picker.setup(n)
-	var pbox := PanelContainer.new()
-	pbox.add_theme_stylebox_override("panel", UiKit.leather_box(8.0))
-	pbox.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pbox.add_child(picker)
-	v.add_child(pbox)
-	# o _ready do picker já rodou no add_child acima: decide a visibilidade agora
-	pbox.visible = picker.get_child_count() > 0
-	if GameData.hp < GameData.max_hp() * 0.4:
-		v.add_child(UiKit.ink("Vida baixa (%d/%d). Descanse na Vila antes!" % [int(GameData.hp), int(GameData.max_hp())], 19, UiKit.P_LACK, HORIZONTAL_ALIGNMENT_CENTER, true))
-	if GameData.stage_stars(n) > 0:
-		var fr := UiKit.hbox(12)
-		v.add_child(fr)
-		var fo := GameData.folego_now()
-		var qb := UiKit.button("Colheita rápida", Vector2(370, 66), false, 23, "buy")
-		qb.disabled = fo <= 0
-		qb.pressed.connect(_quick.bind(n))
-		fr.add_child(qb)
-		fr.add_child(Widgets.icon(0, 17, "folego"))
-		fr.add_child(UiKit.wrap(UiKit.ink("%d/%d fôlego\n%s" % [fo, GameData.FOLEGO_MAX, "" if fo >= GameData.FOLEGO_MAX else GameData.folego_wait()], 17, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true), 230.0))
-	var btns := UiKit.hbox(16)
-	v.add_child(btns)
-	var close := UiKit.button("Fechar", Vector2(230, 74), false, 24)
-	close.pressed.connect(_close_popup)
-	btns.add_child(close)
-	UiKit.add_keycap(close, "Esc")
-	popup_play = UiKit.button("Jogar  ▸", Vector2(400, 74), true, 32)
-	popup_play.pressed.connect(_play.bind(n))
-	btns.add_child(popup_play)
-	UiKit.add_keycap(popup_play, "Enter")
-	UiKit.keys(popup, {KEY_ESCAPE: close, KEY_ENTER: popup_play, KEY_SPACE: popup_play})
+		rew.add_child(Widgets.tile(k, ("%d–%d" % [lo, hi]) if lo != hi else str(hi), 0, 104.0, _item_info.bind(k), true))
+	v.add_child(UiKit.wrap(UiKit.ink("Com 3 estrelas você ganha o máximo.", 18, UiKit.INK_SOFT), 720.0))
+	if Meta.streak_specials() > 0:
+		v.add_child(UiKit.wrap(UiKit.ink("Vitórias seguidas: você começa com uma peça especial!", 18, UiKit.P_ACTION, HORIZONTAL_ALIGNMENT_CENTER, true), 720.0))
+	var b := UiKit.button("Fechar", Vector2(300, 66), true, 25)
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(layer.queue_free)
+	v.add_child(b)
+	UiKit.keys(win, {KEY_ESCAPE: b, KEY_ENTER: b})
 	UiKit.pop_in(win)
 
 
@@ -731,20 +919,23 @@ func _item_info(k: String) -> void:
 	ItemInfo.open(self, k, main)
 
 
-## Colheita rápida: gasta 1 de fôlego e entrega na hora os itens da fase, sem jogar de novo.
+## Colheita rápida: gasta 1 vida e entrega na hora os itens da fase, sem jogar de novo.
 func _quick(n: int) -> void:
 	var got: Dictionary = preload("res://scripts/meta.gd").quick_farm(n)
 	if got.is_empty():
 		Sfx.play("nope")
 		return
-	var stars := GameData.stage_stars(n)
-	var r = RewardShow.open(self, got, false, "Colheita rápida", "%s · com %d %s" % [GameData.stage(n).title, stars, "estrela" if stars == 1 else "estrelas"])
+	_tick_lives()
+	var r = RewardShow.open(self, got, false, "Colheita rápida", str(GameData.stage(n).title))
 	r.closed.connect(func():
 		_close_popup()
 		_open_stage(n))
 
 
 func _play(n: int) -> void:
+	if GameData.lives_now() <= 0 and not GameData.autotest:
+		Lives.open(self)
+		return
 	if popup_play:
 		popup_play.disabled = true
 	main.goto_battle(n)
@@ -799,9 +990,9 @@ func _check_region_intro(n: int) -> void:
 	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var by := Lay.h() * 0.34
 	bg.position = Vector2(0, by)
-	bg.size = Vector2(900, 300)
+	bg.size = Vector2(900, 330)
 	layer.add_child(bg)
-	for y in [0.0, 294.0]:
+	for y in [0.0, 324.0]:
 		var line := ColorRect.new()
 		line.color = Color("c9a54a")
 		line.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -831,3 +1022,4 @@ func _check_region_intro(n: int) -> void:
 	tw.tween_property(banner, "modulate:a", 0.0, 0.6)
 	tw.parallel().tween_property(bg, "modulate:a", 0.0, 0.6)
 	tw.tween_callback(layer.queue_free)
+	await tw.finished

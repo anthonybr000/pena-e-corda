@@ -1,0 +1,46 @@
+extends RefCounted
+## O que aparece em cada ponto da campanha. No começo o jogo é só match-3; cada passo libera UMA
+## novidade, com um cartão curto na hora. "at" = fase liberada a partir da qual a novidade existe.
+## Regra: nada que ainda não foi apresentado aparece na tela.
+
+const STEPS := [
+	{"key": "defesa", "at": 4},      # vida de Arch, escudo e ervas (o 1º bicho que ataca)
+	{"key": "disparo", "at": 3},     # Disparo Certeiro
+	{"key": "bau", "at": 4},         # baús de estrelas, no mapa
+	{"key": "vila", "at": 5},        # Vila, com a aba Equipamento
+	{"key": "toques", "at": 6},      # desafios de toque na defesa
+	{"key": "obras", "at": 7},       # Vila: construções
+	{"key": "itens", "at": 7},       # bolsa de itens e o que cada bicho solta
+	{"key": "colheita", "at": 8},    # repetir uma fase vencida na hora
+	{"key": "consumiveis", "at": 9}, # levar um consumível para a fase
+	{"key": "missoes", "at": 12},    # missões curtas
+]
+
+## Cartões de novidade (só os que mudam alguma tela). go = para onde o botão leva.
+const CARDS := {
+	"bau": {"title": "Baú de Estrelas", "text": "Cada 6 estrelas enchem um baú. Toque nele aqui no mapa para abrir!", "art": "bau", "go": "bau"},
+	"vila": {"title": "A Vila abriu!", "text": "Aqui você fortalece Arch com moedas e descansa para recuperar a saúde.", "art": "v_estalagem_1", "go": "vila"},
+	"obras": {"title": "Reconstrua a Vila", "text": "Suas estrelas agora viram construções. Cada uma dá um bônus que vale para sempre.", "art": "v_oficina_1", "go": "vila"},
+	"colheita": {"title": "Colheita rápida", "text": "Venceu a fase? Toque nela de novo e pegue os itens na hora, sem jogar. Gasta 1 vida.", "art": "it_pelagem", "go": ""},
+	"missoes": {"title": "Missões de Oren", "text": "Pedidos curtos que se cumprem jogando. O prêmio espera na Vila.", "art": "ui_missao", "go": ""},
+}
+
+
+static func at(key: String) -> int:
+	for s in STEPS:
+		if s["key"] == key:
+			return int(s["at"])
+	return 1
+
+
+static func has(key: String) -> bool:
+	return GameData.unlocked >= at(key) or GameData.act_done
+
+
+## Cartões que estreiam quando a fase n é liberada.
+static func cards_for(n: int) -> Array:
+	var out := []
+	for s in STEPS:
+		if int(s["at"]) == n and CARDS.has(s["key"]):
+			out.append(s["key"])
+	return out

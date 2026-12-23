@@ -42,7 +42,7 @@ func _apply_start() -> void:
 		"b_cha":
 			var heal := GameData.max_hp() * 0.3
 			GameData.hp = minf(GameData.max_hp(), GameData.hp + heal)
-			notes.append("Chá de Bolota: +%d de vida" % int(heal))
+			notes.append(tr("Chá de Bolota: +%d de saúde") % int(heal))
 		"b_capa":
 			b.block = maxf(b.block, 30.0)
 			notes.append("Capa de Lã: +30 de escudo")
@@ -50,7 +50,7 @@ func _apply_start() -> void:
 			b.countdown += 2
 			notes.append("Isca de Fumaça: o inimigo se distrai")
 	if Meta.streak_specials() > 0:
-		notes.append("%d vitórias seguidas: +%d Perfurante" % [GameData.streak, Meta.streak_specials()])
+		notes.append(tr("%d vitórias seguidas: +%d Perfurante") % [GameData.streak, Meta.streak_specials()])
 	_place_specials(start_specials)
 	b._update_ui()
 	if notes.size() > 0:
@@ -133,11 +133,11 @@ func preview() -> Dictionary:
 			warn = int(e.get("dodge", 0)) > 0
 		"rouba":
 			var k := _steal_amount()
-			txt = ("Rouba %d moedas" % k) if k > 0 else "Rouba moedas ao bicar"
+			txt = (tr("Rouba %d moedas") % k) if k > 0 else "Rouba moedas ao bicar"
 		"uivo":
-			txt = "Uivo +%d%%" % int(round(HOWL_STEP * 100 * int(e.get("fury", 0)))) if int(e.get("fury", 0)) > 0 else "Uiva ao atacar"
+			txt = tr("Uivo +%d%%") % int(round(HOWL_STEP * 100 * int(e.get("fury", 0)))) if int(e.get("fury", 0)) > 0 else "Uiva ao atacar"
 		"fases":
-			txt = "ENFURECIDO" if bool(e.get("phase2", false)) else "Se enfurece com 50% de vida"
+			txt = "ENFURECIDO" if bool(e.get("phase2", false)) else "Se enfurece com metade da saúde"
 			warn = bool(e.get("phase2", false))
 	return {"text": txt, "dmg": int(attack_damage()), "ability": ability(), "warn": warn}
 
@@ -170,13 +170,13 @@ func after_attack() -> void:
 			var k := _steal_amount()
 			if k > 0:
 				b.coins_gained -= k
-				b.fx.text(b._ctrl_pos(b.coin_icon) + Vector2(80, 10), "-%d (Corvo!)" % k, Color("ff8a7a"), 28, 1.2)
+				b.fx.text(b._ctrl_pos(b.coin_icon) + Vector2(80, 10), tr("-%d (Corvo!)") % k, Color("ff8a7a"), 28, 1.2)
 				b.coin_icon.bump()
 				Sfx.play("coin", 0.6, -4.0)
 		"uivo":
 			if int(e.get("fury", 0)) < HOWL_MAX:
 				e["fury"] = int(e.get("fury", 0)) + 1
-				b.fx.text(top, "Auuu! +%d%% ataque" % int(round(HOWL_STEP * 100 * int(e["fury"]))), Color("ffb08a"), 30, 1.2)
+				b.fx.text(top, tr("Auuu! +%d%% ataque") % int(round(HOWL_STEP * 100 * int(e["fury"]))), Color("ffb08a"), 30, 1.2)
 				Sfx.play("roar", 1.3, -6.0)
 	b._update_ui()
 
@@ -253,28 +253,3 @@ func on_victory(stars: int) -> void:
 
 func on_defeat() -> void:
 	Meta.on_loss()
-
-
-## Linhas extras da tela de resultado: [texto, cor].
-func result_lines(win: bool) -> Array:
-	var out := []
-	if win:
-		var sp := Meta.streak_specials()
-		if GameData.streak >= 2:
-			var txt := "Vitórias seguidas: %d" % GameData.streak
-			if sp > 0:
-				txt += " · a próxima fase começa com %d Perfurante" % sp
-			else:
-				txt += " · com %d, a próxima começa com 1 Perfurante" % Meta.STREAK_STEP
-			out.append([txt, Color("ffd27a")])
-		if GameData.wool > 0:
-			out.append(["Curral: %d de %d Lãs para colher na Vila" % [GameData.wool, Meta.wool_cap()], Color("9be3a0")])
-		var q := Meta.quests_ready()
-		var c := Meta.chests_ready()
-		if c > 0:
-			out.append(["Baú de estrelas pronto na Vila!", Color("f2c94c")])
-		if q > 0:
-			out.append(["%d missão(ões) concluída(s): pegue a recompensa na Vila" % q, Color("9be3a0")])
-	else:
-		out.append(["A sequência de vitórias zerou.", Color(1, 1, 1, 0.6)])
-	return out

@@ -4,30 +4,32 @@ extends RefCounted
 ## vitórias seguidas. Só dados e regras; a tela fica em village.gd.
 ## Tudo é determinístico (sem sorteio): o jogador sempre sabe o que vai ganhar.
 
+const Unlocks = preload("res://scripts/unlocks.gd")
+
 # ---------------- construções ----------------
 # Cada nível: stars = estrelas de fase gastas (não compráveis), cost = materiais/moedas,
 # req = fase liberada mínima, perk = o que o nível libera (texto do painel).
 const BUILDINGS := [
 	{"id": "estalagem", "name": "Estalagem do Tomé", "x": 170.0, "levels": [
-		{"stars": 2, "req": 3, "cost": {"palha": 3, "coins": 20}, "perk": "Descanso recupera 55% da vida (antes 40%)."},
-		{"stars": 5, "req": 14, "cost": {"la": 3, "couro": 2, "coins": 60}, "perk": "Descanso custa 1/3 a menos."},
+		{"stars": 2, "req": 8, "cost": {"palha": 3, "coins": 20}, "perk": "Descanso recupera 55% da saúde (antes 40%)."},
+		{"stars": 5, "req": 15, "cost": {"la": 3, "couro": 2, "coins": 60}, "perk": "Descanso custa 1/3 a menos."},
 	]},
 	{"id": "oficina", "name": "Oficina de Oren", "x": 420.0, "levels": [
-		{"stars": 2, "req": 2, "cost": {"palha": 4}, "perk": "Abre a Oficina: Corda Trançada e Couro Curtido."},
-		{"stars": 5, "req": 8, "cost": {"corda": 2, "pelagem": 3, "coins": 40}, "perk": "Receitas: Corda Reforçada e Flecha Perfurante."},
+		{"stars": 2, "req": 7, "cost": {"palha": 4}, "perk": "Abre a Oficina: Corda Trançada e Couro Curtido."},
+		{"stars": 5, "req": 10, "cost": {"corda": 2, "pelagem": 3, "coins": 40}, "perk": "Receitas: Corda Reforçada e Flecha Perfurante."},
 		{"stars": 8, "req": 20, "cost": {"corda_ref": 2, "couro_cur": 2, "presa": 2, "coins": 120}, "perk": "Receita: Corda de Arqueiro. Disparo Certeiro +10%."},
 	]},
 	{"id": "horta", "name": "Horta de Marta", "x": 665.0, "levels": [
-		{"stars": 3, "req": 4, "cost": {"palha": 3, "pelagem": 1}, "perk": "Receita: Chá de Bolota (cura no começo da fase)."},
-		{"stars": 5, "req": 12, "cost": {"bolota": 3, "couro": 1, "coins": 50}, "perk": "Cada Erva cura +15%."},
+		{"stars": 3, "req": 9, "cost": {"palha": 3, "pelagem": 1}, "perk": "Receita: Chá de Bolota (cura no começo da fase)."},
+		{"stars": 5, "req": 14, "cost": {"bolota": 3, "couro": 1, "coins": 50}, "perk": "Cada Erva cura +15%."},
 	]},
 	{"id": "curral", "name": "Curral do Tomé", "x": 905.0, "levels": [
-		{"stars": 3, "req": 5, "cost": {"palha": 4, "pelagem": 2}, "perk": "As ovelhas voltam: 1 Lã por vitória, para colher no Curral (cabem 6). Receita: Manta de Lã."},
-		{"stars": 6, "req": 15, "cost": {"couro": 3, "la": 4, "coins": 80}, "perk": "+10 de vida máxima. Cabem 10 Lãs. Receita: Capa de Lã."},
+		{"stars": 3, "req": 10, "cost": {"palha": 4, "pelagem": 2}, "perk": "As ovelhas voltam: 1 Lã por vitória, para colher no Curral (cabem 6). Receita: Manta de Lã."},
+		{"stars": 6, "req": 17, "cost": {"couro": 3, "la": 4, "coins": 80}, "perk": "+10 de saúde máxima. Cabem 10 Lãs. Receita: Capa de Lã."},
 	]},
 	{"id": "campo", "name": "Campo de Tiro", "x": 1150.0, "levels": [
-		{"stars": 3, "req": 7, "cost": {"palha": 5, "penas": 1}, "perk": "Receita: Isca de Fumaça. +1 missão ativa (3)."},
-		{"stars": 5, "req": 16, "cost": {"corda": 2, "penas": 3, "coins": 60}, "perk": "Missões dão +50% de recompensa."},
+		{"stars": 3, "req": 12, "cost": {"palha": 5, "penas": 1}, "perk": "Receita: Isca de Fumaça. +1 missão ativa (3)."},
+		{"stars": 5, "req": 18, "cost": {"corda": 2, "penas": 3, "coins": 60}, "perk": "Missões dão +50% de recompensa."},
 		{"stars": 7, "req": 24, "cost": {"corda_ref": 2, "couro_cur": 1, "coins": 140}, "perk": "Cada Flecha causa +8% de dano."},
 	]},
 	{"id": "torre", "name": "Torre dos Vigias", "x": 1415.0, "levels": [
@@ -164,8 +166,8 @@ static func need_text(r: Dictionary) -> String:
 	var need: Dictionary = r["need"]
 	for k in need:
 		if GameData.bld(k) < int(need[k]):
-			parts.append("%s Nv %d" % [building(k)["name"], int(need[k])])
-	return "Requer " + ", ".join(parts)
+			parts.append(GameData.tr("%s Nv %d") % [GameData.tr(building(k)["name"]), int(need[k])])
+	return GameData.tr("Requer %s") % ", ".join(parts)
 
 
 static func can_craft(r: Dictionary) -> bool:
@@ -227,7 +229,7 @@ static func _quest_def(idx: int) -> Dictionary:
 		var is_booster := str(GameData.MATERIALS.get(k, {}).get("cat", "")) == "booster"
 		rew[k] = int(rb[k]) if is_booster else int(ceil(int(rb[k]) * rew_mult))
 	var goal := int(ceil(int(base["goal"]) * mult))
-	return {"key": base["key"], "goal": goal, "text": str(base["text"]) % goal, "rew": rew}
+	return {"key": base["key"], "goal": goal, "text": GameData.tr(str(base["text"])) % goal, "rew": rew}
 
 
 ## Mantém as vagas de missão cheias (ordem fixa).
@@ -328,9 +330,9 @@ static func collect_wool() -> int:
 ## Colheita rápida: repete na hora uma fase já vencida e entrega os itens das estrelas que você tem nela.
 static func quick_farm(n: int) -> Dictionary:
 	var s := GameData.stage_stars(n)
-	if s <= 0 or GameData.folego_now() <= 0:
+	if s <= 0 or GameData.lives_now() <= 0:
 		return {}
-	GameData.folego -= 1
+	GameData.use_life()
 	var out := {"coins": 8 + 2 * n}
 	var loot := GameData.stage_loot(n, s)
 	for k in loot:
@@ -361,26 +363,26 @@ static func cost_text(cost: Dictionary) -> String:
 	var parts := []
 	for k in cost:
 		if k == "coins":
-			parts.append("%d moedas" % int(cost[k]))
+			parts.append(GameData.tr("%d moedas") % int(cost[k]))
 		else:
-			parts.append("%d %s" % [int(cost[k]), GameData.MATERIALS[k]["name"]])
+			parts.append("%d %s" % [int(cost[k]), GameData.tr(GameData.MATERIALS[k]["name"])])
 	return ", ".join(parts)
 
 
 ## Algo a fazer na vila? (para o selo do mapa)
 static func village_alert() -> String:
-	if chests_ready() > 0:
-		return "Baú pronto!"
-	if quests_ready() > 0:
-		return "Missão concluída!"
+	if quests_ready() > 0 and Unlocks.has("missoes"):
+		return "missoes"
 	if GameData.wool >= wool_cap() and GameData.wool > 0:
-		return "Lã para colher!"
-	for b in BUILDINGS:
-		if build_state(b) == "ok":
-			return "Construção disponível!"
-	for u in GameData.UPGRADES:
-		if GameData.upg(u.id) < int(u.max) and GameData.can_afford(GameData.upgrade_cost(u)):
-			return "Melhoria disponível!"
+		return "la"
+	if Unlocks.has("obras"):
+		for b in BUILDINGS:
+			if build_state(b) == "ok":
+				return "obra"
+	if Unlocks.has("vila"):
+		for u in GameData.UPGRADES:
+			if GameData.upg(u.id) < int(u.max) and GameData.can_afford(GameData.upgrade_cost(u)):
+				return "melhoria"
 	return ""
 
 
@@ -389,12 +391,13 @@ static func village_alert() -> String:
 ## Usa os sistemas da vila de forma simples (teste automático).
 static func auto_step(next_stage: int) -> void:
 	fill_quests()
-	for i in range(GameData.quests.size() - 1, -1, -1):
-		claim_quest(i)
+	if Unlocks.has("missoes"):
+		for i in range(GameData.quests.size() - 1, -1, -1):
+			claim_quest(i)
 	collect_wool()
 	while chests_ready() > 0:
 		open_chest()
-	var built := true
+	var built := Unlocks.has("obras")
 	while built:
 		built = false
 		for b in BUILDINGS:

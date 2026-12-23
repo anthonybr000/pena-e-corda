@@ -28,12 +28,15 @@ var t0 := 0
 var next_mark := 5000
 
 func _init() -> void:
+	# só na versão de teste; a da loja não leva este registro
+	if not OS.has_feature("teste"):
+		return
 	t0 = Time.get_ticks_msec()
 	if FileAccess.file_exists(LOG):
 		DirAccess.rename_absolute(ProjectSettings.globalize_path(LOG), ProjectSettings.globalize_path(PREV))
 	var f := FileAccess.open(LOG, FileAccess.WRITE)
 	if f:
-		f.store_string("inicio 0.8.0\n")
+		f.store_string("inicio 0.9.0\n")
 		f.close()
 	cap = Cap.new()
 	OS.add_logger(cap)
@@ -48,7 +51,7 @@ func _check_exit() -> void:
 	var prev := FileAccess.get_file_as_string(PREV) if FileAccess.file_exists(PREV) else "(sem registro anterior)"
 	var txt := "RELATORIO PENA E CORDA\n%s %s Android %s\nGPU %s\n%s\n--- registro ---\n%s" % [OS.get_model_name(), Engine.get_architecture_name(), OS.get_version(), RenderingServer.get_video_adapter_name(), rep.substr(0, 3500), prev.right(1500)]
 	DisplayServer.clipboard_set(txt)
-	OS.alert("O relatorio ja foi copiado. Cole na conversa com o Claude.\nO jogo tenta abrir de novo em 20 segundos.\n\n" + txt, "O jogo fechou da ultima vez")
+	OS.alert("O relatorio ja foi copiado. Cole na conversa do teste.\nO jogo tenta abrir de novo em 20 segundos.\n\n" + txt, "O jogo fechou da ultima vez")
 	OS.delay_msec(20000)
 
 func _exit_report() -> String:
@@ -168,9 +171,14 @@ static func tombstone(raw: PackedByteArray) -> String:
 	return s
 
 func _ready() -> void:
+	if cap == null:
+		queue_free()
+		return
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	cap._w("ready %dms" % (Time.get_ticks_msec() - t0))
 func _process(_d: float) -> void:
+	if cap == null:
+		return
 	frames += 1
 	var t := Time.get_ticks_msec() - t0
 	if frames in [1, 2, 10, 60] or t > next_mark:
