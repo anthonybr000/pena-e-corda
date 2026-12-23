@@ -481,6 +481,19 @@ func _shots_novo() -> void:
 				r._tap()
 		await _wait_real(1.0)
 		await _snap("53_bau_fim")
+	if only in ["1", "dia"]:
+		GameData.unlocked = 30
+		goto_map({})
+		await _wait_real(1.4)
+		var dg = preload("res://scripts/dialog.gd").new()
+		dg.setup([GameData.STORY["m4"][0], GameData.STORY["m1"][2], GameData.STORY["m1"][1], GameData.STORY["m10"][2], GameData.STORY["m30"][1], GameData.STORY["end"][2], GameData.STORY["m1"][0]])
+		current.ui.add_child(dg)
+		for i in 7:
+			await _wait_real(2.2)
+			await _snap("55_dialogo%d" % i)
+			dg._advance()
+			if dg.idx == i:
+				dg._advance()
 	if only in ["1", "res"]:
 		goto_battle(12)
 		await _wait_real(3.4)
@@ -531,6 +544,8 @@ func _filme(o: String) -> void:
 				r._tap()
 		_:
 			goto_battle(int(GameData.args.get("stage", "12")))
+			while not is_instance_valid(current) or not current.has_method("debug_demo"):
+				await get_tree().process_frame
 			current.debug_demo({"golpe": "atk", "espada": "sk", "vitoria": "win"}.get(o, "atk"))
 
 

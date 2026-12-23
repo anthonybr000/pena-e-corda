@@ -1,4 +1,16 @@
-# Pena & Corda — versão Godot 0.8 (Ato 1: Pedravale)
+# Pena & Corda — versão Godot 0.9 (Ato 1: Pedravale)
+
+## O que há de novo na 0.9: candidata à Play Store
+- **Começo só com match-3.** `scripts/unlocks.gd` diz em que fase cada coisa aparece (3 Disparo Certeiro, 4 defesa e baú, 5 Vila, 6 desafios de toque, 7 obras e itens, 8 colheita, 9 consumíveis, 12 missões). Cada novidade ganha um cartão curto.
+- **Janela da fase enxuta**: estrelas, quem enfrentar, objetivos e Jogar. O resto fica em Detalhes.
+- **Vidas** (`game_data.gd`, `lives.gd`): 5, uma volta a cada 20 min, cada partida gasta 1 mesmo na vitória, 2 anúncios = 1 vida. O fôlego da 0.8 virou vida; a barra de Arch passou a se chamar Saúde.
+- **Anúncios** (`ads.gd`): premiados (vida, dobrar itens, +5 jogadas) e intersticial só depois do resultado, da fase 7 em diante, no máximo a cada 3 fases e 3 minutos. No APK de teste são telas simuladas.
+- **Seis idiomas** (`loc.gd`, `i18n/*.json`): o texto em português é a chave. Texto novo: escrever em português com `tr()` e acrescentar a tradução nos cinco arquivos.
+- **Privacidade** (`legal.gd`): política, termos, créditos, faixa de idade e escolha de anúncios em Opções.
+- **Arte em 3D pré-renderizada** (Blender): peças, itens, baú de 16 quadros, Vila, mapa, cenários em camadas e personagens em peças com ossos (`rig.gd`, `art/pers/`).
+- **Efeitos novos** (`fx.gd`, `queda.gd`, `cadeia.gd`): partículas com textura num lote só, uma gravidade para todas as peças, especiais como flechas rasgando a linha, capa, orelhas e caudas com inércia.
+- Publicação: `docs/PUBLICAR.md`, `docs/guia_publicacao.md`, `docs/ficha_da_loja.md`, imagens em `docs/loja/`.
+- Testes: `-- --qa --ads --vidas`, `-- --autotest --stage=1 --to=30 --speed=20`, `-- --shots=/pasta --novo=1 --lang=en`, `-- --shots --filme=bau`.
 
 ## O que há de novo na 0.8
 - **Baú em tela cheia** (`scripts/reward_show.gd`): cai, treme, estoura e entrega um item por toque, com resumo no fim.
@@ -16,11 +28,11 @@
 - Letras e botões maiores, sem etiquetas de teclado (os atalhos continuam funcionando no PC).
 - Botão "voltar" do Android: fecha janelas, pausa a batalha, sai da Vila; no mapa, dois toques saem do jogo. Trocar de app pausa a batalha.
 - Corrigido: a música derrubava o jogo no Android ao repetir (`loop_end` em `sfx.gd`).
-- `scripts/diag.gd` (autoload Diag) registra falhas no Android. **Remover antes de publicar na Play Store.**
+- `scripts/diag.gd` (autoload Diag) registra falhas no Android só na versão de teste (feature `teste`).
 - Exportar: Projeto → Exportar → Android (preset incluído).
 - Teste de recuo da câmera: `-- --notch=60`.
 
-Match-3 RPG de arqueiro. Tudo é desenhado e sonorizado por código: a arte de `art/` é SVG e o áudio é sintetizado.
+Match-3 RPG de arqueiro. O áudio é sintetizado por código.
 
 ## Como jogar no seu PC
 1. Baixe o Godot 4.6 (versão padrão, não precisa da .NET) em godotengine.org e abra.

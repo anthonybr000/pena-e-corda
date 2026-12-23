@@ -18,9 +18,9 @@ const CPS := 52.0 # letras por segundo
 # img = retrato, voice = tom da "voz" (clique de digitação), dir = fala do lado direito, vira = espelhar
 const CAST := {
 	"Arch": {"img": "arch", "voice": 1.75},
-	"Mestre Oren": {"img": "oren", "voice": 1.15, "dir": true},
-	"Tomé, o pastor": {"img": "tome", "voice": 1.55, "dir": true},
-	"Vó Ilda": {"img": "ilda", "voice": 1.35, "dir": true},
+	"Mestre Oren": {"img": "oren", "vira": true, "voice": 1.15, "dir": true},
+	"Tomé, o pastor": {"img": "tome", "vira": true, "voice": 1.55, "dir": true},
+	"Vó Ilda": {"img": "ilda", "vira": true, "voice": 1.35, "dir": true},
 	"Lobo Alfa": {"img": "lobo_alfa", "voice": 0.55, "dir": true},
 	"Filhote": {"img": "filhote", "voice": 2.4, "dir": true},
 	"Narrador": {"voice": 1.0},

@@ -42,7 +42,7 @@ const ENEMIES := {
 	"raposa": {"name": "Raposa Ladina", "hp": 180, "atk": 14, "every": 3, "drop": "pelagem", "drop_n": 3, "look": "raposa", "ability": "esquiva"},
 	"corvo": {"name": "Corvo Ladrão", "hp": 150, "atk": 10, "every": 2, "drop": "penas", "drop_n": 2, "look": "corvo", "ability": "rouba"},
 	"javali": {"name": "Javali", "hp": 262, "atk": 16, "every": 4, "drop": "couro", "drop_n": 2, "look": "javali", "ability": "investida"},
-	"javali_furioso": {"name": "Javali Furioso", "hp": 520, "atk": 19, "every": 3, "drop": "couro", "drop_n": 6, "look": "javali_rei", "boss": true, "ability": "investida"},
+	"javali_furioso": {"name": "Javali Furioso", "hp": 480, "atk": 19, "every": 3, "drop": "couro", "drop_n": 6, "look": "javali_rei", "boss": true, "ability": "investida"},
 	"lobo_jovem": {"name": "Lobo Jovem", "hp": 231, "atk": 15, "every": 3, "drop": "presa", "drop_n": 1, "look": "lobo", "ability": "uivo"},
 	"lobo_alfa": {"name": "Lobo Alfa", "hp": 870, "atk": 24, "every": 3, "drop": "presa", "drop_n": 6, "look": "lobo_alfa", "boss": true, "ability": "fases"},
 }
@@ -71,7 +71,7 @@ const STAGE_TABLE := [
 	[["coelho", "raposa"], 8, 5, 0, 0, 0, "Cerca Quebrada"],
 	[["corvo"], 8, 5, 5, 0, 0, "Espantalho Depenado"],
 	[["raposa", "corvo"], 8, 5, 0, 2, 0, "Carvalho Velho"],
-	[["javali_furioso"], 8, 5, 4, 0, 24, "Rasga-Raiz"],
+	[["javali_furioso"], 8, 5, 4, 0, 26, "Rasga-Raiz"],
 	[["corvo", "coelho"], 8, 5, 0, 3, 0, "Entrada do Bosque"],
 	[["javali"], 8, 5, 5, 0, 0, "Trilha da Lama"],
 	[["raposa", "raposa"], 8, 5, 6, 0, 0, "Riacho Gelado"],

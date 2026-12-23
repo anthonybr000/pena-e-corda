@@ -122,6 +122,7 @@ var enemy_name_lbl: Label
 var count_lbl: Label
 var wave_lbl: Label
 var pause_layer: Control
+var sem_barra := false
 
 
 func setup(main_node: Node, stage_n: int) -> void:
@@ -139,7 +140,9 @@ func _ready() -> void:
 	var size: int = st["size"]
 	var cell := minf(140.0, 860.0 / size)
 	var bs := size * cell
-	var board_y := Lay.h() - Lay.bottom() - BAR_H - 34.0 - bs
+	# nas primeiras fases não há barra embaixo: o tabuleiro desce e a cena ganha altura
+	sem_barra = not Unlocks.has("disparo") and not Unlocks.has("defesa")
+	var board_y := Lay.h() - Lay.bottom() - (136.0 if sem_barra else BAR_H) - 34.0 - bs
 	var ground := board_y - 46.0
 	var foe_end := Lay.top() + FOE_Y + FOE_H
 	# personagens crescem quando a tela é mais comprida
@@ -226,7 +229,7 @@ func _coach() -> void:
 	l.custom_minimum_size = Vector2(700, 0)
 	p.add_child(l)
 	ui.add_child(p)
-	p.position = Vector2(78, board.position.y - 128.0)
+	p.position = Vector2(78, board.position.y + board.board_size().y + 34.0 if sem_barra else board.position.y - 128.0)
 	UiKit.pop_in(p)
 	Sfx.play("sparkle", 1.2, -5.0)
 	var tw := p.create_tween()
@@ -827,9 +830,13 @@ func _damage_enemy(v: float, big: bool, crit := false) -> void:
 	# partículas (família: estrelas, poeira e penas — nada de sangue)
 	var deb: Color = ENEMY_DEBRIS.get(_enemy_id, Color("d9c7a8"))
 	fx.sparks(p, Color(1, 0.95, 0.75), 5 * k, 480, 0.25, -dir, 0.9)
-	fx.shards(p, deb, 3 * k, 260, 8, 0.5, dir, 0.9)
-	if _enemy_id == "corvo" or randf() < 0.35 * k:
-		fx.feathers(p, deb.lightened(0.15), 1 * k, 150, 10, 1.0)
+	match _enemy_id:
+		"corvo":
+			fx.feathers(p, deb.lightened(0.15), 2 * k, 190, 10, 1.0)
+		"alvo", "alvo_movel":
+			fx.feathers(p, Color("ecc65e"), 3 * k, 240, 8, 0.8)
+		_:
+			fx.dust(p, 2 * k, 46, 20, 0.45, Color(deb.lightened(0.4), 0.75), 50)
 	fx.glow_flash(p, Color(1, 0.95, 0.8, 0.8), 34 * k, 0.12)
 	if crit:
 		fx.sparkles(p, Color(1, 0.85, 0.3), 4, 40, 0.5)
@@ -885,7 +892,7 @@ func _actor_hit(a: Node2D, strength = 0.4) -> void:
 	if a == null or not is_instance_valid(a):
 		return
 	var s := 1.0 if typeof(strength) == TYPE_BOOL and strength else (0.4 if typeof(strength) == TYPE_BOOL else float(strength))
-	_flash_node(a, Color(1, 1, 1) if a != hero else Color(1, 0.35, 0.3), 0.55 + 0.45 * s, 0.1 + 0.12 * s)
+	_flash_node(a, Color(1, 0.96, 0.86) if a != hero else Color(1, 0.4, 0.34), 0.42 + 0.38 * s, 0.08 + 0.08 * s)
 	if a.has_method("hurt"):
 		a.hurt(s)
 		return
@@ -1308,7 +1315,7 @@ func _defense_qte(en: Node2D) -> void:
 		return
 	if not Unlocks.has("toques"):
 		return
-	var first: bool = await _qte_tutorial("qte_def", "Defenda-se!", "Toque na tela quando o anel dourado encostar no escudo: você bloqueia 20% do golpe. Errar não piora nada.", "q_escudo")
+	var first: bool = await _qte_tutorial("qte_def", "Defenda-se!", "Toque na tela quando o anel dourado encostar no escudo: você bloqueia 20% do golpe. Errar não piora nada.", "p1")
 	var lead := 0.45
 	if en.has_method("attack_lead"):
 		lead = en.attack_lead()
@@ -1354,12 +1361,14 @@ func _on_skill() -> void:
 	_zoom_hold_focus = (bow + target) * 0.5
 	_zoom_hold_target = 0.03
 	await get_tree().create_timer(0.3).timeout
+	if "segura" in hero:
+		hero.segura = true      # a corda só solta depois do toque
 	# 2) mira: o toque no momento certo solta uma flecha mais forte (errar não tira nada)
 	skill_mult = 1.0
 	if _qte_mode() == 2:
 		skill_mult = 1.15
 	elif not GameData.autotest or GameData.args.has("qte"):
-		var first: bool = await _qte_tutorial("qte_sk", "Disparo Certeiro", "Toque quando o anel encostar na mira. Quanto mais certeiro, mais forte a flecha!", "q_mira")
+		var first: bool = await _qte_tutorial("qte_sk", "Disparo Certeiro", "Toque quando o anel encostar na mira. Quanto mais certeiro, mais forte a flecha!", "it_b_perf")
 		var q := _start_qte("mira", target, 0.0, 1.5 if first else 1.0)
 		q.color = Color("c9a6ff")
 		await q.done
@@ -1370,6 +1379,8 @@ func _on_skill() -> void:
 	await get_tree().create_timer(0.12).timeout
 	# 3) disparo: recuo de Arch, câmera lenta curta, flecha gigante com rastro
 	hero.pull = 0.0
+	if "segura" in hero:
+		hero.segura = false
 	Sfx.play("arrow", 0.6, 2.0)
 	Sfx.play("whoosh", 0.7, -2.0)
 	fx.glow_flash(bow, Color(1, 0.9, 0.6), 110, 0.18)
@@ -1413,7 +1424,7 @@ func _skill_hit() -> void:
 	twd.tween_property(dim_rect, "color:a", 0.0, 0.35)
 	var dmg := roundf(GameData.skill_dmg() * skill_mult)
 	if skill_mult > 1.0:
-		fx.text(p + Vector2(0, -215), "Tiro perfeito! +35%" if skill_mult > 1.3 else tr("Boa mira! +%d%%") % int(round((skill_mult - 1.0) * 100)), Color("ffe08a"), 40, 1.3, Vector2(0, -40), 1.2, -0.03, Color(1, 0.75, 0.2, 0.4))
+		fx.text(p + Vector2(0, -278), "Tiro perfeito! +35%" if skill_mult > 1.3 else tr("Boa mira! +%d%%") % int(round((skill_mult - 1.0) * 100)), Color("ffe08a"), 40, 1.3, Vector2(0, -40), 1.2, -0.03, Color(1, 0.75, 0.2, 0.4))
 	var lethal := float(enemy.get("hp_cur", 0.0)) <= dmg
 	_damage_enemy(dmg, true)
 	if not lethal:
@@ -1611,10 +1622,18 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, _healed: float
 	var tw0 := d.create_tween()
 	tw0.tween_property(d, "color:a", 0.66, 0.3)
 	if win:
-		var rays = Hud.Rays.new()
-		rays.position = Vector2.ZERO
-		rays.size = Vector2(900, Lay.h())
+		# os mesmos raios de luz do baú, nascendo atrás da janela
+		var rays := ColorRect.new()
+		rays.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		rays.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		var rm := ShaderMaterial.new()
+		rm.shader = Shader.new()
+		rm.shader.code = preload("res://scripts/reward_show.gd").RAYS.replace("uniform float clock = 0.0;", "").replace("clock *", "TIME *").replace("clock * ", "TIME * ")
+		rm.set_shader_parameter("aspect", Lay.h() / 900.0)
+		rm.set_shader_parameter("center", Vector2(0.5, 0.36))
+		rays.material = rm
 		root.add_child(rays)
+		rays.create_tween().tween_method(func(v): rm.set_shader_parameter("power", v), 0.0, 1.15, 0.5)
 	var panel := UiKit.window("Vitória!" if win else "Quase!", 780, "gold" if win else "danger", 48)
 	var cc := UiKit.center_in(root, panel)
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE

@@ -77,7 +77,7 @@ func setup(pattern: String, strike_lead: float, easy: bool, slow := 1.0) -> void
 func _ready() -> void:
 	z_index = 60
 	font = UiKit.bold_font()
-	icon_tex = Art.tex("q_mira" if id == "mira" else "q_escudo")
+	icon_tex = Art.tex("it_b_perf" if id == "mira" else "p1")
 	Sfx.play("intent", 1.2, -4.0)
 
 
@@ -227,7 +227,7 @@ func _draw() -> void:
 			draw_arc(Vector2.ZERO, r, 0, TAU, 56, Color(rc.r, rc.g, rc.b, a), 10.0, true)
 	draw_arc(Vector2.ZERO, R0, 0, TAU, 48, Color("8dff9a") if now_ok or ok else (Color("ff8a7a") if resolved else Color.WHITE), 7.0, true)
 	if icon_tex:
-		var s := 92.0 * (1.0 + 0.2 * pop)
+		var s := 124.0 * (1.0 + 0.2 * pop)
 		draw_texture_rect(icon_tex, Rect2(-s * 0.5, -s * 0.5, s, s), false)
 	# bolinhas das batidas
 	if beats.size() > 1:

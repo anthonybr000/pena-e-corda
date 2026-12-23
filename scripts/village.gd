@@ -662,8 +662,7 @@ func _build_equip(first: bool) -> void:
 	var glow := Control.new()
 	glow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	glow.draw.connect(func():
-		for q in 6:
-			glow.draw_circle(Vector2(434, 230), 190.0 - q * 26.0, Color(1, 0.85, 0.5, 0.035))
+		glow.draw_texture_rect_region(Art.tex("fx_atlas"), Rect2(94, -110, 680, 680), Rect2(896, 128, 128, 128), Color(1, 0.8, 0.42, 0.42))
 		glow.draw_set_transform(Vector2(434, 402), 0.0, Vector2(1, 0.22))
 		glow.draw_circle(Vector2.ZERO, 120, Color(0, 0, 0, 0.35))
 		glow.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE))
@@ -1073,8 +1072,7 @@ func _draw_row(k: int) -> void:
 		var lv := GameData.bld(id)
 		var st := Meta.build_state(b)
 		if id == selected and not works.has(id):
-			for q in 4:
-				d.draw_circle(Vector2(x, BASE_Y - 70), 70.0 + q * 18.0, Color(1, 0.95, 0.6, 0.07))
+			_luz(d, Vector2(x, BASE_Y - 80), 190.0, Color(1, 0.95, 0.6, 0.55))
 		_draw_building(d, id, x, lv)
 		if works.has(id):
 			continue

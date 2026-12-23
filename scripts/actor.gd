@@ -1,21 +1,31 @@
 extends Node2D
-## Personagens desenhados por código: Arch, Mestre Oren, o Filhote e os inimigos do Ato 1.
+## Personagens de peças 3D pré-renderizadas: Arch, Mestre Oren, o Filhote e os inimigos do Ato 1.
 ##
-## Cada personagem é desenhado em DUAS passadas: a passada 0 pinta a silhueta inteira
-## engordada em tinta escura (contorno único), a passada 1 pinta os preenchimentos em
-## 3 tons (sombra, base, luz) e os detalhes (olhos, brilhos, geada).
+## As peças vêm de art/pers/<look>/ (rig.json + atlas.png) e são desenhadas por rig.gd num lote só.
+## Para acrescentar um personagem: rode o empacotador, ponha a altura em ALTURA, a cabeça em HEAD
+## e escreva _osso_<look>() com o que cada osso faz.
+##
+## Movimento: a cada quadro _process monta a POSE (avanço, altura, inclinação, agachado, para
+## onde está virado) a partir da linha do tempo do ataque ou da fuga; por cima dela rodam molas
+## (tronco, cabeça, recuo, amassado) e cadeias (capa, capuz, orelhas, caudas) que reagem à
+## velocidade real. Nada aqui depende de estar na batalha.
 ##
 ## API pública (outros scripts dependem disso):
 ##   Propriedades: look, t, pull, bob_amp, squash, face, dead, big,
 ##                 frost (0..1 cristais de geada), mood (-1 aflito..1 sorrindo, Arch/Oren),
-##                 variant (1 = lobo de orelha rasgada), attack_reach (px do bote)
+##                 variant (1 = lobo de orelha rasgada), attack_reach (px do bote),
+##                 segura (opcional: true = o Disparo Certeiro só solta quando pull voltar a 0)
 ##   Sinal:   hit_frame — instante do impacto em play_attack() / soltura da flecha em shoot_pose()
-##   Métodos: anticipate(on), play_attack() -> float, hurt(strength), defeat(expel) -> float,
-##            celebrate(on := true), look_at_point(p), shoot_pose(strength) -> float,
-##            head_point() -> Vector2 (posição global da cabeça)
+##   Métodos: anticipate(on), play_attack() -> float, attack_lead() -> float, hurt(strength),
+##            defeat(expel) -> float, celebrate(on := true), look_at_point(p),
+##            shoot_pose(strength) -> float, head_point() -> Vector2 (posição global da cabeça)
 ##   Desenho ancorado no chão em (0,0). Inimigos olham para a esquerda (-x), Arch/Oren para a direita.
 
 signal hit_frame
+
+const Mola = preload("res://scripts/mola.gd")
+const Cadeia = preload("res://scripts/cadeia.gd")
+const Rig = preload("res://scripts/rig.gd")
 
 var look := "arch"
 var t := 0.0
@@ -29,26 +39,20 @@ var frost := 0.0
 var mood := 0.0
 var variant := 0
 var attack_reach := -1.0
+var segura := false
 
-# Estado de animação (tweenável). Valores em espaço do desenho.
+# Estado tweenável.
 var a_ant := 0.0
 var a_hurt := 0.0
-var a_kb := 0.0
 var a_cel := 0.0
 var a_power := 0.0
 var a_twang := 0.0
-var a_recoil := 0.0
-var a_wind := 0.0
-var a_lunge := 0.0
 var a_jaw := 0.0
-var a_run := 0.0
 var a_fall := 0.0
 var a_dizzy := 0.0
-var a_flee := 0.0
 
-const OW := 3.0
-const FROST_COL := Color("cfeaff")
 const FROSTY := ["coelho", "raposa", "corvo", "javali", "javali_rei", "lobo", "lobo_alfa"]
+const ALVOS := ["alvo", "alvo2"]
 const FLASH_SHADER := "shader_type canvas_item;\nuniform vec4 flash_color : source_color = vec4(1.0);\nuniform float amount = 0.0;\nvoid fragment() {\n\tCOLOR.rgb = mix(COLOR.rgb, flash_color.rgb, clamp(amount, 0.0, 1.0));\n}\n"
 const HEAD := {
 	"arch": Vector2(14, -180), "oren": Vector2(16, -204), "filhote": Vector2(-30, -82),
@@ -60,50 +64,127 @@ const SHADOW_W := {
 	"arch": 52.0, "oren": 56.0, "filhote": 46.0, "alvo": 58.0, "alvo2": 84.0, "coelho": 60.0,
 	"raposa": 78.0, "corvo": 40.0, "javali": 92.0, "javali_rei": 96.0, "lobo": 92.0, "lobo_alfa": 100.0,
 }
-# janela de preparação, ida, volta, alcance, altura do arco, mergulho
+# preparação, ida, volta, alcance, altura do arco, mergulho, contato (segura no alvo)
 const ATTACK := {
-	"coelho": [0.16, 0.22, 0.26, 200.0, 70.0, 0.0],
-	"raposa": [0.2, 0.22, 0.28, 230.0, 60.0, 0.0],
-	"corvo": [0.18, 0.2, 0.3, 240.0, -10.0, 70.0],
-	"javali": [0.3, 0.18, 0.34, 250.0, 0.0, 0.0],
-	"javali_rei": [0.34, 0.18, 0.36, 260.0, 0.0, 0.0],
-	"lobo": [0.22, 0.2, 0.3, 240.0, 55.0, 0.0],
-	"lobo_alfa": [0.28, 0.2, 0.32, 260.0, 50.0, 0.0],
-	"filhote": [0.12, 0.18, 0.2, 60.0, 40.0, 0.0],
-	"alvo": [0.0, 0.1, 0.3, 0.0, 0.0, 0.0],
-	"alvo2": [0.0, 0.1, 0.3, 0.0, 0.0, 0.0],
+	"coelho": [0.17, 0.19, 0.38, 200.0, 88.0, 0.0, 0.04],
+	"raposa": [0.3, 0.13, 0.42, 230.0, 12.0, 0.0, 0.03],
+	"corvo": [0.24, 0.18, 0.46, 240.0, 46.0, 70.0, 0.0],
+	"javali": [0.38, 0.18, 0.4, 250.0, 0.0, 0.0, 0.1],
+	"javali_rei": [0.42, 0.18, 0.42, 260.0, 0.0, 0.0, 0.12],
+	"lobo": [0.28, 0.15, 0.36, 240.0, 58.0, 0.0, 0.08],
+	"lobo_alfa": [0.34, 0.15, 0.4, 260.0, 52.0, 0.0, 0.1],
+	"filhote": [0.12, 0.18, 0.22, 60.0, 40.0, 0.0, 0.03],
+	"alvo": [0.0, 0.1, 0.3, 0.0, 0.0, 0.0, 0.0],
+	"alvo2": [0.0, 0.1, 0.3, 0.0, 0.0, 0.0, 0.0],
 }
+const ATK_PADRAO := [0.2, 0.2, 0.3, 220.0, 40.0, 0.0, 0.05]
+const PALHA := Color("e8c870")
 
-var _pass := 0
-var _ink := Color("1a1410")
-var _cur := Transform2D.IDENTITY
 var _base_xf := Transform2D.IDENTITY
-var _stack: Array = []
 var _blink_next := 2.0
 var _look := Vector2(-1, 0)
 var _look_goal := Vector2(-1, 0)
 var _look_pt := Vector2.ZERO
 var _look_timer := 0.0
 var _prev_mod := 1.0
-var _prev_pull := 0.0
-var _prev_pos := Vector2.ZERO
-var _speed := 0.0
-var _gait := 0.0
 var _hurt_stamp := -10.0
 var _mat: ShaderMaterial
 var _flash := 0.0
-var _stuck: Array = []
-var _wobble := 0.0
-var _wobble_v := 0.0
 var _tw: Tween
+var _tw_ant: Tween
+var _tw_dor: Tween
+
+# --- pose do quadro
+var _px := 0.0             # avanço para a frente (px do desenho; negativo = recuou)
+var _py := 0.0             # altura do salto
+var _inc := 0.0            # inclinação do corpo (+ = nariz para a frente e para baixo)
+var _ag := 0.0             # agachado / tenso 0..1
+var _vira := 1.0           # 1 de frente, -1 de costas (passa por 0 ao girar)
+var _vira_alvo := 1.0
+var _olha_tras := 0.0      # 1 = cabeça por cima do ombro
+var _olha_alvo := 0.0
+var _pata := 0.0           # javali raspando o chão
+var _asa_fecha := 0.0
+var _asa := randf() * TAU   # fase da batida de asa
+var _corre_extra := 0.0
+var _atk := -1.0           # tempo dentro do ataque (-1 = parado)
+var _fuga := -1.0          # tempo dentro da fuga
+var _fuga_chefe := false
+var _moeda := true         # corvo ainda segura a moeda
+# --- física
+var _pr := Vector2.INF     # posição anterior (espaço do nó)
+var _vw := Vector2.ZERO
+var _aw := Vector2.ZERO
+var _corre := 0.0
+var _gait := 0.0
+var _py_ant := 0.0
+var _trem := 9.0           # tempo REAL desde a pancada (continua durante o congelamento)
+var _trem_a := 0.0
+var _rec = Mola.new(2.6, 0.62)            # empurrão para trás (px)
+var _tor = Mola.new(3.3, 0.34)            # tronco (rad, + = para a frente)
+var _cab = Mola.new(4.4, 0.30)            # cabeça
+var _esc = Mola.new(4.6, 0.36, 0.0, 1.0)  # amassa e estica (altura)
+var _peso = Mola.new(0.55, 0.95)          # troca de apoio, bem lenta
+var _peso_prox := 1.0
+var _crina1 = Mola.new(3.6, 0.25)
+var _crina2 = Mola.new(2.3, 0.22)
+var _c1                    # cadeias: capa / orelha da frente
+var _c2                    # ponta do capuz / orelha de trás
+var _c3                    # franja / cauda
+var _montado := ""
+# --- respiração e gestos
+var _rf := randf()
+var _rt := 3.0
+var _resp := 0.0
+var _g := 0                # qual gesto
+var _gk := 0.0             # intensidade 0..1
+var _gt := -1.0
+var _gd := 1.4
+var _g_prox := 4.0
+var _orelha_prox := 2.0
+var _ult := -10.0          # última ação
+var _quieto := 1.0
+var _abat := 0.0           # abatido (derrota)
+# --- arqueira
+var _puxa := 0.0           # corda desenhada (pull, menos a trava depois de soltar)
+var _puxa_ant := 0.0
+var _trava := false
+var _trava_ate := 0.0
+var _alcanca := 0.0        # mão indo buscar a corda
+var _mp = Mola.new(3.4, 0.62)             # quão para trás está a mão
+var _mg = Mola.new(3.1, 0.72)             # quanto a mão está na corda (0 = descanso)
+var _mg_espera := 0.0
+var _mira = Mola.new(4.6, 0.55)           # arco erguido
+var _mira_ate := 0.0
+var _arco = Mola.new(4.2, 0.24)           # tranco do arco
+# --- pulo de vitória
+var _pulo := -1.0
+var _pulo_h := 30.0
+var _pulo_prox := 0.0
+# --- alvos
+var _stuck: Array = []                    # Vector3(x, y, instante em que cravou)
+var _wob = Mola.new(2.3, 0.12)
+var _disco = Mola.new(5.2, 0.16)
+var _cai := -1.0
+var _tomba := 0.0
+var _tomba_v := 0.0
+var _solto := Vector2.ZERO                # alvo de balanço caindo
+var _solto_v := Vector2.ZERO
+var _solto_r := 0.0
+var _solto_w := 0.0
+var _caiu_chao := false
+# --- coisinhas soltas (palha, poeira, moeda, pena): [tipo, pos, vel, giro, vgiro, t, vida, tam, cor]
+var _solta: Array = []
 
 
 func _ready() -> void:
 	t = randf() * 5.0
 	_blink_next = t + randf_range(0.8, 3.5)
-	_prev_pos = position
+	_g_prox = randf_range(2.5, 8.0)
+	_rt = randf_range(2.6, 3.6)
 	_look = Vector2(_fwd(), 0.05)
 	_look_goal = _look
+	_monta()
 	if frost <= 0.0 and look in FROSTY:
 		var p := get_parent()
 		var b = p.get_parent() if p != null else null
@@ -115,11 +196,38 @@ func _ready() -> void:
 				variant = 1
 
 
+## Cadeias de cada personagem (refeitas se alguém trocar `look` depois).
+func _monta() -> void:
+	if _montado == look:
+		return
+	_montado = look
+	_c1 = null
+	_c2 = null
+	_c3 = null
+	_monta_rig()
+
+
 func _fwd() -> float:
 	return 1.0 if look == "arch" or look == "oren" else -1.0
 
 
+func _bicho() -> bool:
+	return not (look in ALVOS or look == "arch" or look == "oren")
+
+
+## Tensão visível: preparação do turno anterior ou agachado do próprio golpe.
+func _tenso() -> float:
+	return clampf(maxf(a_ant, _ag), 0.0, 1.0)
+
+
+# ======================================================================
+# Quadro a quadro
+# ======================================================================
+
 func _process(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	_monta()
 	t += delta
 	if t > _blink_next + 0.14:
 		_blink_next = t + randf_range(2.0, 5.0)
@@ -129,13 +237,10 @@ func _process(delta: float) -> void:
 	if modulate.r > 1.6 and _prev_mod <= 1.6 and t - _hurt_stamp > 0.2:
 		hurt(0.6 if modulate.r < 3.5 else 1.0)
 	_prev_mod = modulate.r
-	# Soltar a corda (mesmo quando outro script mexe em pull) faz o arco vibrar.
-	if _prev_pull > 0.45 and pull < 0.15:
-		a_twang = 1.0
-		a_recoil = 1.0
-	_prev_pull = pull
-	a_twang = move_toward(a_twang, 0.0, delta * 1.8)
-	a_recoil = move_toward(a_recoil, 0.0, delta * 5.0)
+	if look == "arch":
+		_abat = move_toward(_abat, 1.0 if modulate.r < 0.72 and modulate.r < modulate.a else 0.0, delta * 2.6)
+	if look == "arch" or look == "oren":
+		_maos(delta)
 	if _mat != null:
 		_flash = move_toward(_flash, 0.0, delta / 0.09)
 		if material == _mat:
@@ -145,12 +250,542 @@ func _process(delta: float) -> void:
 				_mat = null
 		else:
 			_mat = null
-	var v := (position - _prev_pos).length() / maxf(delta, 0.0001)
-	_prev_pos = position
-	_speed = lerpf(_speed, minf(v, 1500.0), 0.25)
-	var run_k := clampf(_speed / 350.0, 0.0, 1.0) + a_run + a_lunge * 0.6
-	_gait += delta * (2.0 + 14.0 * clampf(run_k, 0.0, 1.0))
-	# Olhar: segue um ponto por um tempo, depois volta para frente.
+	_respira(delta)
+	_gestos(delta)
+	# pose
+	_px = 0.0
+	_py = 0.0
+	_inc = 0.0
+	_ag = 0.0
+	_pata = 0.0
+	_corre_extra = 0.0
+	_vira_alvo = 1.0
+	_olha_alvo = 0.0
+	if _fuga >= 0.0:
+		_fuga += delta
+		_olha_alvo = _pose_fuga(_fuga, delta)
+	elif _atk >= 0.0:
+		_pose_ataque(_atk)
+	elif _gk > 0.01 and _bicho():
+		# gesto de corpo inteiro: ergue-se, abaixa ou espia por cima do ombro
+		_inc = (-0.05 if _g == 0 else (0.05 if _g == 1 else 0.0)) * _gk
+		if _g == 2 and (look == "coelho" or look == "raposa" or look == "lobo") and _gt > _gd * 0.2 and _gt < _gd * 0.75:
+			_olha_alvo = 1.0
+	if a_cel > 0.02 or _pulo >= 0.0:
+		_pose_pulo(delta)
+	_vira = move_toward(_vira, _vira_alvo, delta / 0.045)
+	_olha_tras = move_toward(_olha_tras, _olha_alvo, delta / 0.07)
+	_asa_fecha = move_toward(_asa_fecha, 0.0, delta * 7.0)
+	if look in ALVOS:
+		_fisica_alvo(delta)
+	_fisica(delta)
+	_passo_solta(delta)
+	_olhar(delta)
+	# parado, a respiração é lenta: redesenhar a ~30 por segundo basta e poupa bateria
+	_quieto = _quieto + delta if _gk < 0.01 and _solta.is_empty() and _parado() else 1.0
+	if _quieto >= 0.03:
+		_quieto = 0.0
+		queue_redraw()
+
+
+func _respira(delta: float) -> void:
+	# inspira em 40 % do ciclo, segura, solta devagar; cada ciclo dura um tempo diferente
+	_rf += delta / _rt * (1.0 + 0.9 * _tenso() + 0.6 * a_hurt)
+	if _rf >= 1.0:
+		_rf = fmod(_rf, 1.0)
+		_rt = randf_range(2.6, 3.7)
+	_resp = (smoothstep(0.0, 0.4, _rf) - smoothstep(0.5, 1.0, _rf)) * bob_amp
+
+
+func _parado() -> bool:
+	return _atk < 0.0 and _fuga < 0.0 and _cai < 0.0 and a_hurt < 0.05 and _puxa < 0.02 and a_cel < 0.05 and a_ant < 0.3 and _corre < 0.15 and t - _ult > 1.2
+
+
+## Um gesto raro a cada 5 a 11 s; troca de apoio e orelhas têm relógio próprio.
+func _gestos(delta: float) -> void:
+	_peso_prox -= delta
+	if _peso_prox <= 0.0:
+		_peso_prox = randf_range(2.2, 5.0)
+		_peso.alvo = randf_range(-1.0, 1.0)
+	_orelha_prox -= delta
+	if _orelha_prox <= 0.0:
+		_orelha_prox = randf_range(1.1, 4.2)
+		if _bicho() and look != "corvo":
+			var c = _c1 if randf() < 0.6 else _c2
+			if c != null:
+				c.impulso(randf_range(5.0, 9.0) * (1.0 if randf() < 0.5 else -1.0))
+			if _c3 != null and randf() < 0.45:
+				_c3.impulso(randf_range(2.5, 5.0) * (1.0 if randf() < 0.5 else -1.0))
+	var livre := _parado()
+	if _gt >= 0.0:
+		var antes := _gt
+		_gt += delta
+		var meio := _gd * 0.55
+		if livre and antes < meio and _gt >= meio:
+			_auge_gesto()
+		if _gt > _gd or not livre:
+			_gt = -1.0
+			_g_prox = randf_range(5.0, 11.0)
+		else:
+			_gk = maxf(minf(_gk + delta * 6.0, 1.0), 0.0) if _gt < _gd - 0.3 else move_toward(_gk, 0.0, delta * 4.0)
+			return
+	_gk = move_toward(_gk, 0.0, delta * 7.0)
+	if livre:
+		_g_prox -= delta
+		if _g_prox <= 0.0:
+			_g = randi() % 3
+			_gt = 0.0
+			_gd = randf_range(1.2, 2.0)
+
+
+## Meio do gesto: o instante em que alguma coisa "acontece".
+func _auge_gesto() -> void:
+	match look:
+		"arch":
+			if _g == 1:
+				a_twang = 0.45
+				_arco.impulso(1.2)
+			elif _g == 0 and _c2 != null:
+				_c2.impulso(4.0)
+		"coelho", "raposa", "lobo", "lobo_alfa", "filhote":
+			if _c1 != null and _c3 != null:
+				_c1.impulso(7.0)
+				_c3.impulso(-5.0)
+		"javali", "javali_rei":
+			_cab.impulso(3.0)
+			_crina1.impulso(60.0)
+		"corvo":
+			_tor.impulso(-1.2)
+
+
+# ---------------- arqueira: corda, mãos e arco ----------------
+
+func _maos(delta: float) -> void:
+	# depois de soltar, ignora quem ainda estiver empurrando `pull` até ele voltar a zero
+	if _trava and pull < 0.1 and t > _trava_ate:
+		_trava = false
+	_puxa = 0.0 if _trava else clampf(pull, 0.0, 1.0)
+	if _puxa_ant > 0.45 and _puxa < 0.15 and not _trava:
+		_soltou(0.6 + a_power * 0.5)
+	_puxa_ant = _puxa
+	a_twang = move_toward(a_twang, 0.0, delta * 1.9)
+	_alcanca = move_toward(_alcanca, 0.0, delta * 3.0) if _puxa > 0.05 else maxf(0.0, _alcanca - delta * 2.0)
+	if _puxa > 0.02 or _alcanca > 0.05:
+		# a mão está na corda: segue sem atraso
+		_mp.y = lerpf(_mp.y, _puxa, 1.0 - exp(-delta * 45.0))
+		_mp.v = 0.0
+		_mg.y = move_toward(_mg.y, 1.0, delta * 15.0)
+		_mg.v = 0.0
+		_mg_espera = 0.1
+		_mira_ate = t + 0.55
+		_ult = t
+	else:
+		# soltou: a mão passa para trás da orelha e só depois desce
+		_mg_espera -= delta
+		_mp.passo(delta, 0.0 if _mg_espera < 0.02 else 1.12)
+		if _mg_espera <= 0.0:
+			_mg.passo(delta, 0.0)
+	_mira.passo(delta, 1.0 if t < _mira_ate else 0.0)
+	_arco.passo(delta, 0.0)
+
+
+func _soltou(s: float) -> void:
+	_trava = true
+	_trava_ate = t + 0.12
+	_puxa = 0.0
+	_puxa_ant = 0.0
+	_alcanca = 0.0
+	a_twang = 1.0
+	_mp.y = maxf(_mp.y, 0.85)
+	_mp.v = 2.6 + 2.0 * s
+	_mg_espera = 0.11
+	_arco.impulso(5.0 + 3.0 * s)
+	_tor.impulso(-(1.1 + 1.7 * s))
+	_cab.impulso(1.4 * s)
+	_rec.impulso(90.0 + 130.0 * s)
+	_esc.impulso(-0.5 * s)
+	if _c1 != null:
+		_c1.impulso(-(3.0 + 5.0 * s) if look == "arch" else -2.0)
+	if _c2 != null:
+		_c2.impulso(-(4.0 + 5.0 * s))
+	if _c3 != null:
+		_c3.impulso(-6.0)
+
+
+# ---------------- linha do tempo do ataque ----------------
+
+static func _sai(k: float) -> float:
+	return 1.0 - (1.0 - k) * (1.0 - k)
+
+
+static func _macio(k: float) -> float:
+	return k * k * (3.0 - 2.0 * k)
+
+
+## Pose do golpe em u segundos. Cada bicho prepara, vai, encosta e VOLTA de um jeito próprio.
+func _pose_ataque(u: float) -> void:
+	var p: Array = ATTACK.get(look, ATK_PADRAO)
+	var w: float = p[0]
+	var o: float = p[1]
+	var b: float = p[2]
+	var h: float = p[6]
+	var R: float = attack_reach if attack_reach >= 0.0 else float(p[3])
+	var arc: float = p[4]
+	var fase := 0
+	var k := 0.0
+	if u < w:
+		k = u / maxf(w, 0.001)
+	elif u < w + o:
+		fase = 1
+		k = (u - w) / o
+	elif u < w + o + h:
+		fase = 2
+		k = (u - w - o) / maxf(h, 0.001)
+	else:
+		fase = 3
+		k = clampf((u - w - o - h) / b, 0.0, 1.0)
+	match look:
+		"coelho", "filhote":
+			_ataque_coelho(fase, k, R, arc)
+		"raposa":
+			_ataque_raposa(fase, k, R, arc)
+		"corvo":
+			_ataque_corvo(fase, k, R, arc, float(p[5]))
+		"javali", "javali_rei":
+			_ataque_javali(fase, k, R)
+		"lobo", "lobo_alfa":
+			_ataque_lobo(fase, k, R, arc)
+
+
+## Agacha, salta alto e leve, quica no alvo e volta em dois pulinhos.
+func _ataque_coelho(fase: int, k: float, R: float, arc: float) -> void:
+	var alto := 34.0 if look == "coelho" else 10.0
+	match fase:
+		0:
+			_px = -14.0 * _sai(k)
+			_ag = _macio(minf(1.0, k * 1.35)) * (1.0 - 0.6 * smoothstep(0.86, 1.0, k))
+			_inc = 0.12 * _ag
+		1:
+			_px = lerpf(-14.0, R, k)                 # no ar a velocidade horizontal não muda
+			_py = 4.0 * arc * k * (1.0 - k) + alto * k
+			_inc = lerpf(-0.42, 0.3, k)
+			a_jaw = 1.0
+		2:
+			_px = R
+			_py = alto
+			_inc = 0.3
+		3:
+			a_jaw = maxf(0.0, 1.0 - k * 4.0)
+			if k < 0.5:
+				var q := k / 0.5
+				_px = lerpf(R, R * 0.4, q)
+				_py = alto * (1.0 - q) + 4.0 * 40.0 * q * (1.0 - q)
+				_inc = lerpf(-0.3, 0.08, q)
+			elif k < 0.6:
+				_px = R * 0.4
+				_ag = 0.8 * sin(PI * (k - 0.5) / 0.1)
+			else:
+				var q2 := (k - 0.6) / 0.4
+				_px = lerpf(R * 0.4, 0.0, q2)
+				_py = 4.0 * 24.0 * q2 * (1.0 - q2)
+				_inc = -0.14 * sin(PI * q2)
+
+
+## Recua, CONGELA um instante, dispara rente ao chão; volta trotando de costas e se vira no fim.
+func _ataque_raposa(fase: int, k: float, R: float, arc: float) -> void:
+	match fase:
+		0:
+			_px = -32.0 * _sai(minf(1.0, k / 0.68))
+			_ag = _macio(minf(1.0, k / 0.6))
+			_inc = 0.07 * _ag
+			a_jaw = 0.35 * _ag
+		1:
+			var e := pow(k, 1.45)
+			_px = lerpf(-32.0, R, e)
+			_py = arc * sin(PI * k)
+			_inc = lerpf(-0.08, 0.1, k)
+			_corre_extra = 1.0
+			a_jaw = 1.0
+		2:
+			_px = R
+			_inc = 0.12
+			a_jaw = 0.1
+		3:
+			a_jaw = 0.0
+			if k < 0.14:
+				_px = R - 16.0 * _sai(k / 0.14)
+				_inc = 0.12 * (1.0 - k / 0.14)
+				_vira_alvo = -1.0 if k > 0.05 else 1.0
+			else:
+				var q := (k - 0.14) / 0.86
+				_px = (R - 16.0) * (1.0 - _macio(minf(1.0, q / 0.86)))
+				_vira_alvo = -1.0 if q < 0.84 else 1.0
+				_corre_extra = 0.7 * (1.0 - smoothstep(0.75, 0.95, q))
+				_olha_alvo = 1.0 if q > 0.12 and q < 0.55 else 0.0     # espia por cima do ombro
+
+
+## Sobe, fecha as asas e mergulha em curva; sai POR CIMA, sem frear, e dá a volta.
+func _ataque_corvo(fase: int, k: float, R: float, arc: float, mergulho: float) -> void:
+	match fase:
+		0:
+			_px = -20.0 * _sai(k)
+			_py = arc * _sai(k)
+			_inc = -0.24 * _sai(k)
+			_ag = k
+		1:
+			var e := pow(k, 1.3)
+			_px = lerpf(-20.0, R, e)
+			_py = lerpf(arc, -mergulho, sin(e * PI * 0.5))
+			_inc = 0.62 * sin(PI * minf(1.0, k * 1.15)) + 0.1
+			_asa_fecha = 1.0
+			a_jaw = k
+		2, 3:
+			var P1 := Vector2(R + 70.0, 40.0)
+			var P2 := Vector2(R * 0.62, 104.0)
+			var q := _bez(Vector2(R, -mergulho), P1, P2, Vector2.ZERO, k * (1.7 - 0.7 * k))
+			_px = q.x
+			_py = q.y
+			_vira_alvo = -1.0 if k > 0.16 and k < 0.84 else 1.0
+			_inc = -0.45 * (1.0 - smoothstep(0.0, 0.4, k)) + 0.12 * smoothstep(0.6, 0.8, k) * (1.0 - k)
+			a_jaw = maxf(0.0, 1.0 - k * 5.0)
+
+
+## Raspa o chão duas vezes, vai em linha reta, fica preso no choque e volta de ré, bufando.
+func _ataque_javali(fase: int, k: float, R: float) -> void:
+	match fase:
+		0:
+			_px = -20.0 * _macio(k)
+			_ag = _macio(minf(1.0, k * 1.6))
+			_inc = 0.06 * _ag
+			_pata = absf(sin(k * PI * 2.0)) * (1.0 - smoothstep(0.9, 1.0, k))
+		1:
+			_px = lerpf(-20.0, R, pow(k, 1.6))
+			_py = absf(sin(k * PI * 2.0)) * 6.0
+			_inc = 0.07
+			_corre_extra = 1.0
+			a_jaw = k
+		2:
+			_px = R + 5.0 * sin(k * PI * 3.0) * (1.0 - k)
+			_inc = 0.12
+		3:
+			_px = R * (1.0 - _macio(k))
+			_py = absf(sin(PI * 3.0 * k)) * 6.0 * (1.0 - k * 0.5)
+			_inc = -0.05 * sin(PI * k)
+			_corre_extra = 0.35 * (1.0 - k)
+			a_jaw = 0.0
+
+
+## Baixa a cabeça, salta para morder, sacode a presa e recua passo a passo sem tirar o olho.
+func _ataque_lobo(fase: int, k: float, R: float, arc: float) -> void:
+	match fase:
+		0:
+			_px = -22.0 * _sai(k)
+			_ag = _macio(minf(1.0, k * 1.3))
+			_inc = 0.08 * _ag
+			a_jaw = 0.45 * k
+		1:
+			_px = lerpf(-22.0, R, pow(k, 1.2))
+			_py = 4.0 * arc * k * (1.0 - k) + 24.0 * k
+			_inc = lerpf(-0.32, 0.18, k)
+			a_jaw = 1.0
+		2:
+			_px = R
+			_py = 24.0
+			_inc = 0.18 + sin(k * TAU * 1.5) * 0.09
+			a_jaw = 0.12                             # fechou a boca: mordida
+		3:
+			a_jaw = 0.4 * (1.0 - k)
+			if k < 0.26:
+				var q := k / 0.26
+				_px = lerpf(R, R * 0.8, q)
+				_py = 24.0 * (1.0 - q * q)
+				_inc = lerpf(0.1, -0.06, q)
+			else:
+				var q2 := (k - 0.26) / 0.74
+				_px = R * 0.8 * (1.0 - _macio(q2))
+				_ag = 0.45 * (1.0 - q2)
+				_corre_extra = 0.3 * (1.0 - q2)
+
+
+# ---------------- fuga: ninguém morre, todos são espantados ----------------
+
+## Devolve quanto a cabeça olha para trás.
+func _pose_fuga(u: float, delta: float) -> float:
+	var t0 := 0.44 if _fuga_chefe else 0.09
+	var td := 0.2 if _fuga_chefe else 0.15
+	if u < t0:
+		_ag = 0.55
+		if _fuga_chefe:
+			# chefe cambaleia e sacode a cabeça antes de aceitar
+			_px = -26.0 * _sai(u / t0)
+			_inc = sin(u * 24.0) * 0.07 * (1.0 - u / t0 * 0.6)
+		return 0.0
+	var q := (u - t0) / td
+	if q < 1.0:
+		_py = 4.0 * (22.0 if _fuga_chefe else 38.0) * q * (1.0 - q)
+	_vira_alvo = -1.0 if q > 0.2 else 1.0
+	_px = -26.0 if _fuga_chefe else 0.0
+	var r := u - t0 - td * 0.6
+	if r <= 0.0:
+		return 0.0
+	_corre_extra = 1.0
+	var chao := true
+	match look:
+		"coelho":
+			_px -= minf(2300.0 * r * r, 1500.0 * r)
+			_py += absf(sin(r * PI / 0.17)) * 40.0
+		"filhote":
+			_px -= 1900.0 * r * r
+		"raposa":
+			_px -= minf(3000.0 * r * r, 1500.0 * r)
+			_inc = 0.06
+		"corvo":
+			chao = false
+			_px -= 1700.0 * r * r + 120.0 * r
+			_py += 820.0 * pow(r, 1.5)
+			_inc = -0.2
+			_vira_alvo = -1.0
+			if _moeda and r > 0.05:
+				_moeda = false
+				_jogar(2, Vector2(-10, -90), Vector2(-60, -260), 10.0, Color("f2c037"), 1.2)
+				for i in 4:
+					_jogar(3, Vector2(randf_range(-30, 30), -130), Vector2(randf_range(-160, 160), randf_range(-160, 40)), 13.0, Color("3c4458"), 0.9)
+		"javali", "javali_rei":
+			# patina no lugar e só depois arranca
+			var e := maxf(0.0, r - 0.09)
+			_px -= minf(2700.0 * e * e, 1300.0 * e)
+			_inc = 0.09 * (1.0 - smoothstep(0.0, 0.2, e))
+		_:
+			_px -= minf(2900.0 * r * r, 1500.0 * r)
+			_ag = 0.3
+	if chao and fmod(r, 0.055) < delta and _solta.size() < 26:
+		var px := -_fwd() * face * absf(_px)
+		_jogar(1, Vector2(px * big + _fwd() * face * 10.0, -6), Vector2(_fwd() * face * randf_range(30, 120), randf_range(-70, -20)), randf_range(11, 19), Color(0.86, 0.79, 0.66, 0.6), 0.45)
+	return 1.0 if r > 0.06 and r < 0.42 else 0.0
+
+
+## Vitória: agacha, salta, pousa amassando; intervalos e alturas nunca iguais.
+func _pose_pulo(delta: float) -> void:
+	if _pulo < 0.0:
+		_pulo_prox -= delta
+		if a_cel > 0.4 and _pulo_prox <= 0.0 and not dead:
+			_pulo = 0.0
+		return
+	_pulo += delta
+	var dur := 0.3 + _pulo_h * 0.0042
+	if _pulo < 0.12:
+		_ag = maxf(_ag, _macio(_pulo / 0.12))
+	else:
+		var k := (_pulo - 0.12) / dur
+		if k >= 1.0:
+			_pulo = -1.0
+			_pulo_h = randf_range(12.0, 34.0)
+			_pulo_prox = randf_range(0.1, 1.1)
+		else:
+			_py += 4.0 * _pulo_h * k * (1.0 - k)
+
+
+# ---------------- física ----------------
+
+func _fisica(delta: float) -> void:
+	_rec.passo(delta, 0.0)
+	_px -= _rec.y
+	var esc := Vector2(maxf(absf(scale.x), 0.01), maxf(absf(scale.y), 0.01))
+	var r := position / esc + Vector2(_fwd() * face * _px * big, -_py * big)
+	if _pr == Vector2.INF or r.distance_to(_pr) > 260.0:
+		_pr = r                                       # teleporte (criação, troca de tela)
+		_vw = Vector2.ZERO
+		_aw = Vector2.ZERO
+	var v := ((r - _pr) / delta).limit_length(2200.0)
+	_pr = r
+	var suav := 1.0 - exp(-delta * 42.0)
+	var va := _vw
+	_vw = _vw.lerp(v, suav)
+	_aw = _aw.lerp((_vw - va) / delta, suav)
+	# pouso
+	if _py_ant > 3.0 and _py <= 1.0 and _fuga < 0.0:
+		_pousou(clampf(_vw.y / 700.0, 0.25, 1.0))
+	_py_ant = _py
+	# corrida: pernas acompanham a velocidade no chão
+	var no_chao := 1.0 if _py < 8.0 else 0.0
+	var alvo_c := maxf(clampf(absf(_vw.x) / big / 380.0, 0.0, 1.0) * no_chao, _corre_extra)
+	_corre = move_toward(_corre, alvo_c, delta * 9.0)
+	_gait += delta * (1.5 + 21.0 * _corre)
+	# corpo: freada joga para a frente, arrancada para trás
+	var vl := Vector2(_vw.x * face * (1.0 if _vira >= 0.0 else -1.0), _vw.y) / big
+	var al := Vector2(_aw.x * face * (1.0 if _vira >= 0.0 else -1.0), _aw.y) / big
+	var frente := al.x * _fwd()
+	var alvo_t := clampf(-frente * 0.000016, -0.13, 0.13) + _peso.passo(delta) * 0.014 * bob_amp
+	var alvo_k := 0.0
+	if look == "arch":
+		alvo_t += -0.075 * _puxa - 0.09 * a_cel + 0.05 * _ag + 0.17 * _abat - 0.17 * a_hurt
+		alvo_k = -_tor.y * 0.5 + _look.y * 0.1 + 0.03 * _puxa - 0.1 * a_cel + 0.26 * _abat + (0.2 * _gk if _g == 2 else 0.0)
+	elif _bicho():
+		alvo_k += 0.035 * (_resp - 0.4) + 0.02 * _peso.y * bob_amp
+	_tor.passo(delta, alvo_t)
+	_cab.passo(delta, alvo_k)
+	_esc.passo(delta, 1.0)
+	_trem += delta / maxf(Engine.time_scale, 0.01)
+	# cadeias
+	var ven := 0.05 * minf(bob_amp, 1.0)
+	var giro: float = _tor.v
+	match look if _rig != null else "":
+		"arch":
+			_c1.desvio = _tor.y * 0.55 + 0.1 * a_cel
+			_c1.passo_v(delta, vl, al, ven, giro)
+			_c2.desvio = -0.12 * a_power
+			_c2.passo_v(delta, vl, al, ven * 0.8, giro + _cab.v)
+			_c3.passo_v(delta, vl, al, ven, giro + _cab.v)
+		"coelho":
+			var baixa := 0.62 * _tenso() + 0.3 * a_hurt
+			_c1.desvio = baixa
+			_c2.desvio = baixa * 0.9
+			_c1.passo_v(delta, vl, al, ven * 0.7, -giro - _cab.v)
+			_c2.passo_v(delta, vl, al, ven * 0.7, -giro - _cab.v)
+			_c3.passo_v(delta, vl, al, 0.0, -giro)
+		"raposa", "lobo", "lobo_alfa", "javali", "javali_rei", "filhote":
+			var o := 0.75 * _tenso() + 0.45 * a_hurt
+			if _fuga >= 0.0:
+				o = 0.8
+			_c1.desvio = minf(o, 0.55)
+			_c2.desvio = minf(o, 0.55) * 0.92
+			_c1.passo_v(delta, vl, al, ven * 0.6, -giro - _cab.v)
+			_c2.passo_v(delta, vl, al, ven * 0.6, -giro - _cab.v)
+			if look == "raposa":
+				_c3.desvio = -0.12 * _tenso()
+			elif look.begins_with("lobo"):
+				# cauda sobe rígida quando ameaça; vai para baixo da barriga quando foge
+				_c3.desvio = 0.42 if _fuga >= 0.0 else -0.34 * _tenso()
+			_c3.passo_v(delta, vl, al, ven * (3.4 if look == "raposa" else 2.6), -giro)
+	if look == "corvo":
+		var bate := 8.5 + 6.0 * _tenso() + (13.0 if _fuga >= 0.0 else 0.0) + (7.0 if _atk > attack_lead() else 0.0) + clampf(-_vw.y * 0.012, 0.0, 6.0)
+		_asa = fmod(_asa + delta * bate, TAU)
+	if look.begins_with("javali") and maxf(_pata, _raspa()) > 0.6 and randf() < delta * 16.0:
+		_jogar(1, Vector2(_node_x() - 20.0 * face, -5), Vector2(randf_range(50, 150) * face, randf_range(-90, -30)), randf_range(8, 15), Color(0.8, 0.7, 0.54, 0.6), 0.5)
+	var jato := clampf(-vl.x * 0.018, -16.0, 16.0)
+	_crina1.passo(delta, jato)
+	_crina2.passo(delta, jato)
+
+
+func _node_x() -> float:
+	return _fwd() * face * _px * big
+
+
+func _pousou(f: float) -> void:
+	_esc.y = minf(_esc.y, 1.0 - 0.17 * f)
+	_esc.v = -1.2 * f
+	_cab.impulso((1.6 if look == "arch" else -2.4) * f)
+	for c in [_c1, _c2, _c3]:
+		if c != null:
+			c.impulso(-5.0 * f)
+	if look != "corvo":
+		var x := _fwd() * face * _px * big
+		for s in [-1.0, 1.0]:
+			_jogar(1, Vector2(x + s * 16.0, -4), Vector2(s * randf_range(60, 130), randf_range(-40, -10)), randf_range(8, 14), Color(0.86, 0.79, 0.66, 0.5), 0.4)
+
+
+func _olhar(delta: float) -> void:
+	# segue um ponto por um tempo, depois volta para a frente
 	if _look_timer > 0.0:
 		_look_timer -= delta
 		var hp: Vector2 = HEAD.get(look, Vector2(0, -120))
@@ -161,11 +796,52 @@ func _process(delta: float) -> void:
 			_look_goal = d.normalized()
 	else:
 		_look_goal = Vector2(_fwd(), 0.05)
-	_look = _look.lerp(_look_goal, clampf(delta * 10.0, 0.0, 1.0))
-	# Mola do alvo (balança quando leva flechada).
-	_wobble_v += (-_wobble * 60.0 - _wobble_v * 5.0) * delta
-	_wobble += _wobble_v * delta
-	queue_redraw()
+		if _gk > 0.05:
+			if _g == 2:
+				_look_goal = Vector2(_fwd() * 0.5, 0.9)        # olha para o tabuleiro
+			elif _g == 0 and look != "arch":
+				_look_goal = Vector2(-_fwd() * 0.6, -0.2)
+	_look = _look.lerp(_look_goal, clampf(delta * 14.0, 0.0, 1.0))
+
+
+# ---------------- coisinhas soltas ----------------
+
+func _jogar(tipo: int, p: Vector2, v: Vector2, tam: float, cor: Color, vida: float) -> void:
+	if _solta.size() < 40:
+		_solta.append([tipo, p, v, randf() * TAU, randf_range(-9.0, 9.0), 0.0, vida * randf_range(0.8, 1.2), tam, cor])
+
+
+func _palha(c: Vector2, n: int, forca: float) -> void:
+	for i in n:
+		var a := randf() * TAU
+		var d := Vector2.from_angle(a)
+		_jogar(0, c + d * randf_range(48.0, 68.0), Vector2(d.x * 130.0 + 70.0, d.y * 110.0 - 190.0) * randf_range(0.4, 1.2) * forca, randf_range(7.0, 14.0), PALHA.darkened(randf_range(0.0, 0.25)), 1.1)
+
+
+func _passo_solta(delta: float) -> void:
+	for i in range(_solta.size() - 1, -1, -1):
+		var s: Array = _solta[i]
+		s[5] += delta
+		if s[5] >= s[6]:
+			_solta.remove_at(i)
+			continue
+		var v: Vector2 = s[2]
+		match int(s[0]):
+			0:
+				v = v * exp(-1.6 * delta) + Vector2(0, 620.0 * delta)
+			1:
+				v *= exp(-3.4 * delta)
+			2:
+				v.y += 1300.0 * delta
+			3:
+				v = v * exp(-3.0 * delta) + Vector2(cos(s[5] * 7.0 + s[7]) * 240.0 * delta, 260.0 * delta)
+		s[1] += v * delta
+		s[3] += s[4] * delta
+		if s[0] != 1 and s[1].y > -3.0 and v.y > 0.0:
+			s[1].y = -3.0
+			v = Vector2(v.x * 0.45, -v.y * 0.35 if v.y > 60.0 else 0.0)
+			s[4] *= 0.3
+		s[2] = v
 
 
 # ======================================================================
@@ -173,12 +849,17 @@ func _process(delta: float) -> void:
 # ======================================================================
 
 func anticipate(on: bool) -> void:
-	var tw := create_tween()
-	tw.tween_property(self, "a_ant", 1.0 if on else 0.0, 0.28 if on else 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if _tw_ant and _tw_ant.is_valid():
+		_tw_ant.kill()
+	if absf(a_ant - (1.0 if on else 0.0)) < 0.01:
+		return
+	_tw_ant = create_tween()
+	_tw_ant.tween_property(self, "a_ant", 1.0 if on else 0.0, 0.28 if on else 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+## Tempo de play_attack() até o contato.
 func attack_lead() -> float:
-	var p: Array = ATTACK.get(look, [0.2, 0.2, 0.3, 220.0, 40.0, 0.0])
+	var p: Array = ATTACK.get(look, ATK_PADRAO)
 	return float(p[0]) + float(p[1])
 
 
@@ -187,28 +868,43 @@ func play_attack() -> float:
 		return shoot_pose(0.6)
 	if look == "oren":
 		return shoot_pose(0.8)
-	var p: Array = ATTACK.get(look, [0.2, 0.2, 0.3, 220.0, 40.0, 0.0])
-	var wind: float = p[0]
-	var out: float = p[1]
-	var back: float = p[2]
+	var p: Array = ATTACK.get(look, ATK_PADRAO)
+	var lead := attack_lead()
+	var resto: float = float(p[6]) + float(p[2])
 	if _tw and _tw.is_valid():
 		_tw.kill()
+	_ult = t
 	_tw = create_tween()
-	if look == "alvo" or look == "alvo2":
+	if look in ALVOS:
 		_tw.tween_callback(_emit_hit)
 		_tw.tween_callback(_kick_wobble.bind(0.25))
-		_tw.tween_interval(back)
-		return out + back
-	_tw.tween_property(self, "a_wind", 1.0, wind).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_tw.parallel().tween_property(self, "a_jaw", 0.5, wind)
-	_tw.tween_property(self, "a_wind", 0.0, out * 0.6)
-	_tw.parallel().tween_property(self, "a_lunge", 1.0, out).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-	_tw.parallel().tween_property(self, "a_jaw", 1.0, out)
-	_tw.tween_callback(_emit_hit)
-	_tw.tween_interval(0.05)
-	_tw.tween_property(self, "a_lunge", 0.0, back).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-	_tw.parallel().tween_property(self, "a_jaw", 0.0, back)
-	return wind + out + 0.05 + back
+		_tw.tween_interval(resto)
+		return lead + resto
+	_atk = 0.0
+	_tw.tween_property(self, "_atk", lead, lead)
+	_tw.tween_callback(_contato)
+	_tw.tween_property(self, "_atk", lead + resto, resto)
+	_tw.tween_callback(_fim_ataque)
+	return lead + resto
+
+
+func _contato() -> void:
+	# o choque amassa quem bate e joga orelhas, crina e cauda para a frente
+	if look != "corvo":
+		_esc.y = 0.86
+		_esc.v = 0.0
+	_cab.impulso(3.0)
+	for c in [_c1, _c2, _c3]:
+		if c != null:
+			c.impulso(-7.0)
+	_crina1.impulso(-120.0)
+	_crina2.impulso(-90.0)
+	_emit_hit()
+
+
+func _fim_ataque() -> void:
+	_atk = -1.0
+	a_jaw = 0.0
 
 
 ## Flash branco puro (shader) só se ninguém mais já aplicou um material neste nó
@@ -232,55 +928,102 @@ func _emit_hit() -> void:
 
 
 func _kick_wobble(v: float) -> void:
-	_wobble_v += v * 10.0
+	_wob.impulso(v * (3.4 if look == "alvo" else -2.6))
+	_disco.impulso(v * 5.0)
 
 
 func hurt(strength: float) -> void:
 	var s := clampf(strength, 0.0, 1.5)
 	_hurt_stamp = t
+	_ult = t
 	_start_flash()
+	if _fuga >= 0.0 or _cai >= 0.0:
+		return
 	a_hurt = clampf(0.45 + 0.55 * s, 0.0, 1.0)
-	a_kb = 1.0
-	if look == "alvo" or look == "alvo2":
-		_kick_wobble(0.4 + 0.5 * s)
+	if _tw_dor and _tw_dor.is_valid():
+		_tw_dor.kill()
+	_tw_dor = create_tween()
+	_tw_dor.tween_property(self, "a_hurt", 0.0, 0.34 + 0.2 * s).set_delay(0.06 + 0.1 * s)
+	_trem = 0.0
+	_trem_a = 3.0 + 3.5 * s
+	if look in ALVOS:
+		_kick_wobble(0.5 + 0.6 * s)
+		_palha(HEAD[look], 3 + int(4.0 * s), 0.7 + 0.5 * s)
 		if _stuck.size() < 6:
-			_stuck.append(Vector2(randf_range(-34, 34), randf_range(-30, 30)))
-	var tw := create_tween()
-	tw.tween_property(self, "a_kb", 0.0, 0.32 + 0.15 * s).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-	tw.parallel().tween_property(self, "a_hurt", 0.0, 0.5 + 0.2 * s).set_delay(0.12)
+			_stuck.append(Vector3(randf_range(-34, 34), randf_range(-30, 30), t))
+		return
+	# pose de pancada no MESMO quadro (para longe do golpe); as molas trazem de volta.
+	# Golpes seguidos renovam a pose, não acumulam.
+	_rec.y = maxf(_rec.y, 10.0 + 16.0 * s)
+	_rec.v = 60.0 * s
+	_tor.y = minf(_tor.y, -(0.09 + (0.28 if look == "arch" else 0.15) * s))
+	_tor.v = 0.0
+	_esc.y = minf(_esc.y, 0.93 - 0.07 * s)
+	_cab.impulso((4.0 if look == "arch" else 5.0) * s)
+	var sinal := 1.0 if look == "arch" else -1.0
+	for c in [_c1, _c2, _c3]:
+		if c != null:
+			c.impulso(sinal * (4.0 + 6.0 * s))
+	_crina1.impulso(110.0 * s)
+	_crina2.impulso(80.0 * s)
+
+
+## Tremor só no eixo do golpe, em tempo real: +, -, +, - e acabou.
+func _tremor() -> float:
+	const SEQ := [1.0, -0.7, 0.45, -0.25]
+	var i := int(_trem / 0.034)
+	return _trem_a * float(SEQ[i]) if i < SEQ.size() else 0.0
 
 
 func defeat(expel: bool) -> float:
-	if _tw and _tw.is_valid():
-		_tw.kill()
-	a_lunge = 0.0
-	a_wind = 0.0
+	for w in [_tw, _tw_ant]:
+		if w and w.is_valid():
+			w.kill()
+	_atk = -1.0
 	a_ant = 0.0
+	a_jaw = 0.0
 	_tw = create_tween()
+	if look in ALVOS:
+		_cai = 0.0
+		_tomba = _wob.y * (0.4 if look == "alvo" else 1.0)
+		_tomba_v = 1.2
+		_palha(HEAD[look], 12, 1.2)
+		_tw.tween_interval(0.72)
+		_tw.tween_property(self, "modulate:a", 0.0, 0.24)
+		return 1.0
+	if look == "arch" or look == "oren":
+		_tw.tween_property(self, "a_dizzy", 1.0, 0.15)
+		_tw.parallel().tween_property(self, "a_hurt", 1.0, 0.1)
+		_tw.tween_interval(0.45)
+		_tw.tween_property(self, "a_fall", 1.0, 0.38).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
+		_tw.parallel().tween_property(self, "modulate:a", 0.0, 0.3).set_delay(0.12)
+		return 1.0
+	hurt(1.0)
+	# olhos espremidos só no susto; depois arregala e corre
+	if _tw_dor and _tw_dor.is_valid():
+		_tw_dor.kill()
+	_tw_dor = create_tween()
+	_tw_dor.tween_property(self, "a_hurt", 0.0, 0.14).set_delay(0.25 if expel else 0.05)
+	_fuga = 0.0
+	_fuga_chefe = expel
 	if expel:
-		a_hurt = 0.8
-		_tw.tween_interval(0.3)
-		_tw.tween_callback(_turn_away)
-		_tw.tween_property(self, "a_hurt", 0.0, 0.2)
-		_tw.parallel().tween_property(self, "a_run", 1.0, 0.15)
-		_tw.parallel().tween_property(self, "a_flee", 1.0, 0.95).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
-		_tw.parallel().tween_property(self, "modulate:a", 0.0, 0.3).set_delay(0.7)
-		return 1.3
-	_tw.tween_property(self, "a_dizzy", 1.0, 0.15)
-	_tw.parallel().tween_property(self, "a_hurt", 1.0, 0.1)
-	_tw.tween_interval(0.45)
-	_tw.tween_property(self, "a_fall", 1.0, 0.38).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_IN)
-	_tw.parallel().tween_property(self, "modulate:a", 0.0, 0.3).set_delay(0.12)
-	return 1.0
-
-
-func _turn_away() -> void:
-	face = -face
+		_tw.tween_property(self, "a_dizzy", 1.0, 0.1)
+		_tw.tween_interval(0.26)
+		_tw.tween_property(self, "a_dizzy", 0.0, 0.12)
+		_tw.tween_interval(0.6)
+	else:
+		_tw.tween_interval(0.66)
+	_tw.tween_property(self, "modulate:a", 0.0, 0.2)
+	return 1.3 if expel else 1.0
 
 
 func celebrate(on := true) -> void:
+	if on:
+		_pulo_h = 38.0
+		_pulo_prox = 0.0
+		_ult = t
 	var tw := create_tween()
-	tw.tween_property(self, "a_cel", 1.0 if on else 0.0, 0.3).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(self, "a_cel", 1.0 if on else 0.0, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	if on:
 		mood = 1.0
 
@@ -295,135 +1038,97 @@ func head_point() -> Vector2:
 	return to_global(Vector2(hp.x * face * big, hp.y * big))
 
 
+## Puxa e solta. Ergue o arco e busca a corda (antecipação), puxa, segura um instante, solta.
 func shoot_pose(strength := 0.5) -> float:
 	var s := clampf(strength, 0.0, 1.5)
 	var certeiro := s >= 0.95
-	var draw_t := 0.1 + 0.08 * s
-	var hold := 0.04
+	var busca := 0.055
+	var draw_t := 0.08 + 0.07 * s
+	var hold := 0.045
 	if certeiro:
-		draw_t = 0.42
-		hold = 0.16
+		busca = 0.08
+		draw_t = 0.36
+		hold = 0.14
 	if _tw and _tw.is_valid():
 		_tw.kill()
+	_ult = t
+	_trava = false
+	_alcanca = 1.0
+	_mira_ate = t + 1.0
+	_mira.impulso(3.0)
+	_tor.impulso(0.5)                            # vai um pouco à frente antes de puxar
 	_tw = create_tween()
+	_tw.tween_interval(busca)
 	_tw.tween_property(self, "pull", 1.0, draw_t).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	if certeiro:
 		_tw.parallel().tween_property(self, "a_power", 1.0, draw_t)
 	_tw.tween_interval(hold)
 	_tw.tween_callback(_release.bind(s))
 	_tw.tween_property(self, "a_power", 0.0, 0.35)
-	return draw_t + hold + 0.3
+	return busca + draw_t + hold + 0.3
 
 
 func _release(s: float) -> void:
+	if segura and pull > 0.5 and not _trava:
+		# quem chamou está mirando: a corda fica puxada até pull voltar a zero
+		_tw.kill()
+		_tw = create_tween()
+		_tw.tween_interval(6.0)
+		_tw.tween_callback(func(): pull = 0.0)
+		hit_frame.emit()
+		return
 	pull = 0.0
-	_prev_pull = 0.0
-	a_twang = 1.0
-	a_recoil = 0.7 + 0.5 * s
+	if not _trava:
+		_soltou(s)
 	hit_frame.emit()
 
 
-# ======================================================================
-# Pincel: formas com contorno de silhueta + 3 tons
-# ======================================================================
+# ---------------- alvos de treino ----------------
 
-func _push(xf: Transform2D) -> void:
-	_stack.append(_cur)
-	_cur = _cur * xf
-	draw_set_transform_matrix(_cur)
-
-
-func _pop() -> void:
-	_cur = _stack.pop_back()
-	draw_set_transform_matrix(_cur)
-
-
-func _rot_at(pivot: Vector2, ang: float) -> Transform2D:
-	return Transform2D(ang, pivot) * Transform2D(0.0, -pivot)
-
-
-func _ell_pts(c: Vector2, rx: float, ry: float, rot := 0.0, n := 28) -> PackedVector2Array:
-	var p := PackedVector2Array()
-	p.resize(n)
-	var cr := cos(rot)
-	var sr := sin(rot)
-	for i in n:
-		var a := TAU * i / n
-		var x := cos(a) * rx
-		var y := sin(a) * ry
-		p[i] = c + Vector2(x * cr - y * sr, x * sr + y * cr)
-	return p
-
-
-func _fill(p: PackedVector2Array, col: Color) -> void:
-	if p.size() < 3 or Geometry2D.triangulate_polygon(p).is_empty():
+func _fisica_alvo(delta: float) -> void:
+	if look == "alvo":
+		_wob.ajusta(2.3, 0.12, 0.0)
+	else:
+		_wob.ajusta(0.75, 0.09, 0.0)             # pêndulo de verdade: lento e demorado
+	_wob.passo(delta, sin(t * 1.1) * (0.008 if look == "alvo" else 0.05))
+	_disco.passo(delta, 0.0)
+	if _cai < 0.0:
 		return
-	draw_colored_polygon(p, col)
-
-
-func blob(c: Vector2, rx: float, ry: float, col: Color, rot := 0.0, shade := true) -> void:
-	if rx < 0.5 or ry < 0.5:
+	_cai += delta
+	if look == "alvo":
+		# o poste tomba acelerando e quica no chão
+		if _cai > 0.06:
+			_tomba_v += 26.0 * sin(clampf(_tomba + 0.12, 0.05, 1.5)) * delta
+			_tomba += _tomba_v * delta
+		if _tomba > 1.34:
+			_tomba = 1.34
+			if not _caiu_chao:
+				_caiu_chao = true
+				_palha(Vector2(150, -20), 14, 0.9)
+				for i in 4:
+					_jogar(1, Vector2(70 + i * 40, -6), Vector2(randf_range(-60, 90), -40), 18.0, Color(0.86, 0.79, 0.66, 0.55), 0.5)
+			_tomba_v = -_tomba_v * 0.3 if _tomba_v > 0.8 else 0.0
 		return
-	if _pass == 0:
-		draw_colored_polygon(_ell_pts(c, rx + OW, ry + OW, rot), _ink)
-		return
-	if not shade:
-		draw_colored_polygon(_ell_pts(c, rx, ry, rot), col)
-		return
-	var cr := cos(rot)
-	var sr := sin(rot)
-	draw_colored_polygon(_ell_pts(c, rx, ry, rot), col.darkened(0.3))
-	var o1 := Vector2(-rx * 0.07, -ry * 0.13)
-	draw_colored_polygon(_ell_pts(c + Vector2(o1.x * cr - o1.y * sr, o1.x * sr + o1.y * cr), rx * 0.9, ry * 0.84, rot), col)
-	var o2 := Vector2(-rx * 0.2, -ry * 0.5)
-	draw_colored_polygon(_ell_pts(c + Vector2(o2.x * cr - o2.y * sr, o2.x * sr + o2.y * cr), rx * 0.5, ry * 0.26, rot, 18), Color(col.lightened(0.32), 0.6))
-
-
-func shape(pts: Array, col: Color, shade := true) -> void:
-	var p := PackedVector2Array(pts)
-	if p.size() < 3:
-		return
-	if _pass == 0:
-		_fill(p, _ink)
-		var q := p.duplicate()
-		q.append(p[0])
-		draw_polyline(q, _ink, OW * 2.0, true)
-		return
-	if not shade:
-		_fill(p, col)
-		return
-	_fill(p, col.darkened(0.3))
-	var r := Rect2(p[0], Vector2.ZERO)
-	for v in p:
-		r = r.expand(v)
-	var cen := r.get_center()
-	var q2 := PackedVector2Array()
-	for v in p:
-		q2.append(cen + (v - cen) * 0.84 + Vector2(-r.size.x * 0.04, -r.size.y * 0.075))
-	_fill(q2, col)
-
-
-func limb(a: Vector2, b: Vector2, w: float, col: Color, w2 := -1.0) -> void:
-	var wb := w if w2 < 0.0 else w2
-	if a.distance_to(b) < 0.5:
-		return
-	if _pass == 0:
-		_quad(a, b, w + OW * 2.0, wb + OW * 2.0, _ink)
-		draw_circle(a, w * 0.5 + OW, _ink)
-		draw_circle(b, wb * 0.5 + OW, _ink)
-		return
-	_quad(a, b, w, wb, col)
-	draw_circle(a, w * 0.5, col)
-	draw_circle(b, wb * 0.5, col)
-	var n := (b - a).normalized().orthogonal()
-	if n.y > 0.0:
-		n = -n
-	_quad(a + n * w * 0.18, b + n * wb * 0.18, w * 0.3, wb * 0.3, Color(col.lightened(0.25), 0.5))
-
-
-func _quad(a: Vector2, b: Vector2, wa: float, wb: float, col: Color) -> void:
-	var n := (b - a).normalized().orthogonal()
-	draw_colored_polygon(PackedVector2Array([a + n * wa * 0.5, b + n * wb * 0.5, b - n * wb * 0.5, a - n * wa * 0.5]), col)
+	# balanço: uma corda arrebenta, o alvo pende pela outra e cai rolando
+	if _cai < 0.24:
+		_tomba_v += -34.0 * sin(_tomba + 0.2) * delta
+		_tomba += _tomba_v * delta
+		var piv := Vector2(22, -232)
+		_solto = piv + (Vector2(0, -122) - piv).rotated(_tomba)
+		_solto_v = Vector2(60.0, 40.0)
+		_solto_r = _tomba
+		_solto_w = _tomba_v
+	else:
+		_solto_v.y += 1900.0 * delta
+		_solto += _solto_v * delta
+		_solto_r += _solto_w * delta
+		if _solto.y > -56.0 and _solto_v.y > 0.0:
+			_solto.y = -56.0
+			_solto_v = Vector2(190.0, -_solto_v.y * 0.32 if _solto_v.y > 160.0 else 0.0)
+			_solto_w = 3.4
+			if not _caiu_chao:
+				_caiu_chao = true
+				_palha(Vector2(_solto.x, -30), 10, 0.8)
 
 
 func _bez(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, s: float) -> Vector2:
@@ -431,123 +1136,22 @@ func _bez(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, s: float) -> Vecto
 	return p0 * u * u * u + p1 * 3.0 * u * u * s + p2 * 3.0 * u * s * s + p3 * s * s * s
 
 
-## Forma afunilada ao longo de uma curva (caudas, capas): larguras w0 -> wm -> w1.
-func _tube(p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, w0: float, wm: float, w1: float, n := 12) -> Array:
-	var left: Array = []
-	var right: Array = []
-	for i in n + 1:
-		var s := float(i) / n
-		var c := _bez(p0, p1, p2, p3, s)
-		var c2 := _bez(p0, p1, p2, p3, minf(1.0, s + 0.02))
-		var c1 := _bez(p0, p1, p2, p3, maxf(0.0, s - 0.02))
-		var d := (c2 - c1).normalized().orthogonal()
-		var w := lerpf(w0, wm, s * 2.0) if s < 0.5 else lerpf(wm, w1, (s - 0.5) * 2.0)
-		left.append(c + d * w * 0.5)
-		right.push_front(c - d * w * 0.5)
-	return left + right
-
-
-func dot(c: Vector2, r: float, col: Color) -> void:
-	if _pass == 1:
-		draw_circle(c, r, col)
-
-
-func dell(c: Vector2, rx: float, ry: float, col: Color, rot := 0.0) -> void:
-	if _pass == 1 and rx > 0.3 and ry > 0.3:
-		draw_colored_polygon(_ell_pts(c, rx, ry, rot, 20), col)
-
-
-func dpoly(pts: Array, col: Color) -> void:
-	if _pass == 1:
-		_fill(PackedVector2Array(pts), col)
-
-
-func dline(a: Vector2, b: Vector2, col: Color, w := 2.0) -> void:
-	if _pass == 1:
-		draw_line(a, b, col, w, true)
-
-
-func darc(c: Vector2, r: float, a0: float, a1: float, col: Color, w := 2.0) -> void:
-	if _pass == 1:
-		draw_arc(c, r, a0, a1, 14, col, w, true)
-
-
-func _at(o: Vector2, pts: Array) -> Array:
-	var r: Array = []
-	for v in pts:
-		r.append(o + v)
-	return r
-
-
 func _closed() -> bool:
 	return dead or a_hurt > 0.35 or a_fall > 0.05 or (t > _blink_next and t < _blink_next + 0.13)
 
 
-## Olho: anel escuro, íris, pupila que segue _look, brilho fixo. glow = halo (chefes).
-func eye(c: Vector2, r: float, iris: Color, glow := 0.0, sclera := false, lid := Color(0, 0, 0, 0)) -> void:
-	if _pass == 0:
-		return
-	if a_hurt > 0.35 or a_dizzy > 0.3 or dead:
-		# olhos espremidos ">" / "x"
-		var f := _fwd()
-		var w := maxf(2.0, r * 0.38)
-		if a_dizzy > 0.3 or dead:
-			draw_line(c + Vector2(-r, -r) * 0.7, c + Vector2(r, r) * 0.7, _ink, w, true)
-			draw_line(c + Vector2(-r, r) * 0.7, c + Vector2(r, -r) * 0.7, _ink, w, true)
-		else:
-			draw_line(c + Vector2(-f * r * 0.8, -r * 0.6), c + Vector2(f * r * 0.6, 0), _ink, w, true)
-			draw_line(c + Vector2(f * r * 0.6, 0), c + Vector2(-f * r * 0.8, r * 0.6), _ink, w, true)
-		return
-	if _closed():
-		draw_arc(c + Vector2(0, -r * 0.35), r * 0.95, 0.2, PI - 0.2, 10, _ink, maxf(2.0, r * 0.32), true)
-		return
-	if glow > 0.0:
-		var pulse := 0.8 + 0.2 * sin(t * 4.0)
-		draw_circle(c, r * 2.6, Color(iris, 0.12 * glow * pulse))
-		draw_circle(c, r * 1.7, Color(iris, 0.22 * glow * pulse))
-	if sclera:
-		draw_colored_polygon(_ell_pts(c, r * 1.05 + 1.5, r * 1.2 + 1.5, 0.0, 20), _ink)
-		draw_colored_polygon(_ell_pts(c, r * 1.05, r * 1.2, 0.0, 20), Color("fbf6ec"))
-		var ic := c + _look * r * 0.3
-		draw_circle(ic, r * 0.78, iris)
-		draw_circle(ic + Vector2(0, r * 0.2), r * 0.5, iris.darkened(0.2))
-		draw_circle(ic, r * 0.4, Color("140e0a"))
-		draw_circle(ic + Vector2(-r * 0.28, -r * 0.32), r * 0.26, Color.WHITE)
-		draw_circle(ic + Vector2(r * 0.25, r * 0.28), r * 0.12, Color(1, 1, 1, 0.8))
-	else:
-		draw_circle(c, r + 1.5, _ink)
-		draw_circle(c, r, iris)
-		draw_circle(c + Vector2(0, -r * 0.45), r * 0.62, Color(iris.darkened(0.35), 0.6))
-		var pc := c + _look * r * 0.28
-		draw_circle(pc, r * 0.46, Color("120d0a"))
-		draw_circle(c + Vector2(-r * 0.32, -r * 0.36), r * 0.3, Color.WHITE)
-		draw_circle(c + Vector2(r * 0.3, r * 0.3), r * 0.13, Color(1, 1, 1, 0.75))
-	if lid.a > 0.0:
-		draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 1.4, -r * 1.5), c + Vector2(r * 1.4, -r * 1.5), c + Vector2(r * 1.4, -r * 0.35 - r * 0.4 * a_ant), c + Vector2(-r * 1.4, -r * 0.8 + r * 0.2 * a_ant)]), lid)
+## Cristal de geada já existe acima; daqui para baixo, curvas e transformações da pose.
 
 
-## Cristais de geada (#cfeaff) espalhados nos pontos dados, proporcionais a frost.
-func _frost_marks(pts: Array, amount: float) -> void:
-	if _pass != 1 or amount <= 0.01:
-		return
-	var n := int(ceil(pts.size() * clampf(amount, 0.0, 1.0)))
-	for i in n:
-		var p: Vector2 = pts[i]
-		var s := 4.0 + float((i * 7) % 4)
-		var tw := 0.75 + 0.25 * sin(t * 3.0 + i * 1.7)
-		_crystal(p, s, tw)
-
-
-func _crystal(p: Vector2, s: float, a := 1.0) -> void:
-	var c := Color(FROST_COL, 0.95 * a)
-	draw_colored_polygon(PackedVector2Array([p + Vector2(0, -s), p + Vector2(s * 0.28, -s * 0.28), p + Vector2(s, 0), p + Vector2(s * 0.28, s * 0.28), p + Vector2(0, s), p + Vector2(-s * 0.28, s * 0.28), p + Vector2(-s, 0), p + Vector2(-s * 0.28, -s * 0.28)]), c)
-	draw_circle(p, s * 0.3, Color(1, 1, 1, a))
-
-
+## Passada: no chão acompanha a velocidade; no ar, traseira estica para trás e dianteira para a frente.
 func _leg_swing(phase: float, amp := 1.0) -> Vector2:
-	var k := clampf(clampf(_speed / 350.0, 0.0, 1.0) + a_run + a_lunge * 0.8, 0.0, 1.0) * amp
-	var s := sin(_gait + phase)
-	return Vector2(s * 16.0 * k, -maxf(0.0, cos(_gait + phase)) * 12.0 * k)
+	var k := clampf(_corre, 0.0, 1.0) * amp
+	var s := Vector2(sin(_gait + phase) * (15.0 + 9.0 * k) * k, -maxf(0.0, cos(_gait + phase)) * (11.0 + 7.0 * k) * k)
+	var ar := clampf((_py - 5.0) / 22.0, 0.0, 1.0) * amp if look != "corvo" else 0.0
+	if ar > 0.0:
+		var tras := 1.0 if phase < PI * 0.9 else -1.0
+		s = s.lerp(Vector2(-_fwd() * tras * 19.0, -11.0), ar)
+	return s
 
 
 # ======================================================================
@@ -555,927 +1159,600 @@ func _leg_swing(phase: float, amp := 1.0) -> Vector2:
 # ======================================================================
 
 func _draw() -> void:
+	_monta()
+	if _rig == null:
+		return
 	var fwd := _fwd()
-	var breath := sin(t * TAU * 0.5) * bob_amp
-	var p: Array = ATTACK.get(look, [0.2, 0.2, 0.3, 220.0, 40.0, 0.0])
-	var reach: float = attack_reach if attack_reach >= 0.0 else float(p[3])
-	var arc: float = p[4]
-	var dive: float = p[5]
-	# deslocamento em espaço do desenho (x para frente = fwd)
-	var dx := fwd * (reach * a_lunge - 22.0 * a_wind) - fwd * (14.0 + 10.0 * a_hurt) * a_kb - fwd * 6.0 * a_recoil
-	var lift := sin(PI * a_lunge) * arc + absf(sin(t * 5.5)) * 16.0 * a_cel
-	var dy := dive * sin(PI * clampf(a_lunge, 0.0, 1.0))
-	if a_flee > 0.0:
-		dx += fwd * 900.0 * a_flee
-		lift += absf(sin(_gait * 0.5)) * 14.0 * a_run
-	var node_dx := dx * face * big
-	# sombra no chão
+	var alvo := look in ALVOS
+	var node_dx := fwd * face * _px * big
+	# sombra no chão: encolhe e clareia com a altura
 	var sw: float = SHADOW_W.get(look, 60.0) * big * absf(squash.x)
 	var fly := 0.55 if look == "corvo" else 1.0
-	var sh := clampf(1.0 - (lift + maxf(0.0, -dy)) / 180.0, 0.35, 1.0) * fly
-	draw_set_transform(Vector2(node_dx, 0), 0.0, Vector2.ONE)
-	var sh_alpha := 0.32 * (1.0 - a_fall)
-	draw_colored_polygon(_ell_pts(Vector2.ZERO, sw * sh, sw * 0.2 * sh, 0.0, 24), Color(0, 0, 0, sh_alpha))
-	draw_colored_polygon(_ell_pts(Vector2.ZERO, sw * sh * 0.6, sw * 0.12 * sh, 0.0, 20), Color(0, 0, 0, sh_alpha * 0.7))
-	# transformação base: respiração ancorada nos pés, preparação, bote, queda
-	var stretch := 1.0 + 0.16 * sin(PI * a_lunge)
-	var sx := squash.x * big * (1.0 - 0.012 * breath) * (1.0 + 0.06 * a_ant) * stretch * (1.0 + 0.25 * a_fall)
-	var sy := squash.y * big * (1.0 + 0.025 * breath) * (1.0 - 0.09 * a_ant) / stretch * (1.0 - 0.75 * a_fall)
-	var shake := Vector2(sin(t * 53.0) * 1.8, cos(t * 41.0) * 0.8) * a_ant + Vector2(sin(t * 70.0) * 3.0, 0) * a_hurt * a_kb
-	var lean := 0.07 * a_lunge - 0.1 * a_wind - 0.12 * a_hurt * a_kb + 0.04 * a_ant
-	if look == "arch":
-		lean += 0.04 + 0.03 * pull - 0.05 * a_cel
-	lean += sin(t * 9.0) * 0.08 * a_dizzy
-	var ang := lean * fwd * face
-	_base_xf = Transform2D(ang, Vector2(sx * face, sy), 0.0, Vector2(node_dx, -lift * big + dy * big) + shake)
-	_stack.clear()
-	for ps in 2:
-		_pass = ps
-		_cur = _base_xf
-		draw_set_transform_matrix(_cur)
-		match look:
-			"arch": _arch()
-			"oren": _oren()
-			"alvo": _alvo(false)
-			"alvo2": _alvo(true)
-			"coelho": _coelho()
-			"raposa": _raposa()
-			"corvo": _corvo()
-			"javali": _javali(false)
-			"javali_rei": _javali(true)
-			"lobo": _lobo(false)
-			"lobo_alfa": _lobo(true)
-			"filhote": _filhote()
-			_: _arch()
-	_pass = 1
-	_cur = _base_xf
-	draw_set_transform_matrix(_cur)
-	if a_dizzy > 0.01:
-		_dizzy_stars()
-	if look == "arch" or look == "lobo_alfa" or look == "javali_rei":
-		_dust()
+	var sh := clampf(1.0 - maxf(0.0, _py) / 180.0, 0.35, 1.0) * fly
+	_ar = 1.0 if look == "corvo" else clampf(_py / 26.0, 0.0, 1.0)
+	_corpo_ang = _inc * (1.0 - _ar) + _tor.y
+	# corpo: respiração, agachado, mola de amassar
+	var e: float = clampf(_esc.y, 0.6, 1.4)
+	var sy := squash.y * big * e * (1.0 + (0.012 if look == "arch" else 0.026) * _resp) * (1.0 - 0.75 * a_fall)
+	var sx := squash.x * big / sqrt(e) * (1.0 - (0.006 if look == "arch" else 0.012) * _resp) * (1.0 + 0.25 * a_fall)
+	var lado := 1.0 if _vira >= 0.0 else -1.0
+	sx *= lado * maxf(absf(_vira), 0.42) * face      # nunca fica fino como papel ao virar
+	# o corpo inclina sobre os pés (nas peças); a raiz só gira no ar
+	var ang: float = _inc * _ar + (_tor.y if look == "corvo" else 0.0)
+	ang += sin(t * 9.0) * 0.08 * a_dizzy
+	ang *= fwd * face * lado
+	# arrepio de quem está para atacar: vem em ondas, não o tempo todo
+	var arrepio := a_ant * maxf(0.0, sin(t * 1.9) * sin(t * 3.07))
+	var treme := Vector2(sin(t * 61.0) * 2.2 * arrepio - fwd * face * _tremor(), 0.0)
+	# estica na direção da velocidade e afina no outro eixo
+	var est := Transform2D.IDENTITY
+	var vel := _vw.length() / big
+	var k := clampf((vel - 280.0) / 1500.0, 0.0, 1.0) * 0.17
+	if k > 0.004 and not alvo:
+		var d := _vw.normalized()
+		var n := d.orthogonal()
+		var c := k / (1.0 + k)
+		est.x = Vector2(1.0 + k * d.x * d.x - c * n.x * n.x, k * d.x * d.y - c * n.x * n.y)
+		est.y = Vector2(k * d.x * d.y - c * n.x * n.y, 1.0 + k * d.y * d.y - c * n.y * n.y)
+	# no ar gira pelo centro do corpo; no chão, pelos pés
+	var piv := Vector2(0, -58.0 * big * clampf(_py / 26.0, 0.0, 1.0))
+	_base_xf = Transform2D(0.0, Vector2(node_dx, -_py * big) + treme + piv) * est * Transform2D(ang, -piv.rotated(ang)) * Transform2D(0.0, Vector2(sx, sy), 0.0, Vector2.ZERO)
+	_draw_rig(_base_xf, Vector2(node_dx, 0), sw * sh)
+	if not _solta.is_empty():
+		_solta_rig()
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-func _dizzy_stars() -> void:
-	var hp: Vector2 = HEAD.get(look, Vector2(0, -120))
-	var c := hp + Vector2(0, -42)
-	for i in 3:
-		var a := t * 6.0 + TAU * i / 3.0
-		var p := c + Vector2(cos(a) * 30.0, sin(a) * 9.0)
-		var s := 7.0 * a_dizzy
-		var pts := PackedVector2Array()
-		for k in 10:
-			var rr := s if k % 2 == 0 else s * 0.45
-			var aa := -PI / 2.0 + TAU * k / 10.0 + t * 3.0
-			pts.append(p + Vector2(cos(aa), sin(aa)) * rr)
-		draw_colored_polygon(pts, Color("ffe26a"))
+# ======================================================================
+# Bonecos de peças 3D (rig.gd): a mesma física, aplicada em ossos
+# ======================================================================
+
+## Altura (px do desenho) do chão ao topo da cabeça em cada personagem.
+const ALTURA := {
+	"arch": 213.0, "oren": 240.0, "coelho": 128.0, "raposa": 134.0, "corvo": 176.0, "javali": 126.0,
+	"javali_rei": 136.0, "lobo": 144.0, "lobo_alfa": 158.0, "filhote": 116.0, "alvo": 235.0, "alvo2": 246.0,
+}
+
+var _rig: Rig
+var _k := 0.4               # px do desenho por px do quadro mestre
+var _corpo_ang := 0.0       # inclinação do corpo com os pés no chão
+var _ar := 0.0              # 0 no chão, 1 no ar
 
 
-func _dust() -> void:
-	# poeira nos pés quando corre (fuga do chefe, investida)
-	var k := clampf(a_run + a_lunge, 0.0, 1.0) * clampf(_speed / 300.0 + a_flee + a_lunge, 0.0, 1.0)
-	if k < 0.05:
+## Cadeias no compasso das peças: ângulo de repouso = o do desenho neutro.
+func _monta_rig() -> void:
+	_rig = null
+	if not Rig.existe(look):
+		push_warning("sem peças para " + look + " em art/pers")
 		return
-	for i in 5:
-		var ph := fmod(t * 2.5 + i * 0.2, 1.0)
-		var p := Vector2(-_fwd() * (20.0 + ph * 90.0), -6.0 - ph * 30.0 + i * 3.0)
-		draw_circle(p, (8.0 + ph * 16.0) * k, Color(0.85, 0.78, 0.65, 0.35 * (1.0 - ph) * k))
+	_rig = Rig.new()
+	if not _rig.abre(look):
+		_rig = null
+		return
+	_k = float(ALTURA.get(look, 200.0)) / _rig.altura
+	match look:
+		"arch":
+			_c1 = _cadeia_de(["capa1", "capa2", "capa3"], 2.9, 0.27, 0.32)
+			_c1.arrasto = 0.00036
+			_c1.inercia = 0.00004
+			_c2 = _cadeia_de(["ponta1", "ponta2"], 3.4, 0.22, 0.7)
+			_c3 = _cadeia_de(["aljava"], 5.5, 0.3, 0.2)
+		"coelho":
+			_c1 = _cadeia_de(["orelha_f1", "orelha_f2"], 4.6, 0.2, 0.9)
+			_c2 = _cadeia_de(["orelha_t1", "orelha_t2"], 3.9, 0.2, 0.9)
+			_c3 = _cadeia_de(["rabo"], 5.0, 0.22, 0.5)
+		"raposa", "lobo", "lobo_alfa":
+			_c1 = _cadeia_de(["orelha_f"], 5.6, 0.24, 0.7)
+			_c2 = _cadeia_de(["orelha_t"], 4.9, 0.24, 0.7)
+			_c3 = _cadeia_de(["cauda1", "cauda2", "cauda3"], 2.5, 0.24, 0.55)
+			_c3.arrasto = 0.0003
+		"javali", "javali_rei":
+			_c1 = _cadeia_de(["orelha_f"], 5.0, 0.25, 0.6)
+			_c2 = _cadeia_de(["orelha_t"], 4.3, 0.25, 0.6)
+			_c3 = _cadeia_de(["rabo"], 3.6, 0.18, 0.7)
+		"filhote":
+			_c1 = _cadeia_de(["orelha_f"], 4.2, 0.2, 0.7)
+			_c2 = _cadeia_de(["orelha_t"], 3.7, 0.2, 0.7)
+			_c3 = _cadeia_de(["rabo"], 3.2, 0.2, 0.6)
 
 
-# ======================================================================
-# ARCH — capuz pontudo verde-musgo, arco maior que ele, aljava de bétula
-# ======================================================================
+## Cadeia cujos elos apontam para onde as peças apontam no desenho.
+func _cadeia_de(ps: Array, freq: float, amort: float, limite: float):
+	var dir: Array = []
+	for i in ps.size():
+		if not _rig.tem(ps[i]):
+			ps = ps.slice(0, i)
+			break
+	for i in ps.size():
+		var a: int = _rig.idx[ps[i]]
+		var fim: Vector2 = _rig.piv[_rig.idx[ps[i + 1]]] if i + 1 < ps.size() else _longe(a)
+		dir.append((fim - _rig.piv[a]).angle())
+	if dir.is_empty():
+		return null
+	var desc: Array = [0.0]
+	for i in range(1, dir.size()):
+		desc.append(angle_difference(dir[i - 1], dir[i]))
+	var c = Cadeia.new(desc, 30.0, freq, amort, dir[0])
+	c.lim = limite
+	return c
 
-func _arch() -> void:
-	_ink = Color("16201a")
-	var cloak := Color("2f5a3a")
-	var cloak_l := Color("3f7a4c")
-	var tunic := Color("4f7f45")
-	var pants := Color("3b2b1c")
-	var boot := Color("5e3d22")
-	var skin := Color("e9c39b")
-	var hair := Color("6b4423")
-	var leather := Color("8a5a30")
-	var sw := sin(t * 2.2 - 0.7)
-	var c := a_cel
-	var p := pull * (1.0 - c)
-	if a_ant > 0.0 and p < 0.3 * a_ant:
-		p = 0.3 * a_ant
-	var gait_k := clampf(_speed / 350.0, 0.0, 1.0)
-	# --- capa (atrás) com follow-through
-	var tip := Vector2(-40.0 + sw * 4.0 - gait_k * 10.0 - a_lunge * 8.0, -96.0 + sw * 2.0 - a_power * 10.0)
-	shape([Vector2(-18, -156), Vector2(8, -152), Vector2(-4, -110), Vector2(-20, -92), tip, Vector2(-34, -124)], cloak)
-	# --- aljava de bétula
-	_push(_rot_at(Vector2(-26, -132), -0.42))
-	for i in 4:
-		var ax := -26.0 - 7.5 + i * 5.0
-		limb(Vector2(ax, -166), Vector2(ax, -186 - (i % 2) * 5), 2.5, Color("d9cdb4"))
-	shape([Vector2(-37, -170), Vector2(-15, -170), Vector2(-17, -96), Vector2(-35, -96)], Color("e8e4d8"))
-	for i in 4:
-		dpoly([Vector2(-36, -158 + i * 17), Vector2(-28 + (i % 2) * 4, -158 + i * 17), Vector2(-29 + (i % 2) * 4, -155 + i * 17), Vector2(-36, -154 + i * 17)], Color("3a3a3a"))
-	dpoly([Vector2(-38, -172), Vector2(-14, -172), Vector2(-14, -166), Vector2(-38, -166)], leather)
-	for i in 4:
-		var fx := -26.0 - 7.5 + i * 5.0
-		var fy := -186.0 - (i % 2) * 5.0
-		shape([Vector2(fx - 4, fy + 2), Vector2(fx, fy - 14), Vector2(fx + 4, fy + 2)], Color("e5484d"), false)
-	_pop()
-	# --- pernas e botas
-	var s1 := _leg_swing(0.0)
-	var s2 := _leg_swing(PI)
-	var f_back := Vector2(-16, 0) + s1
-	var f_front := Vector2(22, 0) + s2
-	limb(Vector2(-6, -72), Vector2(-12, -38) + s1 * 0.5, 15.0, pants.darkened(0.2), 13.0)
-	limb(Vector2(-12, -38) + s1 * 0.5, f_back + Vector2(0, -14), 13.0, pants.darkened(0.2), 12.0)
-	shape(_at(f_back, [Vector2(-9, -22), Vector2(7, -22), Vector2(9, -9), Vector2(18, -6), Vector2(18, 0), Vector2(-10, 0)]), boot.darkened(0.15))
-	limb(Vector2(10, -72), Vector2(20, -38) + s2 * 0.5, 15.0, pants, 13.0)
-	limb(Vector2(20, -38) + s2 * 0.5, f_front + Vector2(0, -14), 13.0, pants, 12.0)
-	shape(_at(f_front, [Vector2(-9, -22), Vector2(7, -22), Vector2(9, -9), Vector2(18, -6), Vector2(18, 0), Vector2(-10, 0)]), boot)
-	dline(f_front + Vector2(-9, -16), f_front + Vector2(8, -16), boot.lightened(0.25), 2.0)
-	# --- tronco (túnica), cinto, alça da aljava
-	shape([Vector2(-20, -152), Vector2(16, -154), Vector2(23, -112), Vector2(29, -62), Vector2(-25, -60), Vector2(-25, -112)], tunic)
-	dpoly([Vector2(-26, -88), Vector2(26, -90), Vector2(27, -80), Vector2(-27, -78)], Color("6b4423"))
-	dpoly([Vector2(4, -91), Vector2(13, -91), Vector2(13, -78), Vector2(4, -78)], Color("c9a54a"))
-	dpoly([Vector2(6, -88), Vector2(11, -88), Vector2(11, -81), Vector2(6, -81)], Color("6b4423"))
-	dline(Vector2(12, -150), Vector2(-20, -90), leather.darkened(0.2), 6.0)
-	dline(Vector2(12, -151), Vector2(-20, -91), leather, 3.0)
-	# --- braço do arco e o arco
-	var G0 := Vector2(66, -142)
-	var Gc := Vector2(44, -226)
-	var G := G0.lerp(Gc, c)
-	var Sf := Vector2(8, -142)
-	var Ef := Sf.lerp(G, 0.5) + Vector2(0, 4).lerp(Vector2(14, 4), c)
-	limb(Sf, Ef, 14.0, tunic, 12.0)
-	limb(Ef, G, 12.0, tunic, 11.0)
-	var fa := Ef.lerp(G, 0.35)
-	limb(fa, Ef.lerp(G, 0.85), 13.0, leather, 12.0)
-	var bow_rot := lerpf(0.0, -0.55, c) + sin(t * 55.0) * 0.05 * a_twang
-	_push(_rot_at(G, bow_rot))
-	_bow(G, p)
-	_pop()
-	dot(G, 7.0, skin)
-	if _pass == 0:
-		draw_circle(G, 7.0 + OW, _ink)
-	# --- capuz caído sobre os ombros (capinha)
-	shape([Vector2(-26, -164), Vector2(22, -162), Vector2(32, -136), Vector2(6, -126), Vector2(-14, -130), Vector2(-32, -138)], cloak)
-	dline(Vector2(-20, -138), Vector2(26, -140), cloak.darkened(0.35), 2.0)
-	# --- cabeça
-	var H: Vector2 = HEAD["arch"] + Vector2(0, sin(t * 2.2 - 0.3) * 0.8)
-	var tip_sw := sin(t * 2.2 - 1.1) * 4.0 - gait_k * 6.0
-	shape(_at(H, [Vector2(-18, -28), Vector2(-56 + tip_sw, -48 - a_power * 6.0), Vector2(-34, -2)]), cloak)
-	blob(H + Vector2(-8, -2), 32, 31, cloak)
-	blob(H + Vector2(6, 2), 24, 24, skin)
-	# bochecha e sardas
-	dell(H + Vector2(8, 10), 6, 3.5, Color(0.95, 0.5, 0.45, 0.35))
-	dell(H + Vector2(26, 9), 4, 2.5, Color(0.95, 0.5, 0.45, 0.3))
-	for f in [Vector2(14, 6), Vector2(19, 9), Vector2(24, 5), Vector2(11, 10)]:
-		dot(H + f, 1.3, Color("b97a52"))
-	# olhos (3/4)
-	eye(H + Vector2(9, -2), 5.0, Color("6a4424"), 0.0, true)
-	eye(H + Vector2(25, -2), 4.2, Color("6a4424"), 0.0, true)
-	# sobrancelhas: determinação ao mirar, preocupação com mood baixo
-	var brow_in := 2.0 * p + 3.0 * a_ant - 3.0 * clampf(-mood, 0.0, 1.0)
-	dline(H + Vector2(1, -13), H + Vector2(13, -13 + brow_in * 0.6), hair.darkened(0.2), 3.0)
-	dline(H + Vector2(20, -12 + brow_in * 0.6), H + Vector2(30, -12), hair.darkened(0.2), 2.6)
-	# nariz e boca
-	dell(H + Vector2(30, 4), 3.5, 3.0, skin.darkened(0.15))
-	var smile := clampf(mood + c, -1.0, 1.0)
-	if a_hurt > 0.35:
-		dell(H + Vector2(20, 14), 4, 5, Color("6a2a22"))
-	elif smile > 0.3:
-		if _pass == 1:
-			draw_colored_polygon(PackedVector2Array([H + Vector2(12, 11), H + Vector2(28, 11), H + Vector2(25, 17), H + Vector2(15, 17)]), Color("7a2e26"))
-			draw_line(H + Vector2(13, 11.5), H + Vector2(27, 11.5), Color.WHITE, 2.0)
-	elif smile < -0.3:
-		darc(H + Vector2(20, 20), 6, -PI * 0.85, -PI * 0.15, Color("7a3a2a"), 2.0)
+
+## Canto da peça mais longe da junta: diz para onde ela aponta.
+func _longe(i: int) -> Vector2:
+	var r: Rect2 = _rig._dst[i]
+	return r.get_center() + (r.get_center() - _rig.piv[i])
+
+
+func _gira_cadeia(ps: Array, c, amp := 1.0) -> void:
+	if c == null:
+		return
+	for i in mini(ps.size(), c.ang.size()):
+		_rig.gira(ps[i], c.ang[i] * amp)
+
+
+func _draw_rig(base: Transform2D, sombra: Vector2, alt: float) -> void:
+	var r := _rig
+	r.neutro()
+	r.calcula()
+	call("_osso_" + _familia())
+	r.calcula()
+	# sombra, geada e bicho no mesmo lote
+	r.apoio(self, "sombra", Transform2D(0.0, sombra), Vector2(alt, alt * 0.24) * 2.3, Color(0.05, 0.08, 0.04, 0.4 * (1.0 - a_fall)))
+	var fr := maxf(frost, 0.5) if look == "lobo_alfa" else frost
+	# pelo quente (laranja, castanho) precisa de azul acima de 1 para esfriar; o cinza só clareia
+	var frio := Color(0.70, 1.05, 1.95) if look in ["raposa", "coelho", "javali", "javali_rei"] else Color(0.86, 1.02, 1.12)
+	var cor := Color.WHITE.lerp(frio, 0.45 * fr)
+	var m := base * Transform2D(0.0, Vector2(_k, _k), 0.0, Vector2.ZERO)
+	r.desenha(self, m, cor, _antes(m))
+	if fr > 0.05:
+		for i in mini(r.gelo.size(), 1 + int(3.0 * fr)):
+			var q: Array = r.gelo[i]
+			var br := 0.75 + 0.25 * sin(t * 2.3 + i * 1.9)
+			r.apoio(self, "cristal", m * Transform2D(0.2 * i, r.ponto(q[0], Vector2(q[1], q[2]))), Vector2(1, 1) * (44.0 + 12.0 * (i % 2)) * br, Color(1, 1, 1, 0.9 * br))
+	_brilhos(m)
+	if a_dizzy > 0.01:
+		var topo := _topo_cabeca()
+		for i in 3:
+			var a := t * 6.0 + TAU * i / 3.0
+			r.apoio(self, "estrela", m * Transform2D(t * 3.0, topo + Vector2(cos(a) * 76.0, sin(a) * 22.0 - 26.0)), Vector2(1, 1) * 40.0 * a_dizzy * (0.8 + 0.2 * sin(a)))
+
+
+func _familia() -> String:
+	match look:
+		"arch", "oren", "coelho", "corvo", "filhote":
+			return look
+		"alvo", "alvo2":
+			return "alvo"
+		"javali", "javali_rei":
+			return "javali"
+	return "canino"
+
+
+func _topo_cabeca() -> Vector2:
+	if not _rig.tem("cabeca"):
+		return Vector2(0, -_rig.altura)
+	var d: Rect2 = _rig._dst[_rig.idx["cabeca"]]
+	return _rig.ponto("cabeca", Vector2(d.get_center().x, d.position.y))
+
+
+func _antes(m: Transform2D) -> Dictionary:
+	if look == "arch":
+		return {"flecha": _corda.bind(m)}
+	return {}
+
+
+## Pés: chão quando apoiado, junto do corpo quando no ar.
+func _pe(coxa: String, pe: String, fase: float, corpo: String, giro := 1.0) -> void:
+	if not _rig.tem(coxa) or not _rig.tem(pe):
+		return
+	var s0: Vector2 = _rig.sola[pe]
+	var v := _leg_swing(fase) / _k
+	var chao := s0 + v
+	if _ar > 0.0:
+		chao = chao.lerp(_rig.ponto(corpo, s0 + v), _ar)
+	# canela acompanha: pé atrás, joelho aponta para o quadril
+	var ph := clampf(-v.x * 0.0042, -0.5, 0.5) * giro + _rig.gr[_rig.idx[corpo]] * _ar
+	_rig.perna(coxa, pe, chao, ph)
+
+
+# ---------------- Arch ----------------
+
+var _no_corda := Vector2.ZERO
+var _tips := [Vector2.ZERO, Vector2.ZERO]
+var _com_flecha := false
+
+
+func _osso_arch() -> void:
+	var r := _rig
+	var c := clampf(a_cel, 0.0, 1.12)
+	var c1 := minf(c, 1.0)
+	var p := _puxa * (1.0 - c1)
+	var bh := clampf(a_hurt * 1.4, 0.0, 1.0)
+	# --- tronco: o quadril recua ao puxar, desce ao agachar, troca de apoio
+	r.move("tronco", Vector2(-13.0 * p + _peso.y * 7.0 * bob_amp + 5.0 * _abat - 8.0 * bh, 8.0 * p + 30.0 * _ag + 12.0 * _abat + 20.0 * bh - 3.0 * _resp))
+	r.gira("tronco", _corpo_ang)
+	r.estica("tronco", Vector2(1.0 + 0.016 * _resp + 0.02 * p, 1.0 + 0.014 * _resp))
+	r.calcula("tronco")
+	_pe("perna_t_coxa", "perna_t_pe", 0.0, "tronco")
+	_pe("perna_f_coxa", "perna_f_pe", PI, "tronco")
+	# --- cabeça, capuz, capa, aljava
+	r.gira("cabeca", _cab.y)
+	r.calcula("cabeca")
+	_gira_cadeia(["ponta1", "ponta2"], _c2)
+	_gira_cadeia(["capa1", "capa2", "capa3"], _c1)
+	_gira_cadeia(["aljava"], _c3)
+	# --- braço do arco: baixo no descanso, esticado para mirar, para o alto na vitória
+	var mira := clampf(_mira.y, -0.15, 1.2)
+	var baixo := (1.0 - mira) * (1.0 - c1)
+	var dobra := _alcanca * (1.0 - smoothstep(0.0, 0.4, p))       # traz o arco para perto ao pegar a corda
+	var ombro: float = 0.25 * baixo + 0.42 * dobra - 0.68 * c + 0.2 * bh + 0.15 * _abat + _arco.y * 0.10
+	r.gira("braco_a_sup", ombro)
+	r.gira("braco_a_ant", 0.1 * baixo - 0.62 * dobra - 0.22 * c - 0.1 * bh - _arco.y * 0.12)
+	r.calcula("braco_a_sup")
+	r.calcula("braco_a_ant")
+	# o arco fica em pé: desfaz parte do giro do braço; as lâminas vergam para trás com a corda
+	var ga: float = r.gr[r.idx["braco_a_ant"]]
+	var pe_arco: float = -ga * lerpf(0.72, 1.0, clampf(mira, 0.0, 1.0)) + 0.11 * baixo + 0.2 * c + 0.16 * bh + _arco.y * 0.34 + _corpo_ang * p
+	var verga := 0.27 * p + 0.06 * a_twang * a_twang * sin(t * 74.0)
+	r.gira("arco_sup", pe_arco - verga)
+	r.gira("arco_inf", pe_arco + verga)
+	r.calcula("arco_sup")
+	r.calcula("arco_inf")
+	_tips = [r.ponto("arco_sup", r.pontos["ponta_arco_sup"]), r.ponto("arco_inf", r.pontos["ponta_arco_inf"])]
+	# a lâmina de baixo nunca entra no chão: o ombro levanta o que faltar, sem deitar o arco
+	for _n in 4:
+		var fundo: float = _tips[1].y + 4.0
+		if fundo <= 0.0:
+			break
+		r.gira("braco_a_sup", -fundo / 110.0)
+		r.gira("arco_sup", fundo / 110.0)
+		r.gira("arco_inf", fundo / 110.0)
+		for q in ["braco_a_sup", "braco_a_ant", "arco_sup", "arco_inf"]:
+			r.calcula(q)
+		_tips = [r.ponto("arco_sup", r.pontos["ponta_arco_sup"]), r.ponto("arco_inf", r.pontos["ponta_arco_inf"])]
+	var punho := r.ponto("braco_a_ant", r.pontos["mao_a"])
+	var meio: Vector2 = (_tips[0] + _tips[1]) * 0.5
+	# --- mão da corda: ancora no queixo; ao soltar passa para trás e só depois desce
+	var ancora := r.ponto("tronco", Vector2(14, -281))
+	var mp: float = clampf(_mp.y, -0.1, 1.5) * (1.0 - c1)
+	var mg := clampf(_mg.y, -0.1, 1.0) * (1.0 - c1)
+	var na_corda := _puxa > 0.02 or _alcanca > 0.05
+	_no_corda = meio.lerp(ancora, p)
+	var atras := meio.lerp(ancora, minf(mp, 1.0)) + Vector2(-62.0, 14.0) * maxf(0.0, mp - 1.0)
+	var mao0: Vector2 = r.pontos["mao_c"]
+	var descanso := r.ponto("tronco", mao0 + Vector2(1.0, -2.0) * _resp * 2.0)
+	if _gk > 0.01 and _g == 0:
+		descanso = descanso.lerp(r.ponto("cabeca", Vector2(-44, -428)), _gk)      # ajeita o capuz
+	elif _gk > 0.01 and _g == 1:
+		descanso = descanso.lerp(meio + Vector2(-4, 6), _gk)                      # testa a corda
+	descanso = descanso.lerp(r.ponto("tronco", Vector2(-96, -250)), bh * 0.9)     # pancada: braço abre para trás
+	descanso = descanso.lerp(r.ponto("tronco", Vector2(-6, -148)), _abat)
+	var alto := r.ponto("tronco", Vector2(-122, -338))          # punho para trás, fora do capuz
+	var mao := descanso.lerp(_no_corda if na_corda else atras, mg).lerp(alto, c)
+	if not na_corda:
+		mao += Vector2(-30, 4) * sin(PI * clampf(mg, 0.0, 1.0)) * (1.0 - c1)
+	var cot := r.junta("braco_c_sup", "braco_c_ant", mao0, mao, 1.0)
+	cot = cot.lerp(r.ponto("tronco", Vector2(-68.0 - 14.0 * maxf(0.0, mp - 1.0), -276)), clampf(mg, 0.0, 1.0) * smoothstep(0.1, 0.8, mp))
+	cot = cot.lerp(r.ponto("tronco", Vector2(-78, -262)), c1)
+	r.membro("braco_c_sup", "braco_c_ant", mao0, cot, mao)
+	# --- flecha na corda
+	_com_flecha = p > 0.03 or (_alcanca > 0.3 and mg > 0.75)
+	if _com_flecha:
+		# no começo a flecha sai em ângulo reto com a corda; puxada, aponta por cima do punho
+		var reto: float = (_tips[1] - _tips[0]).angle() - PI * 0.5
+		r.fixa("flecha", _no_corda, lerp_angle(reto, (punho + Vector2(0, -8) - _no_corda).angle(), smoothstep(0.0, 0.5, p)))
 	else:
-		dline(H + Vector2(15, 14), H + Vector2(25, 13 - p * 0.5), Color("8a4a36"), 2.2)
-	# borda do capuz + franja rebelde
-	shape(_at(H, [Vector2(-16, -26), Vector2(8, -32), Vector2(30, -24), Vector2(36, -8), Vector2(26, -18), Vector2(6, -21), Vector2(-14, -14)]), cloak_l)
-	var fr := sin(t * 2.2 - 0.9) * 1.5
-	for b in [[2.0, 10.0], [11.0, 9.0], [20.0, 8.0]]:
-		var bx: float = b[0]
-		var bl: float = b[1]
-		shape(_at(H, [Vector2(bx - 3, -21), Vector2(bx + 3 + fr, -21 + bl), Vector2(bx + 8, -20)]), hair)
-	# --- braço da corda (por cima de tudo)
-	var Sb := Vector2(-6, -144)
-	var N := _nock(G0, p)
-	var Hc := Vector2(-18, -214)
-	var rest := Vector2(30, -104) + Vector2(0, sin(t * 2.2 - 0.5) * 1.5)
-	var draw_k := clampf(p * 4.0, 0.0, 1.0)
-	var hand := rest.lerp(N, draw_k).lerp(Hc, c)
-	var E0 := Vector2(4, -114).lerp(Vector2(16, -128), draw_k).lerp(Vector2(-34, -138), p)
-	var E := E0.lerp(Vector2(-30, -182), c)
-	limb(Sb, E, 14.0, tunic.darkened(0.06), 12.0)
-	limb(E, hand, 12.0, tunic.darkened(0.06), 11.0)
-	blob(hand, 7.5, 7.0, skin, 0.0, false)
-	# brilho do Disparo Certeiro
-	if a_power > 0.01 and _pass == 1:
-		var tipp := N + Vector2(94, 0)
-		var pu := 0.7 + 0.3 * sin(t * 20.0)
-		draw_circle(tipp, 26.0 * a_power * pu, Color(1, 0.85, 0.4, 0.25 * a_power))
-		draw_circle(tipp, 13.0 * a_power, Color(1, 0.95, 0.7, 0.6 * a_power))
-		for i in 4:
-			var a := t * 7.0 + TAU * i / 4.0
-			_crystal(tipp + Vector2(cos(a), sin(a)) * 22.0 * a_power, 4.0 * a_power, a_power)
+		r.some("flecha")
+	# --- rosto
+	if a_hurt > 0.25 or a_dizzy > 0.3:
+		r.rosto = "dor"
+	elif a_cel > 0.35:
+		r.rosto = "feliz"
+	elif p > 0.35 or a_power > 0.2:
+		r.rosto = "forca"
+	elif _closed() or _abat > 0.6:
+		r.rosto = "pisca"
+	elif mood > 0.5:
+		r.rosto = "feliz"
 
 
-func _bow_pt(G: Vector2, p: float, s: float) -> Vector2:
-	var L := 118.0 * (1.0 - 0.06 * p)
-	var bend := 24.0 + 18.0 * p
-	var x := G.x - bend * s * s
-	var a := absf(s)
-	if a > 0.82:
-		x += (a - 0.82) * 50.0
-	return Vector2(x, G.y + s * L)
+## Corda entre as pontas das lâminas e a mão; solta, vibra e deixa um borrão.
+func _corda(m: Transform2D) -> void:
+	var r := _rig
+	var a: Vector2 = _tips[0]
+	var b: Vector2 = _tips[1]
+	var meio := (a + b) * 0.5
+	var no := _no_corda if _com_flecha else meio
+	var lado := (b - a).normalized().orthogonal()
+	if not _com_flecha and a_twang > 0.01:
+		var am := 26.0 * a_twang * a_twang
+		for s in [-1.0, 1.0]:
+			r.fio(self, m, a, meio + lado * am * s, 7.0, Color(1, 0.98, 0.9, 0.35 * a_twang))
+			r.fio(self, m, meio + lado * am * s, b, 7.0, Color(1, 0.98, 0.9, 0.35 * a_twang))
+		no = meio + lado * am * sin(t * 74.0)
+	for q in [[11.0, Color(0.25, 0.16, 0.1, 0.4)], [7.0, Color("fbf3df")]]:
+		r.fio(self, m, a, no, q[0], q[1])
+		r.fio(self, m, no, b, q[0], q[1])
 
 
-func _nock(G: Vector2, p: float) -> Vector2:
-	var tipx := _bow_pt(G, p, 1.0).x
-	return Vector2(lerpf(tipx, -14.0, p), G.y)
-
-
-func _bow(G: Vector2, p: float) -> void:
-	var pts := PackedVector2Array()
-	for i in 21:
-		pts.append(_bow_pt(G, p, -1.0 + i * 0.1))
-	var T1 := pts[0]
-	var T2 := pts[20]
-	var N := _nock(G, p)
-	if _pass == 0:
-		draw_polyline(pts, _ink, 9.0 + OW * 2.0, true)
+func _brilhos(m: Transform2D) -> void:
+	if look in ALVOS:
+		_setas(m)
+	if look != "arch" or a_power < 0.01 or not _com_flecha:
 		return
-	# corda (com vibração depois de soltar)
-	var mid := N
-	if p < 0.05:
-		mid = Vector2(T1.x + sin(t * 70.0) * 8.0 * a_twang, G.y)
-	draw_line(T1, mid, Color(0.1, 0.08, 0.06, 0.6), 3.4, true)
-	draw_line(mid, T2, Color(0.1, 0.08, 0.06, 0.6), 3.4, true)
-	draw_line(T1, mid, Color("f1ead8"), 1.8, true)
-	draw_line(mid, T2, Color("f1ead8"), 1.8, true)
-	draw_polyline(pts, Color("5a3418"), 9.0, true)
-	var hl := PackedVector2Array()
-	for v in pts:
-		hl.append(v + Vector2(-1.5, 0))
-	draw_polyline(hl, Color("b07a3e"), 3.5, true)
-	draw_circle(T1, 4.0, Color("3a2210"))
-	draw_circle(T2, 4.0, Color("3a2210"))
-	draw_rect(Rect2(G.x - 5, G.y - 12, 9, 24), Color("6b4423"))
-	draw_line(Vector2(G.x - 5, G.y - 6), Vector2(G.x + 4, G.y - 6), Color("8a5a30"), 2.0)
-	draw_line(Vector2(G.x - 5, G.y + 4), Vector2(G.x + 4, G.y + 4), Color("8a5a30"), 2.0)
-	# flecha encaixada
-	if p > 0.03:
-		var tipx := N.x + 96.0
-		var shaft := Color("8a5a30").lerp(Color("ffe08a"), a_power)
-		draw_line(N, Vector2(tipx - 10, N.y), Color(0.1, 0.07, 0.05), 5.5, true)
-		draw_line(N, Vector2(tipx - 10, N.y), shaft, 3.5, true)
-		var hp := PackedVector2Array([Vector2(tipx + 6, N.y), Vector2(tipx - 12, N.y - 7), Vector2(tipx - 8, N.y), Vector2(tipx - 12, N.y + 7)])
-		draw_colored_polygon(hp, Color("2a2a30"))
-		var hp2 := PackedVector2Array([Vector2(tipx + 3, N.y), Vector2(tipx - 9, N.y - 4.5), Vector2(tipx - 6, N.y), Vector2(tipx - 9, N.y + 4.5)])
-		draw_colored_polygon(hp2, Color("dfe4ea").lerp(Color("fff2c0"), a_power))
-		var fc := Color("e5484d").lerp(Color("ffcf5a"), a_power)
-		draw_colored_polygon(PackedVector2Array([N + Vector2(2, 0), N + Vector2(16, -1), N + Vector2(8, -9)]), fc)
-		draw_colored_polygon(PackedVector2Array([N + Vector2(2, 0), N + Vector2(16, 1), N + Vector2(8, 9)]), fc.darkened(0.25))
+	var ponta := _rig.ponto("flecha", Vector2(371, -267))
+	var pu := 0.88 + 0.12 * sin(t * 14.0)
+	_rig.apoio(self, "po", m * Transform2D(0.0, ponta), Vector2(1, 1) * 170.0 * a_power * pu, Color(1, 0.82, 0.38, 0.55 * a_power))
+	_rig.apoio(self, "po", m * Transform2D(0.0, ponta), Vector2(1, 1) * 80.0 * a_power, Color(1, 0.96, 0.8, 0.9 * a_power))
+	for i in 4:
+		var ga := t * 7.0 + TAU * i / 4.0
+		_rig.apoio(self, "cristal", m * Transform2D(ga, ponta + Vector2(cos(ga), sin(ga)) * 62.0 * a_power), Vector2(1, 1) * 34.0 * a_power, Color(1, 0.95, 0.75, a_power))
 
 
-# ======================================================================
-# MESTRE OREN — alto, ombros largos, capuz largo, barba em triângulo, arco de teixo
-# ======================================================================
+# ---------------- bichos: o que é comum ----------------
 
-func _oren() -> void:
-	_ink = Color("1a1c14")
-	var cloak := Color("4a5a3a")
-	var cloak_l := Color("5f7049")
-	var tunic := Color("5a4a36")
-	var skin := Color("d9b08c")
-	var beard := Color("c9c4b8")
-	var pants := Color("3a3024")
-	var sw := sin(t * 1.8 - 0.7)
-	var c := a_cel
-	var p := pull
-	# capa longa atrás
-	shape([Vector2(-26, -186), Vector2(14, -184), Vector2(4, -120), Vector2(-14, -40), Vector2(-46 + sw * 4.0, -34), Vector2(-50 + sw * 3.0, -80), Vector2(-40, -150)], cloak.darkened(0.12))
-	# arco longo de teixo (como cajado ao lado quando parado)
-	var G := Vector2(76, -150)
-	var standing := 1.0 - clampf(p * 3.0 + a_ant, 0.0, 1.0)
-	_push(_rot_at(G, 0.0))
-	if standing > 0.5:
-		var pts := PackedVector2Array()
-		for i in 21:
-			var s := -1.0 + i * 0.1
-			pts.append(Vector2(G.x - 10.0 * s * s, G.y + s * 140.0 + 0.0))
-		if _pass == 0:
-			draw_polyline(pts, _ink, 8.0 + OW * 2.0, true)
+## Corpo com os pés no chão: inclina, agacha, respira. `piv` = ponto que fica no lugar.
+func _tronco_bicho(agacha: float, frente := 0.0) -> void:
+	var r := _rig
+	var ten := _tenso()
+	r.gira("corpo", _fwd() * (_corpo_ang + frente))
+	r.move("corpo", Vector2(_peso.y * 5.0 * bob_amp, (agacha * ten + 0.03 * a_hurt * (1.0 - _ar)) * r.altura - 2.5 * _resp + _balanco()))
+	r.estica("corpo", Vector2(1.0 + 0.014 * _resp + 0.02 * ten, 1.0 + 0.026 * _resp - 0.02 * ten))
+	r.calcula("corpo")
+
+
+## Sobe e desce do trote, no compasso das pernas.
+func _balanco() -> float:
+	return -absf(sin(_gait)) * 11.0 * clampf(_corre, 0.0, 1.0) * (1.0 - _ar)
+
+
+## Expressão: dor > raiva > piscada.
+func _cara(brava: float) -> void:
+	if a_hurt > 0.3 or a_dizzy > 0.3 or dead:
+		_rig.rosto = "dor"
+	elif _fuga >= 0.0:
+		_rig.rosto = ""
+	elif (a_cel > 0.3 or mood > 0.5) and _rig.rostos.has("feliz"):
+		_rig.rosto = "feliz"
+	elif brava > 0.35 or _atk >= 0.0 and _atk < attack_lead() + 0.1:
+		_rig.rosto = "brava"
+	elif _closed():
+		_rig.rosto = "pisca"
+
+
+## Cabeça que espelha no pescoço para olhar por cima do ombro.
+func _vira_cabeca() -> void:
+	if _olha_tras > 0.01:
+		var e := 1.0 - 2.0 * _olha_tras
+		if absf(e) < 0.72:
+			e = 0.72 if e >= 0.0 else -0.72
+		_rig.espelha("cabeca", e)
+		# vira em torno do próprio centro: a cabeça continua cobrindo a boca do pescoço
+		var i: int = _rig.idx["cabeca"]
+		var meio: Vector2 = _rig._dst[i].get_center()
+		_rig.desl[i].x += (meio.x - _rig.piv[i].x) * (1.0 - e) * 0.92
+
+
+# ---------------- coelho ----------------
+
+func _osso_coelho() -> void:
+	var r := _rig
+	var ten := _tenso()
+	var espia := _gk if _g == 0 else 0.0
+	_tronco_bicho(0.055)
+	if espia > 0.0:
+		# senta e ergue o peito: gira em torno das ancas
+		var anca := Vector2(58, -46)
+		var antes := r.ponto("corpo", anca)
+		r.gira("corpo", 0.3 * espia)
+		r.calcula("corpo")
+		r.move("corpo", antes - r.ponto("corpo", anca))
+		r.calcula("corpo")
+	var salto := _ar * clampf(1.0 - _inc * 1.4, 0.3, 1.5)
+	for q in [["coxa_t", "pe_t", -0.06], ["coxa_f", "pe_f", 0.0]]:
+		if not r.tem(q[0]) or not r.tem(q[1]):
+			continue
+		if _ar < 0.02:
+			r.perna(q[0], q[1], r.sola[q[1]] + _leg_swing(0.0) / _k * 0.6, 0.0)
 		else:
-			draw_line(pts[0], pts[20], Color("d8d0bc"), 1.6, true)
-			draw_polyline(pts, Color("2e1d12"), 8.0, true)
-			var hl := PackedVector2Array()
-			for v in pts:
-				hl.append(v + Vector2(-1.5, 0))
-			draw_polyline(hl, Color("5a3a24"), 2.5, true)
-	else:
-		_bow(G, p)
-	_pop()
-	# pernas
-	limb(Vector2(-10, -84), Vector2(-14, -10), 17.0, pants.darkened(0.2), 14.0)
-	limb(Vector2(14, -84), Vector2(18, -10), 17.0, pants, 14.0)
-	shape([Vector2(-26, -20), Vector2(-2, -20), Vector2(4, 0), Vector2(-28, 0)], Color("3a2818"))
-	shape([Vector2(6, -20), Vector2(30, -20), Vector2(40, 0), Vector2(4, 0)], Color("4a3220"))
-	# tronco largo e um pouco curvado
-	shape([Vector2(-30, -184), Vector2(26, -186), Vector2(34, -130), Vector2(32, -70), Vector2(-30, -68), Vector2(-34, -130)], tunic)
-	dpoly([Vector2(-31, -104), Vector2(33, -106), Vector2(33, -96), Vector2(-31, -94)], Color("3a2818"))
-	dpoly([Vector2(-6, -107), Vector2(6, -107), Vector2(6, -93), Vector2(-6, -93)], Color("9a8a5a"))
-	# braço com o arco
-	var Sf := Vector2(16, -172)
-	limb(Sf, Vector2(40, -140), 18.0, cloak_l, 15.0)
-	limb(Vector2(40, -140), G + Vector2(-4, 4), 15.0, cloak_l, 14.0)
-	blob(G + Vector2(-2, 2), 9.0, 9.0, skin, 0.0, false)
-	# capa curta sobre os ombros e capuz largo
-	shape([Vector2(-40, -196), Vector2(34, -194), Vector2(44, -150), Vector2(10, -136), Vector2(-20, -140), Vector2(-46, -152)], cloak)
-	dline(Vector2(-36, -150), Vector2(40, -152), cloak.darkened(0.3), 2.0)
-	var H: Vector2 = HEAD["oren"] + Vector2(0, sin(t * 1.8 - 0.3) * 0.8)
-	blob(H + Vector2(-12, -2), 38, 34, cloak)
-	shape(_at(H, [Vector2(-44, -8), Vector2(-62 + sw * 3.0, 24), Vector2(-30, 14)]), cloak.darkened(0.05))
-	blob(H + Vector2(6, 2), 25, 26, skin)
-	# barba em triângulo
-	shape(_at(H, [Vector2(-14, 4), Vector2(26, 2), Vector2(32, 16), Vector2(10 + sw * 1.5, 56), Vector2(-8, 22)]), beard)
-	for i in 4:
-		dline(H + Vector2(-2 + i * 7, 16), H + Vector2(4 + i * 4, 40 - i * 4), beard.darkened(0.22), 1.5)
-	# bigode
-	shape(_at(H, [Vector2(10, 8), Vector2(34, 6), Vector2(36, 14), Vector2(22, 12), Vector2(12, 16)]), beard.lightened(0.05))
-	# nariz grande
-	blob(H + Vector2(30, 0), 6.0, 7.0, skin.darkened(0.08))
-	# olhos estreitos e sobrancelhas grossas
-	if _pass == 1:
-		if _closed() and a_hurt <= 0.35:
-			draw_line(H + Vector2(6, -6), H + Vector2(16, -6), _ink, 2.5, true)
+			# no ar as pernas traseiras esticam para trás
+			r.gira(q[0], -0.75 * salto + float(q[2]))
+			r.gira(q[1], -0.55 * salto)
+	for q in [["pata_d_t", PI + 0.5], ["pata_d_f", PI]]:
+		if not r.tem(q[0]):
+			continue
+		if _ar < 0.02 and espia < 0.02:
+			r.pata(q[0], r.sola[q[0]] + _leg_swing(q[1]) / _k * 0.6)
 		else:
-			draw_line(H + Vector2(5, -6), H + Vector2(17, -6), _ink, 3.0, true)
-			draw_circle(H + Vector2(12 + _look.x * 1.5, -5.5), 2.6, Color("3a3020"))
-			draw_circle(H + Vector2(11 + _look.x * 1.5, -6.5), 0.9, Color.WHITE)
-		draw_line(H + Vector2(26, -6), H + Vector2(32, -6), _ink, 2.6, true)
-	shape(_at(H, [Vector2(0, -16), Vector2(20, -18), Vector2(22, -12), Vector2(2, -10)]), beard.darkened(0.08), false)
-	shape(_at(H, [Vector2(24, -16), Vector2(34, -15), Vector2(34, -11), Vector2(25, -11)]), beard.darkened(0.08), false)
-	# cicatriz vertical sobre a sobrancelha esquerda
-	dline(H + Vector2(12, -26), H + Vector2(10, -8), Color("a86a58"), 2.4)
-	# borda do capuz e a pena cinzenta de ponta cortada
-	shape(_at(H, [Vector2(-22, -28), Vector2(8, -36), Vector2(30, -28), Vector2(38, -8), Vector2(28, -22), Vector2(6, -26), Vector2(-20, -18)]), cloak_l)
-	_push(_rot_at(H + Vector2(-26, -28), -0.6 + sin(t * 2.0 - 1.0) * 0.06))
-	shape(_at(H + Vector2(-26, -28), [Vector2(-3, 0), Vector2(-6, -20), Vector2(-1, -34), Vector2(5, -32), Vector2(6, -14), Vector2(3, 0)]), Color("9a9a9e"))
-	dline(H + Vector2(-26, -28), H + Vector2(-27, -60), Color("5a5a60"), 1.5)
-	_pop()
-	# braço livre
-	limb(Vector2(-16, -172), Vector2(-24, -126), 17.0, cloak_l.darkened(0.08), 15.0)
-	limb(Vector2(-24, -126), Vector2(-14 + c * 20.0, -96 - c * 70.0), 15.0, cloak_l.darkened(0.08), 13.0)
-	blob(Vector2(-14 + c * 20.0, -94 - c * 70.0), 8.5, 8.0, skin, 0.0, false)
+			r.gira(q[0], 0.7 * _ar * (1.0 if _inc < 0.1 else -0.4) + 0.75 * espia + 0.06 * sin(t * 9.0) * espia)
+	r.gira("cabeca", _cab.y + 0.1 * a_hurt - 0.12 * ten - 0.18 * espia + (0.18 * _gk if _g == 1 else 0.0) - _fwd() * _corpo_ang * 0.5)
+	_vira_cabeca()
+	_gira_cadeia(["orelha_f1", "orelha_f2"], _c1)
+	_gira_cadeia(["orelha_t1", "orelha_t2"], _c2)
+	_gira_cadeia(["rabo"], _c3)
+	_cara(ten)
 
 
-# ======================================================================
-# ALVOS DE TREINO
-# ======================================================================
+# ---------------- raposa e lobos ----------------
 
-func _alvo(swing: bool) -> void:
-	_ink = Color("2a1a0e")
-	var wood := Color("7a5030")
-	var straw := Color("d8b35a")
-	if swing:
-		# cavalete em A com trave
-		limb(Vector2(-78, 0), Vector2(-66, -236), 12.0, wood.darkened(0.15), 10.0)
-		limb(Vector2(78, 0), Vector2(66, -236), 12.0, wood.darkened(0.15), 10.0)
-		limb(Vector2(-54, 0), Vector2(-66, -236), 12.0, wood, 10.0)
-		limb(Vector2(54, 0), Vector2(66, -236), 12.0, wood, 10.0)
-		shape([Vector2(-86, -246), Vector2(86, -246), Vector2(86, -232), Vector2(-86, -232)], wood)
-		dline(Vector2(-80, -240), Vector2(80, -240), wood.lightened(0.2), 2.0)
-		var sway := sin(t * 2.4) * 0.16 + _wobble * 0.6
-		_push(_rot_at(Vector2(0, -232), sway))
-		if _pass == 1:
-			draw_line(Vector2(-22, -232), Vector2(-30, -168), Color("cbb98a"), 3.0, true)
-			draw_line(Vector2(22, -232), Vector2(30, -168), Color("cbb98a"), 3.0, true)
-		_target(Vector2(0, -122), 56.0)
-		_pop()
-		return
-	var wob := _wobble * 0.5 + sin(t * 1.3) * 0.01
-	# fardo de palha na base
-	shape([Vector2(-56, 0), Vector2(56, 0), Vector2(50, -34), Vector2(-50, -34)], straw)
-	for i in 9:
-		var x := -46.0 + i * 11.5
-		dline(Vector2(x, -2), Vector2(x + 4, -30), Color("b8923f"), 2.0)
-	dpoly([Vector2(-53, -20), Vector2(53, -20), Vector2(52, -14), Vector2(-54, -14)], Color("8a5a30"))
-	for i in 7:
-		var x := -50.0 + i * 16.0
-		dline(Vector2(x, -34), Vector2(x - 4 + (i % 2) * 8, -42), Color("e8c870"), 2.0)
-	_push(_rot_at(Vector2(0, -30), wob))
-	limb(Vector2(0, -30), Vector2(0, -150), 16.0, wood, 14.0)
-	dline(Vector2(-3, -60), Vector2(-3, -120), wood.darkened(0.25), 1.5)
-	_target(Vector2(0, -160), 64.0)
-	_pop()
-
-
-func _target(c: Vector2, r: float) -> void:
-	# anel de palha com fiapos
-	if _pass == 0:
-		draw_circle(c, r + OW + 6.0, _ink)
-		return
-	for i in 22:
-		var a := TAU * i / 22.0 + 0.1
-		var d := Vector2(cos(a), sin(a))
-		draw_colored_polygon(PackedVector2Array([c + d.rotated(-0.09) * (r + 1), c + d * (r + 9.0 + (i % 3) * 2.0), c + d.rotated(0.09) * (r + 1)]), Color("c9a24a"))
-	draw_circle(c, r + 4.0, Color("b8923f"))
-	draw_circle(c, r, Color("d8b35a"))
-	var rings := [[0.86, Color("e5484d")], [0.68, Color("f5ecd7")], [0.5, Color("e5484d")], [0.32, Color("f5ecd7")], [0.16, Color("f2c037")]]
-	for rg in rings:
-		var k: float = rg[0]
-		var col: Color = rg[1]
-		draw_circle(c, r * k, col.darkened(0.12))
-		draw_circle(c + Vector2(-r * 0.02, -r * 0.03), r * k * 0.95, col)
-	draw_arc(c, r * 0.9, PI * 1.05, PI * 1.45, 12, Color(1, 1, 1, 0.35), 4.0, true)
-	# flechas que já acertaram ficam espetadas
-	for s in _stuck:
-		var sp: Vector2 = c + s * (r / 64.0)
-		draw_line(sp, sp + Vector2(-34, -6), Color("2a1d12"), 5.0, true)
-		draw_line(sp, sp + Vector2(-34, -6), Color("8a5a30"), 3.0, true)
-		draw_colored_polygon(PackedVector2Array([sp + Vector2(-34, -6), sp + Vector2(-46, -15), sp + Vector2(-42, -6)]), Color("e5484d"))
-		draw_colored_polygon(PackedVector2Array([sp + Vector2(-34, -6), sp + Vector2(-46, 1), sp + Vector2(-42, -6)]), Color("b8383d"))
-		draw_circle(sp, 3.0, Color("3a2a1a"))
-
-
-# ======================================================================
-# COELHO ARISCO — círculos, orelhas enormes em V, rabinho branco
-# ======================================================================
-
-func _coelho() -> void:
-	_ink = Color("2a2016")
-	var fur := Color("b9a48c")
-	var fur_d := fur.darkened(0.22)
-	var belly := Color("ece1cf")
-	var pink := Color("e3a0a0")
-	var tw := sin(t * 3.1 - 0.6)
-	var twitch := maxf(0.0, sin(t * 7.0)) * maxf(0.0, sin(t * 0.9)) * 0.12
-	var ant := a_ant
-	# orelha de trás
-	var ear_back := -0.15 + tw * 0.05 + 0.9 * ant + 0.5 * a_hurt + 0.6 * a_lunge
-	_push(_rot_at(Vector2(-30, -118), ear_back))
-	blob(Vector2(-26, -160), 11, 38, fur_d, 0.12)
-	_pop()
-	# rabinho e corpo
-	blob(Vector2(58, -56), 15, 14, Color("f6f1e8"))
-	var s1 := _leg_swing(0.0)
-	blob(Vector2(32, -8) + s1 * 0.6, 28, 9, fur_d)
-	blob(Vector2(4, -50), 52, 40, fur)
-	blob(Vector2(30, -44), 32, 32, fur)
-	dell(Vector2(-14, -36), 22, 18, belly)
-	# pata da frente
-	var s2 := _leg_swing(PI)
-	blob(Vector2(-26, -8) + s2 * 0.5, 11, 9, fur)
-	blob(Vector2(-6, -8) + s2 * 0.4, 11, 9, fur_d)
-	# cabeça (grande)
-	var hp: Vector2 = HEAD["coelho"]
-	var nod := sin(t * 2.2 - 0.3) * 0.03 - 0.1 * ant + 0.15 * a_hurt
-	_push(_rot_at(hp + Vector2(16, 20), nod))
-	blob(hp, 34, 30, fur)
-	blob(hp + Vector2(-20, 12), 16, 13, belly)
-	# bochecha fofa
-	shape(_at(hp, [Vector2(4, 18), Vector2(20, 30), Vector2(10, 30), Vector2(14, 38), Vector2(-4, 30)]), fur)
-	# orelha da frente (V)
-	var ear_f := -0.32 - tw * 0.06 - twitch + 0.95 * ant + 0.5 * a_hurt + 0.6 * a_lunge
-	_push(_rot_at(hp + Vector2(-6, -22), ear_f))
-	blob(hp + Vector2(-10, -64), 13, 42, fur, 0.08)
-	dell(hp + Vector2(-11, -62), 6, 30, pink, 0.08)
-	_frost_marks([hp + Vector2(-12, -96), hp + Vector2(-6, -84)], frost)
-	_pop()
-	eye(hp + Vector2(-12, -6), 9.5, Color("2a1c14"))
-	# nariz que mexe e dentinhos
-	var nz := sin(t * 14.0) * 1.2 * (0.4 + ant)
-	dell(hp + Vector2(-34, 6 + nz * 0.3), 5, 4, Color("e38a9a"))
-	dline(hp + Vector2(-33, 9), hp + Vector2(-30, 15), _ink, 1.6)
-	var teeth := clampf(ant + a_jaw, 0.0, 1.0)
-	if teeth > 0.05:
-		dpoly(_at(hp, [Vector2(-34, 15), Vector2(-26, 15), Vector2(-27, 15 + 9 * teeth), Vector2(-33, 15 + 9 * teeth)]), Color.WHITE)
-		dline(hp + Vector2(-30, 15), hp + Vector2(-30, 15 + 9 * teeth), Color(0.6, 0.6, 0.6), 1.0)
-	for k in 2:
-		dline(hp + Vector2(-34, 8 + k * 4), hp + Vector2(-56, 4 + k * 8), Color(1, 1, 1, 0.55), 1.0)
-	_pop()
-	_frost_marks([Vector2(10, -86), Vector2(40, -72), Vector2(-10, -80), Vector2(54, -46)], frost)
-
-
-# ======================================================================
-# RAPOSA LADINA — triângulos, focinho fino, cauda volumosa em S
-# ======================================================================
-
-func _raposa() -> void:
-	_ink = Color("2a160a")
-	var o := Color("d9732a")
-	var od := o.darkened(0.25)
-	var cream := Color("f5ecd7")
-	var sock := Color("2a1d12")
-	var sw := sin(t * 2.4 - 0.9)
-	var ant := a_ant
-	# cauda em S (follow-through) — eriça na preparação
-	var bush := 1.0 + 0.25 * ant + 0.2 * a_hurt
-	var tip := Vector2(150 + sw * 10.0, -150 + sw * 6.0 - 20.0 * ant)
-	var tail := _tube(Vector2(52, -74), Vector2(110, -60), Vector2(98, -140 + sw * 4.0), tip, 18.0 * bush, 42.0 * bush, 8.0)
-	shape(tail, o)
-	var tip_pts := _tube(_bez(Vector2(52, -74), Vector2(110, -60), Vector2(98, -140 + sw * 4.0), tip, 0.78), Vector2(122 + sw * 8.0, -150), Vector2(136 + sw * 9.0, -152), tip, 30.0 * bush, 22.0 * bush, 6.0, 6)
-	shape(tip_pts, cream, false)
-	# pernas de trás e da frente com "meias" pretas
-	var legs := [[Vector2(36, -60), PI * 0.5, od], [Vector2(-28, -56), PI * 1.5, od], [Vector2(52, -58), 0.0, o], [Vector2(-12, -56), PI, o]]
-	for lg in legs:
-		var hip: Vector2 = lg[0]
-		var ph: float = lg[1]
-		var col: Color = lg[2]
-		var sv := _leg_swing(ph)
-		var foot := Vector2(hip.x - 4.0, -4.0) + sv
-		limb(hip, hip.lerp(foot, 0.55), 12.0, col, 9.0)
-		limb(hip.lerp(foot, 0.55), foot, 9.0, sock, 8.0)
-		blob(foot + Vector2(-4, 0), 8.0, 5.0, sock)
-	# corpo
-	blob(Vector2(14, -70), 56, 28, o, -0.06)
-	blob(Vector2(44, -68), 26, 26, o)
-	dell(Vector2(-22, -56), 26, 16, cream, 0.2)
-	# pescoço / cabeça
-	var hp: Vector2 = HEAD["raposa"]
-	var nod := sin(t * 2.4 - 0.4) * 0.04 - 0.16 * ant + 0.2 * a_hurt
-	_push(_rot_at(Vector2(-30, -80), nod))
-	shape([Vector2(-20, -94), Vector2(-46, -118), Vector2(-62, -90), Vector2(-34, -62)], o)
-	# orelhas grandes
-	var ear := 0.7 * ant + 0.4 * a_hurt
-	_push(_rot_at(hp + Vector2(4, -18), ear))
-	shape(_at(hp, [Vector2(-2, -18), Vector2(8, -66), Vector2(22, -14)]), od)
-	dpoly(_at(hp, [Vector2(5, -22), Vector2(9, -50), Vector2(16, -20)]), Color("3a1a0a"))
-	_pop()
-	blob(hp, 30, 25, o)
-	_push(_rot_at(hp + Vector2(-16, -18), ear))
-	shape(_at(hp, [Vector2(-24, -14), Vector2(-20, -68), Vector2(-2, -20)]), o)
-	dpoly(_at(hp, [Vector2(-18, -20), Vector2(-17, -56), Vector2(-8, -22)]), Color("3a1a0a"))
-	dpoly(_at(hp, [Vector2(-21, -54), Vector2(-20, -68), Vector2(-13, -52)]), sock)
-	_pop()
-	# focinho fino
-	shape(_at(hp, [Vector2(-14, -10), Vector2(-62, 8), Vector2(-60, 14), Vector2(-14, 16)]), o)
-	# bochecha creme
-	shape(_at(hp, [Vector2(-10, 4), Vector2(-60, 14), Vector2(-36, 20), Vector2(-6, 24), Vector2(4, 14)]), cream, false)
-	# mandíbula
-	if a_jaw > 0.05 or ant > 0.05:
-		var j := clampf(a_jaw + ant * 0.4, 0.0, 1.0)
-		dpoly(_at(hp, [Vector2(-56, 14), Vector2(-20, 16), Vector2(-50, 14 + 14 * j)]), Color("5a1a14"))
-		for k in 3:
-			dpoly(_at(hp, [Vector2(-52 + k * 9, 14), Vector2(-48 + k * 9, 14), Vector2(-50 + k * 9, 19)]), Color.WHITE)
-	dell(hp + Vector2(-62, 9), 5.5, 4.5, Color("1a1210"))
-	dot(hp + Vector2(-63, 7), 1.5, Color(1, 1, 1, 0.7))
-	# olho amendoado e esperto
-	eye(hp + Vector2(-16, -6), 7.0, Color("f0b020"), 0.0, false, o)
-	_pop()
-	_frost_marks([Vector2(10, -96), Vector2(40, -90), Vector2(-14, -88), Vector2(130, -150), Vector2(98, -116)], frost)
-
-
-# ======================================================================
-# CORVO LADRÃO — triângulos/losangos, asas em M, olho amarelo, moeda roubada
-# ======================================================================
-
-func _corvo() -> void:
-	_ink = Color("0c0d12")
-	var b := Color("2a2d38")
-	var bl := Color("3c4458")
-	var beak := Color("8a8670")
-	var flap_speed := 9.0 + 6.0 * a_ant + 8.0 * a_flee
-	var flap := sin(t * flap_speed)
-	var hover := -128.0 + sin(t * 4.5 - 0.5) * 7.0 - 20.0 * a_ant
-	var tilt := -0.08 + 0.25 * a_lunge - 0.1 * a_ant
-	_push(_rot_at(Vector2(0, hover), tilt))
-	var C := Vector2(0, hover)
-	# asa de trás
-	_push(_rot_at(C + Vector2(6, -14), -0.3 + flap * 0.55 - 0.3 * a_ant))
-	_wing(C + Vector2(6, -14), b.darkened(0.25), -1.0)
-	_pop()
-	# cauda em leque
-	shape(_at(C, [Vector2(30, -6), Vector2(84, -18 + flap * 2.0), Vector2(90, -2), Vector2(84, 14), Vector2(30, 10)]), b)
-	for k in 3:
-		dline(C + Vector2(40, 2), C + Vector2(84, -12 + k * 12), bl, 1.6)
-	# patas penduradas com a moeda
-	var leg_sw := sin(t * 4.5 - 1.4) * 3.0
-	limb(C + Vector2(-4, 22), C + Vector2(-8 + leg_sw, 46), 3.5, Color("4a4636"))
-	limb(C + Vector2(10, 22), C + Vector2(8 + leg_sw, 46), 3.5, Color("4a4636"))
-	if a_hurt < 0.3:
-		blob(C + Vector2(0 + leg_sw, 52), 10, 10, Color("f2c037"))
-		dline(C + Vector2(-3 + leg_sw, 48), C + Vector2(3 + leg_sw, 56), Color("b88a20"), 2.0)
-	# corpo (losango arredondado)
-	shape(_at(C, [Vector2(-38, -20), Vector2(0, -32), Vector2(40, -8), Vector2(36, 12), Vector2(0, 28), Vector2(-30, 14)]), b)
-	dpoly(_at(C, [Vector2(-28, -18), Vector2(4, -28), Vector2(28, -12), Vector2(-4, -14)]), Color(bl, 0.8))
-	# cabeça
-	var H: Vector2 = HEAD["corvo"] + Vector2(0, hover + 128.0)
-	var hb := sin(t * 3.0 - 0.2) * 0.05 + 0.2 * a_hurt
-	_push(_rot_at(H + Vector2(16, 14), hb))
-	blob(H, 26, 24, b)
-	# penas eriçadas na nuca
-	var ruff := 4.0 + 10.0 * a_ant + 6.0 * a_hurt
-	shape(_at(H, [Vector2(6, -18), Vector2(20, -24 - ruff), Vector2(16, -12), Vector2(28, -16 - ruff * 0.7), Vector2(22, -4)]), b)
-	# bico grosso (abre para grasnar)
-	var j := clampf(a_jaw + a_ant * 0.7, 0.0, 1.0)
-	shape(_at(H, [Vector2(-18, -6), Vector2(-58, 2 - 4 * j), Vector2(-18, 6)]), beak)
-	shape(_at(H, [Vector2(-18, 6), Vector2(-50, 8 + 12 * j), Vector2(-16, 14)]), beak.darkened(0.15))
-	dline(H + Vector2(-18, -3), H + Vector2(-48, 1 - 3 * j), Color(1, 1, 1, 0.25), 1.5)
-	eye(H + Vector2(-6, -6), 6.5, Color("f2c037"))
-	_pop()
-	# asa da frente (em M)
-	_push(_rot_at(C + Vector2(-2, -10), -0.15 + flap * 0.6 - 0.4 * a_ant))
-	_wing(C + Vector2(-2, -10), b, 1.0)
-	_pop()
-	_frost_marks([C + Vector2(10, -24), C + Vector2(70, -6), C + Vector2(-20, -20)], frost)
-	_pop()
-
-
-func _wing(o: Vector2, col: Color, side: float) -> void:
-	# asa angulosa com "dedos" de penas primárias
-	var pts := [o + Vector2(-12, 6), o + Vector2(-6, -18), o + Vector2(26, -64), o + Vector2(70, -84), o + Vector2(96, -78)]
-	pts.append(o + Vector2(90, -66))
-	pts.append(o + Vector2(104, -58))
-	pts.append(o + Vector2(92, -46))
-	pts.append(o + Vector2(100, -36))
-	pts.append(o + Vector2(82, -28))
-	pts.append(o + Vector2(84, -16))
-	pts.append(o + Vector2(54, -12))
-	pts.append(o + Vector2(30, 8))
-	shape(pts, col)
-	dpoly([o + Vector2(-4, -12), o + Vector2(28, -56), o + Vector2(64, -72), o + Vector2(40, -40), o + Vector2(14, -8)], Color(col.lightened(0.18), 0.85))
-	for k in 3:
-		dline(o + Vector2(54 + k * 10, -38 - k * 6), o + Vector2(88 + k * 4, -36 - k * 14), col.darkened(0.4), 1.5)
-
-
-# ======================================================================
-# JAVALI / RASGA-RAIZ — bloco baixo e largo, crina eriçada, presas curvas
-# ======================================================================
-
-func _javali(king: bool) -> void:
-	_ink = Color("140b06") if king else Color("1e130b")
-	var b := Color("4a3020") if king else Color("6a4630")
-	var bd := b.darkened(0.3)
-	var snout := Color("b07868") if king else Color("c98a78")
-	var tusk := Color("efe6d0")
-	var sw := sin(t * 2.0 - 0.8)
-	var ant := a_ant
-	# patinha raspando o chão na preparação
-	var paw := maxf(0.0, sin(t * 12.0)) * 12.0 * ant
-	# rabinho
-	var tl := _tube(Vector2(78, -84), Vector2(94, -92), Vector2(100, -74 + sw * 4.0), Vector2(92, -66 + sw * 6.0), 6.0, 5.0, 3.0, 6)
-	shape(tl, bd)
-	blob(Vector2(92, -64 + sw * 6.0), 6, 7, _ink.lightened(0.15), 0.0, false)
-	# pernas grossas
-	var legs := [[Vector2(52, -40), PI * 0.5, bd], [Vector2(-38, -40), PI * 1.5, bd], [Vector2(68, -40), 0.0, b], [Vector2(-22, -40), PI, b]]
-	var i := 0
-	for lg in legs:
-		var hip: Vector2 = lg[0]
-		var ph: float = lg[1]
-		var col: Color = lg[2]
-		var sv := _leg_swing(ph, 0.8)
-		var foot := Vector2(hip.x - 2.0, -6.0) + sv
-		if i == 3:
-			foot += Vector2(paw * 0.8, -paw * 0.4)
-		limb(hip, foot, 20.0, col, 16.0)
-		shape(_at(foot, [Vector2(-10, -4), Vector2(9, -4), Vector2(10, 6), Vector2(-11, 6)]), Color("2a1a10"))
-		i += 1
-	# crina eriçada (serrote) — sobe com raiva
-	var mane_h := 1.0 + 0.6 * ant + (0.35 if king else 0.0)
-	for k in 9:
-		var x := -44.0 + k * 13.0
-		var base_y := -110.0 + absf(k - 3.0) * 2.6
-		var hgt := (22.0 + 8.0 * sin(k * 1.7)) * mane_h * (1.0 - k * 0.06)
-		var lean := 6.0 + sw * 2.0
-		shape([Vector2(x - 8, base_y + 8), Vector2(x + lean, base_y - hgt), Vector2(x + 9, base_y + 8)], bd)
-	# corpo em bloco
-	shape([Vector2(-52, -110), Vector2(10, -122), Vector2(66, -112), Vector2(90, -86), Vector2(86, -46), Vector2(60, -30), Vector2(-40, -30), Vector2(-62, -58)], b)
-	dpoly([Vector2(-30, -48), Vector2(60, -46), Vector2(50, -34), Vector2(-26, -34)], Color(b.lightened(0.15), 0.5))
-	# pelagem: tracinhos
-	for k in 6:
-		dline(Vector2(-10 + k * 15, -96 + (k % 2) * 6), Vector2(-4 + k * 15, -86 + (k % 2) * 6), bd, 2.0)
-	if king:
-		for sc in [[Vector2(10, -90), Vector2(34, -64)], [Vector2(20, -96), Vector2(46, -70)], [Vector2(54, -94), Vector2(66, -70)]]:
-			dline(sc[0], sc[1], Color("c26b5a"), 3.0)
-	# cabeça em cunha baixa
-	var hp: Vector2 = HEAD["javali"]
-	var nod := sin(t * 2.0 - 0.3) * 0.03 + 0.1 * ant + 0.15 * a_hurt - 0.06 * a_lunge
-	_push(_rot_at(hp + Vector2(28, -4), nod))
-	# orelha de trás
-	shape(_at(hp, [Vector2(10, -24), Vector2(26, -48), Vector2(28, -18)]), bd)
-	shape(_at(hp, [Vector2(30, -28), Vector2(-14, -34), Vector2(-46, 18), Vector2(-28, 32), Vector2(24, 30), Vector2(38, 0)]), b)
-	# focinho (disco rosado)
-	blob(hp + Vector2(-44, 22), 14, 16, snout, 0.2)
-	dell(hp + Vector2(-48, 18), 2.6, 4, Color("3a1a14"))
-	dell(hp + Vector2(-40, 24), 2.6, 4, Color("3a1a14"))
-	# presas curvas
-	var tk := 1.0 if king else 0.0
-	shape(_tube(hp + Vector2(-26, 30), hp + Vector2(-44, 38), hp + Vector2(-62 - 8 * tk, 26), hp + Vector2(-64 - 10 * tk, 4 - 18 * tk), 10.0 + 3 * tk, 7.0 + 2 * tk, 2.0, 10), tusk)
-	if king:
-		dpoly(_at(hp, [Vector2(-70, -10), Vector2(-78, -12), Vector2(-74, -4)]), Color("b8ad94"))
-	# vapor do focinho (bufo)
-	if ant > 0.05 and _pass == 1:
-		for k in 3:
-			var ph := fmod(t * 1.6 + k * 0.33, 1.0)
-			draw_circle(hp + Vector2(-56 - ph * 40, 26 - ph * 20), (5 + ph * 10) * ant, Color(1, 1, 1, 0.35 * (1.0 - ph) * ant))
-	# olho
-	if king:
-		# olho cego (leitoso) com cicatriz + olho vermelho brilhante
-		eye(hp + Vector2(-8, -8), 6.5, Color("ff4b3a"), 1.0, false, b)
-		dline(hp + Vector2(-2, -28), hp + Vector2(-16, 8), Color("c26b5a"), 3.0)
-	else:
-		eye(hp + Vector2(-8, -8), 7.0, Color("2a1810"), 0.0, false, b)
-	# orelha da frente
-	var ear := sin(t * 2.0 - 1.2) * 0.1 + 0.5 * ant
-	_push(_rot_at(hp + Vector2(16, -26), ear))
-	shape(_at(hp, [Vector2(4, -26), Vector2(22, -54), Vector2(26, -22)]), b)
-	dpoly(_at(hp, [Vector2(10, -28), Vector2(20, -46), Vector2(22, -26)]), Color("8a5a48"))
-	_pop()
-	_pop()
-	var fm := frost if not king else maxf(frost, 0.6)
-	_frost_marks([Vector2(-30, -124), Vector2(2, -132), Vector2(30, -128), Vector2(-14, -116), Vector2(50, -112), Vector2(18, -112)], fm)
-
-
-# ======================================================================
-# LOBO JOVEM / LOBO ALFA "Olho-de-Brasa" — triângulos agressivos, dorso arqueado
-# ======================================================================
-
-func _lobo(alfa: bool) -> void:
-	_ink = Color("0e0f13") if alfa else Color("1a1c22")
-	var g := Color("4b4f5a") if alfa else Color("8a8f98")
-	var gd := g.darkened(0.3)
-	var light := Color("7d838f") if alfa else Color("c9ccd2")
-	var eye_c := Color("ff4b3a") if alfa else Color("f2c037")
-	var sw := sin(t * 2.3 - 0.9)
-	var ant := a_ant
-	# cauda baixa e cheia (sobe rígida na preparação)
-	var tip := Vector2(122 + sw * 8.0, -40 + sw * 4.0).lerp(Vector2(142, -120), ant * 0.7)
-	var tail := _tube(Vector2(62, -100), Vector2(92, -104), Vector2(112, -76).lerp(Vector2(126, -120), ant * 0.6), tip, 14.0, 26.0, 6.0)
-	shape(tail, g)
-	shape(_tube(_bez(Vector2(62, -100), Vector2(92, -104), Vector2(112, -76).lerp(Vector2(126, -120), ant * 0.6), tip, 0.75), tip.lerp(Vector2(112, -76), 0.2), tip, tip, 20.0, 14.0, 5.0, 5), gd, false)
-	# pernas (de trás longe, frente longe, depois as de perto)
-	var hind := [[Vector2(46, -86), PI * 0.5, gd], [Vector2(62, -88), 0.0, g]]
-	var front := [[Vector2(-36, -80), PI * 1.5, gd], [Vector2(-50, -80), PI, g]]
-	_lobo_hind(hind[0], alfa)
-	_lobo_front(front[0], alfa)
-	# crina em serrote (Alfa) por trás do corpo
-	if alfa:
-		var mh := 1.0 + 0.5 * ant
-		for k in 9:
-			var x := -66.0 + k * 13.0
-			var by := -128.0 + k * 3.2 + absf(k - 2.0) * 1.0
-			var hh := (30.0 - k * 2.0) * mh
-			shape([Vector2(x - 9, by + 14), Vector2(x + 8 + sw * 2.0, by - hh), Vector2(x + 10, by + 14)], gd)
-	else:
-		for k in 4:
-			var x := -46.0 + k * 12.0
-			shape([Vector2(x - 6, -112 + k * 2), Vector2(x + 6, -124 + k * 2 - 10.0 * ant), Vector2(x + 8, -110 + k * 2)], g)
-	# corpo: peito fundo, cintura fina, quadril
-	var chest_r := Vector2(46, 40) if alfa else Vector2(40, 34)
-	var waist := 22.0 if alfa else 17.0
-	blob(Vector2(56, -92), 28, 26, g)
-	shape([Vector2(-30, -116), Vector2(56, -114), Vector2(60, -78), Vector2(20, -92 + waist), Vector2(-30, -60)], g)
-	blob(Vector2(-34, -88), chest_r.x, chest_r.y, g)
-	if not alfa:
-		# costelas aparentes (fome)
-		for k in 3:
-			darc(Vector2(4 + k * 11, -78), 14, -PI * 0.75, -PI * 0.25, gd, 2.0)
-	else:
-		# queimadura de gelo no flanco (cristal rachado)
-		if _pass == 1:
-			var fc := Vector2(26, -96)
-			var fpts := PackedVector2Array([fc + Vector2(-20, -8), fc + Vector2(-6, -18), fc + Vector2(14, -14), fc + Vector2(24, -2), fc + Vector2(16, 12), fc + Vector2(-2, 14), fc + Vector2(-18, 8)])
-			draw_colored_polygon(fpts, Color(FROST_COL, 0.85))
-			for cr in [[Vector2(-6, -2), Vector2(-18, -6)], [Vector2(-6, -2), Vector2(10, -12)], [Vector2(-6, -2), Vector2(4, 10)], [Vector2(10, -12), Vector2(20, -2)]]:
-				draw_line(fc + cr[0], fc + cr[1], Color("7fb8e0"), 1.6, true)
-			draw_circle(fc + Vector2(6, -6), 2.5 + sin(t * 3.0), Color.WHITE)
-			_crystal(fc + Vector2(-14, -16), 5.0, 0.9)
-			_crystal(fc + Vector2(20, 8), 4.0, 0.8)
-	# pescoço com juba e peito claro
-	shape([Vector2(-36, -118), Vector2(-10, -124), Vector2(-16, -90), Vector2(-60, -70), Vector2(-76, -96)], g)
-	shape([Vector2(-72, -88), Vector2(-62, -50), Vector2(-56, -66), Vector2(-48, -46), Vector2(-42, -64), Vector2(-30, -50), Vector2(-30, -78), Vector2(-56, -98)], light, false)
-	# pernas de perto
-	_lobo_hind(hind[1], alfa)
-	_lobo_front(front[1], alfa)
-	# cabeça baixa
-	var hp: Vector2 = HEAD["lobo_alfa"] if alfa else HEAD["lobo"]
-	var nod := sin(t * 2.3 - 0.3) * 0.03 + 0.12 * ant + 0.2 * a_hurt - 0.1 * a_lunge
-	var hs := 1.18
-	_push(Transform2D(0.0, Vector2(hs, hs), 0.0, (hp + Vector2(30, 8)) * (1.0 - hs)) * _rot_at(hp + Vector2(30, 8), nod))
-	# orelha de trás
-	var ear := 0.8 * ant + 0.5 * a_hurt + sin(t * 1.1) * 0.04
-	_push(_rot_at(hp + Vector2(18, -18), ear))
-	shape(_at(hp, [Vector2(8, -18), Vector2(20, -58), Vector2(30, -14)]), gd)
-	_pop()
-	blob(hp + Vector2(8, 0), 30, 25, g)
-	# focinho (maxila) e mandíbula que abre
-	var j := clampf(a_jaw + 0.35 * ant + 0.3 * a_hurt, 0.0, 1.0)
-	if j > 0.04:
-		dpoly(_at(hp, [Vector2(-10, 10), Vector2(-52, 12), Vector2(-16, 22 + 14 * j)]), Color("4a1414"))
-	_push(_rot_at(hp + Vector2(-8, 12), -j * 0.42))
-	shape(_at(hp, [Vector2(-6, 8), Vector2(-48, 12), Vector2(-46, 20), Vector2(-10, 24)]), light)
-	if j > 0.04:
-		for k in 3:
-			dpoly(_at(hp, [Vector2(-44 + k * 10, 12), Vector2(-38 + k * 10, 12), Vector2(-41 + k * 10, 6)]), Color.WHITE)
-	_pop()
-	shape(_at(hp, [Vector2(-4, -16), Vector2(-54, 0), Vector2(-58, 8), Vector2(-50, 14), Vector2(-4, 14)]), g)
-	dpoly(_at(hp, [Vector2(-10, 6), Vector2(-50, 12), Vector2(-24, 16), Vector2(0, 16)]), light)
-	if j > 0.04:
-		dpoly(_at(hp, [Vector2(-50, 12), Vector2(-44, 12), Vector2(-46, 22 * j + 12)]), Color.WHITE)
-		dpoly(_at(hp, [Vector2(-24, 14), Vector2(-18, 14), Vector2(-21, 14 + 12 * j)]), Color.WHITE)
-	# focinho franzido no rosnado
-	if ant > 0.1:
-		for k in 2:
-			dline(hp + Vector2(-28 + k * 8, -6), hp + Vector2(-22 + k * 8, -2), gd.darkened(0.2), 1.6)
-	dell(hp + Vector2(-56, 4), 7, 5.5, Color("121212"))
-	dot(hp + Vector2(-58, 2), 1.8, Color(1, 1, 1, 0.6))
-	# bochecha clara
-	shape(_at(hp, [Vector2(4, 6), Vector2(36, 10), Vector2(30, 22), Vector2(10, 24)]), light, false)
-	# olho e sobrancelha angulosa
-	var er := 7.0 if alfa else 6.5
-	eye(hp + Vector2(-12, -6), er, eye_c, 1.0 if alfa else 0.0, false, g)
-	dline(hp + Vector2(-26, -16 + 2.0 * ant), hp + Vector2(0, -12), gd.darkened(0.15), 3.0)
-	if alfa:
-		dline(hp + Vector2(-16, -26), hp + Vector2(-6, 8), Color("c26b5a"), 3.0)
-	# orelha da frente
-	_push(_rot_at(hp + Vector2(4, -18), ear))
-	var ear_pts := [Vector2(-8, -16), Vector2(-4, -64), Vector2(18, -18)]
+func _osso_canino() -> void:
+	var r := _rig
+	var ten := _tenso()
+	var lobo := look != "raposa"
+	var uiva := _gk if look == "lobo_alfa" and _g == 1 else 0.0
+	var fareja := _gk if look != "lobo_alfa" and _g == 1 else 0.0
+	_tronco_bicho(0.075 if lobo else 0.06, 0.05 * ten + 0.03 * fareja)
+	_pe("perna_tt_sup", "perna_tt_inf", 0.5, "corpo")
+	_pe("perna_dt_sup", "perna_dt_inf", PI + 0.5, "corpo")
+	_pe("perna_tf_sup", "perna_tf_inf", 0.0, "corpo")
+	_pe("perna_df_sup", "perna_df_inf", PI, "corpo")
+	# pescoço e cabeça dividem o gesto; a cabeça se mantém quase no nível
+	var nod: float = _cab.y + 0.12 * a_hurt - (0.2 if lobo else 0.12) * ten + 0.7 * uiva - 0.5 * fareja + (0.18 * _gk if _g == 0 else 0.0)
+	r.gira("pescoco", nod * 0.62 - _fwd() * _corpo_ang * 0.35 - 0.1 * ten)
+	r.gira("cabeca", nod * 0.45 - _fwd() * _corpo_ang * 0.45 + 0.1 * ten + 0.12 * _fuga_k())
+	_vira_cabeca()
+	var j := clampf(a_jaw + 0.3 * a_ant + 0.3 * a_hurt + 0.5 * uiva, 0.0, 1.0)
+	r.gira("mandibula", -0.46 * j)
 	if variant == 1:
-		ear_pts = [Vector2(-8, -16), Vector2(-6, -44), Vector2(0, -40), Vector2(-2, -64), Vector2(18, -18)]
-	shape(_at(hp, ear_pts), g)
-	dpoly(_at(hp, [Vector2(-2, -20), Vector2(-2, -48), Vector2(10, -22)]), Color("6a5a5a") if alfa else Color("b9a0a0"))
-	_pop()
-	_pop()
-	if not alfa:
-		_frost_marks([Vector2(-50, -8), Vector2(56, -8), Vector2(-36, -12), Vector2(70, -10), Vector2(10, -116), Vector2(-20, -122)], frost)
+		# o lobo do meio da Matilha tem a orelha dobrada
+		r.gira("orelha_f", 0.75)
+		r.estica("orelha_f", Vector2(0.9, 0.72))
+	_gira_cadeia(["orelha_f"], _c1)
+	_gira_cadeia(["orelha_t"], _c2)
+	_gira_cadeia(["cauda1", "cauda2", "cauda3"], _c3)
+	_cara(ten)
+
+
+func _fuga_k() -> float:
+	return clampf(_fuga * 4.0, 0.0, 1.0) if _fuga >= 0.0 else 0.0
+
+
+# ---------------- javalis ----------------
+
+func _osso_javali() -> void:
+	var r := _rig
+	var ten := _tenso()
+	_tronco_bicho(0.03, 0.05 * ten)
+	var raspa := maxf(_pata, _raspa())
+	for q in [["perna_tt", 0.5], ["perna_dt", PI + 0.5], ["perna_tf", 0.0], ["perna_df", PI]]:
+		if not r.tem(q[0]):
+			continue
+		var s0: Vector2 = r.sola[q[0]]
+		var v := _leg_swing(q[1], 0.8) / _k
+		if q[0] == "perna_df" and raspa > 0.01:
+			# casco: vai à frente no ar e puxa para trás raspando
+			v += Vector2(lerpf(-34.0, 40.0, raspa), -30.0 * sin(PI * raspa))
+		r.pata(q[0], (s0 + v).lerp(r.ponto("corpo", s0 + v), _ar))
+	var nega := sin(_gt * 12.0) * _gk if _g == 0 and _gt >= 0.0 else 0.0
+	r.gira("cabeca", _cab.y - 0.2 * ten + 0.12 * a_hurt + 0.12 * a_jaw + 0.1 * nega - (0.26 * _gk if _g == 1 else 0.0) - _fwd() * _corpo_ang * 0.4 + 0.3 * _olha_tras)      # sem pescoço para virar: ergue o focinho
+	r.gira("mandibula", -0.34 * clampf(a_jaw + 0.35 * a_ant + 0.3 * a_hurt + 0.3 * absf(nega), 0.0, 1.0))
+	r.gira("crina", clampf(_crina1.y * 0.012, -0.16, 0.16))
+	r.estica("crina", Vector2(1.0, 1.0 + 0.2 * ten + 0.05 * a_hurt))
+	_gira_cadeia(["orelha_f"], _c1)
+	_gira_cadeia(["orelha_t"], _c2)
+	_gira_cadeia(["rabo"], _c3)
+	_cara(ten)
+
+
+## Casco raspando o chão enquanto ameaça: duas passadas, pausa, de novo.
+func _raspa() -> float:
+	if a_ant < 0.3:
+		return 0.0
+	var f := fmod(t, 1.7)
+	return absf(sin(f / 0.8 * TAU * 0.5 * 2.0)) * a_ant if f < 0.8 else 0.0
+
+
+# ---------------- corvo ----------------
+
+func _osso_corvo() -> void:
+	var r := _rig
+	var ten := _tenso()
+	var bate := 1.0 - _asa_fecha
+	var fl := sin(_asa + 0.5 * sin(_asa))
+	r.move("corpo", Vector2(_peso.y * 6.0, (cos(_asa) * 10.0 * bate + sin(t * 1.3) * 8.0 - 26.0 * a_ant)))
+	r.gira("corpo", 0.08 * ten + 0.1 * _gk)
+	r.estica("corpo", Vector2(1.0 + 0.012 * _resp, 1.0 + 0.02 * _resp))
+	# asa: o braço bate, as penas longas atrasam; no mergulho tudo recolhe para trás
+	for q in [["asa_t", 0.35, 0.86], ["asa_f", 0.0, 1.0]]:
+		var f := sin(_asa - float(q[1]) + 0.5 * sin(_asa - float(q[1])))
+		var pena := -cos(_asa - float(q[1]) - 0.4) * 0.5
+		r.gira(q[0] + "1", lerpf(0.55 + 0.92 * f * float(q[2]), 1.05, _asa_fecha))
+		r.gira(q[0] + "2", lerpf(0.12 + pena, 0.42, _asa_fecha))
+		r.estica(q[0] + "1", Vector2(1, 1) * (1.0 - 0.07 * (1.0 - absf(f)) * bate))
+	r.gira("cauda", clampf(_crina1.y * 0.018, -0.35, 0.35) + 0.07 * fl * bate - 0.12 * _gk)
+	r.gira("pes", clampf(_crina2.y * 0.03, -0.6, 0.6) + 0.08 * sin(t * 2.1) + 0.5 * _asa_fecha)
+	if not _moeda:
+		r.some("pes")
+	r.gira("cabeca", _cab.y + 0.12 * a_hurt + (0.25 * _gk if _g != 2 else -0.2 * _gk) + 0.25 * _asa_fecha - _inc * 0.35 * _fwd())
+	_vira_cabeca()
+	var grasna := _gk * absf(sin(_gt * 9.0)) if _g == 0 and _gt >= 0.0 else 0.0
+	r.gira("bico", -0.5 * clampf(a_jaw + a_ant * 0.6 + grasna + 0.5 * a_hurt, 0.0, 1.0))
+	_cara(ten)
+
+
+# ---------------- alvos ----------------
+
+func _osso_alvo() -> void:
+	var r := _rig
+	if look == "alvo":
+		r.gira("disco", _wob.y + _disco.y * 0.12 + (maxf(_tomba, 0.0) if _cai >= 0.0 else 0.0))
+		return
+	if _cai < 0.0:
+		r.gira("corda", _wob.y)
+		r.gira("disco", (_wob.y if r.pai[r.idx["disco"]] != r.idx.get("corda", -9) else 0.0) - _disco.y * 0.35)
 	else:
-		_frost_marks([Vector2(-60, -122), Vector2(-30, -130), Vector2(-50, -6), Vector2(66, -6)], maxf(frost, 0.5))
+		var c: Vector2 = r.pontos.get("centro", r._dst[r.idx["disco"]].get_center())
+		r.gira("corda", 0.4 * sin(_cai * 11.0) * exp(-_cai * 2.0))
+		r.calcula("corda")
+		# posição do disco solto vem da física (px do desenho): converte e fixa pelo centro
+		var onde := _solto / _k + (c - Vector2(0, -122) / _k)
+		onde.y = minf(onde.y, -float(r._dst[r.idx["disco"]].size.x) * 0.5)
+		var i: int = r.idx["disco"]
+		r.fixa("disco", onde + (r.piv[i] - c).rotated(_solto_r), _solto_r)
 
 
-func _lobo_hind(d: Array, alfa: bool) -> void:
-	var hip: Vector2 = d[0]
-	var ph: float = d[1]
-	var col: Color = d[2]
-	var sv := _leg_swing(ph)
-	var crouch := 10.0 * a_ant
-	var knee := hip + Vector2(-12, 32 + crouch * 0.5)
-	var hock := Vector2(hip.x + 10, -28 + crouch * 0.3) + sv * 0.5
-	var paw := Vector2(hip.x + 2, -5) + sv
-	var w := 26.0 if alfa else 22.0
-	limb(hip + Vector2(0, -6), knee, w, col, 14.0)
-	limb(knee, hock, 13.0, col, 10.0)
-	limb(hock, paw, 10.0, col, 9.0)
-	blob(paw + Vector2(-6, 1), 11, 6, col)
+## Flechas cravadas: a haste recém-chegada vibra.
+func _setas(m: Transform2D) -> void:
+	var r := _rig
+	if not r.util.has("seta") or not r.tem("disco"):
+		return
+	var c: Vector2 = r.pontos.get("centro", r._dst[r.idx["disco"]].get_center())
+	for s in _stuck:
+		var idade: float = t - s.z
+		var a := 0.17 + sin(idade * 58.0) * 0.3 * exp(-idade * 8.0)
+		var p := r.ponto("disco", c + Vector2(s.x, s.y) * 1.9)
+		r.apoio(self, "seta", m * Transform2D(a + r.gr[r.idx["disco"]], p) * Transform2D(0.0, Vector2(-58, 0)), Vector2(124, 24))
 
 
-func _lobo_front(d: Array, alfa: bool) -> void:
-	var sh: Vector2 = d[0]
-	var ph: float = d[1]
-	var col: Color = d[2]
-	var sv := _leg_swing(ph)
-	var crouch := 10.0 * a_ant
-	var elbow := sh + Vector2(2, 38 + crouch * 0.3)
-	var paw := Vector2(sh.x - 6, -5) + sv
-	limb(sh, elbow, 20.0 if alfa else 16.0, col, 13.0)
-	limb(elbow, paw, 12.0, col, 10.0)
-	blob(paw + Vector2(-6, 1), 11, 6, col)
+# ---------------- filhote e Oren ----------------
+
+func _osso_filhote() -> void:
+	var r := _rig
+	_tronco_bicho(0.05)
+	r.gira("cabeca", _cab.y + 0.07 * sin(t * 0.8) + 0.16 * (_gk if _g == 0 else 0.0) - 0.1 * a_hurt)
+	_vira_cabeca()
+	r.gira("rabo", sin(t * 9.0 + 0.5 * sin(t * 1.3)) * (0.14 + 0.16 * maxf(0.0, sin(t * 0.7)) + 0.35 * a_cel))
+	_gira_cadeia(["orelha_f"], _c1)
+	_gira_cadeia(["orelha_t"], _c2)
+	_gira_cadeia(["rabo"], _c3)
+	_cara(_tenso())
 
 
-# ======================================================================
-# FILHOTE — pequeno, fofo, orelhas grandes demais, olhos enormes, floco de geada
-# ======================================================================
+func _osso_oren() -> void:
+	var r := _rig
+	var c := clampf(a_cel, 0.0, 1.0)
+	r.gira("corpo", _corpo_ang)
+	r.move("corpo", Vector2(_peso.y * 5.0, 0.0))
+	r.estica("corpo", Vector2(1.0 + 0.01 * _resp, 1.0 + 0.014 * _resp))
+	r.calcula("corpo")
+	r.gira("cabeca", _cab.y - _corpo_ang * 0.5 + 0.02 * sin(t * 0.9) + (0.12 * _gk if _g == 2 else 0.0))
+	r.gira("braco_sup", 0.03 * sin(t * 1.1) - 0.5 * c - 0.3 * _puxa - (0.35 * _gk if _g == 0 else 0.0))
+	r.gira("braco_ant", 0.04 * sin(t * 1.1 - 0.7) - 0.7 * c - 0.4 * _puxa - (0.5 * _gk if _g == 0 else 0.0))
+	if _closed():
+		r.rosto = "pisca"
+	elif c > 0.4 or _gk > 0.4 and _g == 0 and sin(t * 16.0) > 0.0:
+		r.rosto = "fala"
 
-func _filhote() -> void:
-	_ink = Color("262a32")
-	var g := Color("c9ccd2")
-	var gd := g.darkened(0.2)
-	var cream := Color("f3ead8")
-	var wag := sin(t * 9.0) * (0.35 + 0.3 * a_cel)
-	var hop := absf(sin(t * 6.0)) * 6.0 * a_cel
-	_push(Transform2D(0.0, Vector2(0, -hop)))
-	# cauda abanando
-	_push(_rot_at(Vector2(34, -36), wag))
-	shape(_tube(Vector2(34, -36), Vector2(52, -40), Vector2(60, -58), Vector2(58, -76), 12.0, 16.0, 5.0, 8), g)
-	_pop()
-	# corpo sentado
-	blob(Vector2(10, -34), 34, 30, g)
-	blob(Vector2(28, -14), 20, 14, gd)
-	dell(Vector2(-6, -32), 18, 20, cream)
-	# patinhas
-	blob(Vector2(-14, -6), 9, 7, g)
-	blob(Vector2(2, -6), 9, 7, gd)
-	# cabeça grande, inclinada de curiosidade
-	var hp: Vector2 = HEAD["filhote"]
-	var tilt := sin(t * 0.8) * 0.12 - 0.2 * a_hurt
-	_push(_rot_at(hp + Vector2(8, 22), tilt))
-	_push(_rot_at(hp + Vector2(14, -18), 0.15 + sin(t * 2.2 - 0.8) * 0.06 + 0.5 * a_hurt))
-	shape(_at(hp, [Vector2(4, -22), Vector2(26, -74), Vector2(36, -12)]), gd)
-	_pop()
-	blob(hp, 38, 34, g)
-	blob(hp + Vector2(-26, 14), 18, 13, cream)
-	dell(hp + Vector2(-42, 8), 6, 5, Color("1e1e22"))
-	dot(hp + Vector2(-44, 6), 1.6, Color(1, 1, 1, 0.7))
-	darc(hp + Vector2(-34, 18), 5, 0.2, PI - 0.4, _ink, 1.8)
-	eye(hp + Vector2(-14, -4), 11.0, Color("1a1612"))
-	dell(hp + Vector2(-4, 12), 6, 3.5, Color(0.95, 0.55, 0.6, 0.3))
-	_push(_rot_at(hp + Vector2(-10, -22), -0.1 - sin(t * 2.2 - 0.6) * 0.06 + 0.5 * a_hurt))
-	shape(_at(hp, [Vector2(-26, -18), Vector2(-24, -80), Vector2(4, -26)]), g)
-	dpoly(_at(hp, [Vector2(-20, -24), Vector2(-20, -64), Vector2(-4, -28)]), Color("e0b8b8"))
-	# o floco de geada preso na orelha
-	if _pass == 1:
-		_crystal(hp + Vector2(-20, -62), 6.5, 0.9 + 0.1 * sin(t * 3.0))
-	_pop()
-	_pop()
-	_pop()
+
+## Palha, poeira, moeda e pena com as figuras do atlas.
+func _solta_rig() -> void:
+	const FIG := ["palha", "po", "moeda", "pluma"]
+	for s in _solta:
+		var k: float = s[5] / s[6]
+		var tam: float = s[7]
+		var c: Color = s[8] if int(s[0]) == 1 else Color.WHITE
+		c.a *= 1.0 - smoothstep(0.6, 1.0, k)
+		var m := Transform2D(s[3], s[1])
+		var t2 := Vector2.ONE
+		match int(s[0]):
+			0:
+				t2 = Vector2(tam * 2.4, tam * 0.46)
+			1:
+				c.a *= 1.0 - k * 0.6
+				t2 = Vector2(1, 1) * tam * (2.0 + 2.6 * _sai(k))
+			2:
+				m = Transform2D(0.0, s[1])
+				t2 = Vector2(maxf(0.2, absf(sin(s[5] * 16.0))), 1.0) * 27.0
+			3:
+				t2 = Vector2(tam * 2.6, tam * 0.9)
+		_rig.apoio(self, FIG[int(s[0])], m, t2, c)

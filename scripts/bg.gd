@@ -11,8 +11,8 @@ const LINHA := 900.0          # y da linha do chão nas camadas
 const ALT := 1080.0
 const FROST := Color("cfeaff")
 ## cor do alto do céu e da borda de baixo do chão, por região (continuam a imagem para fora)
-const TOPO := [Color("2f92e8"), Color("ea8a4c"), Color("17103a")]
-const BASE := [Color("4c8a44"), Color("7a5a2c"), Color("23284a")]
+const TOPO := [Color("3190e6"), Color("4b8dd1"), Color("17123d")]
+const BASE := [Color("357a33"), Color("6f6429"), Color("1f3d5c")]
 
 var region := 0
 var t := 0.0

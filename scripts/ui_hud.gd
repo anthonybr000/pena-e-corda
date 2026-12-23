@@ -65,27 +65,6 @@ class Intent extends Control:
 		draw_string(font, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, Color.WHITE)
 
 
-## Raios de sol girando atrás do painel de vitória.
-class Rays extends Control:
-	var t := 0.0
-	var col := Color(1, 0.85, 0.4, 0.16)
-
-	func _ready() -> void:
-		mouse_filter = Control.MOUSE_FILTER_IGNORE
-
-	func _process(delta: float) -> void:
-		t += delta
-		queue_redraw()
-
-	func _draw() -> void:
-		var c := size * 0.5
-		for i in 16:
-			var a := t * 0.25 + TAU * i / 16.0
-			var a2 := a + TAU / 40.0
-			draw_colored_polygon(PackedVector2Array([c, c + Vector2.from_angle(a) * 1300.0, c + Vector2.from_angle(a2) * 1300.0]), col)
-		draw_circle(c, 220, Color(1, 0.9, 0.55, 0.08))
-
-
 ## Linha de critério de estrela (✔/✘ desenhados) para a tela de resultado.
 class Check extends Control:
 	var ok := true
