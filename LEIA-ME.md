@@ -1,4 +1,11 @@
-# Pena & Corda — versão Godot 0.9 (Ato 1: Pedravale)
+# Pena & Corda — versão Godot 0.10 (beta: fases 1 a 50)
+
+## O que há de novo na 0.10.0
+- Campanha até a fase 50 em 8 regiões: a carta roubada, Alcor, a ponte, o brejo e o litoral.
+- Alcor (`scripts/city.gd`): treinadores do nível 5 ao 10, curandeira do lobo e forja de arcos e capas.
+- Nível de Arch até o 50, segundo poder (Flecha de Corda), lobo companheiro com 3 estágios.
+- Tochas (36, 38, 39, 44, 49) e cipós (41 a 43). História em `scripts/historia.gd`.
+- Detalhes, números e regras de saves antigos: documento "versao_godot_0.10" do projeto.
 
 ## 0.9.1: correção do tabuleiro quadriculado
 - No Galaxy S24 (GPU Adreno) as peças apareciam com quadrados pretos, amarelos e vermelhos. A causa era `instance uniform` no shader do clarão. O clarão agora é a silhueta da peça, guardada na metade de baixo de `art/peca_atlas.png`, sem shader. **Não usar `instance uniform` neste projeto.**
@@ -89,7 +96,7 @@ Cascatas: cada combo sobe a nota musical, aumenta o texto (Bom! → Ótimo! → 
 Cada peça destruída vira um projétil: Flechas acertam o inimigo, Escudos vão para o escudo de Arch, Ervas para a vida, Penas carregam o Disparo Certeiro e Moedas vão para o contador.
 
 ## Regras do dono aplicadas
-- 30 fases em 3 regiões. Curva "serrote": por bloco de 10, 7 fáceis, 2 médias e 1 difícil. Só as difíceis (10, 20 e 30, os chefes) têm jogadas máximas.
+- 50 fases em 8 regiões. Curva "serrote": por bloco de 10, 7 fáceis, 2 médias e 1 difícil. Só as difíceis (10, 20, 30, 40 e 50, os chefes) têm jogadas máximas.
 - Vida persiste entre as fases, cura 15% a cada vitória e só enche no fim do ato.
 - Dica após 7 s parado (pode desligar). Gelo para quebrar e Bolotas Douradas para levar ao fundo.
 - Farm justo: cada inimigo dá uma quantidade **garantida** de material; materiais antigos continuam úteis nas receitas.
