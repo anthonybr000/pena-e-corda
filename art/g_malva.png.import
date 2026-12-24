@@ -15,9 +15,9 @@ dest_files=["res://.godot/imported/g_malva.png-dad6d43d08e9e51b2e661550d7cf3516.
 
 [params]
 
-compress/mode=0
+compress/mode=1
 compress/high_quality=false
-compress/lossy_quality=0.7
+compress/lossy_quality=0.88
 compress/uastc_level=0
 compress/rdo_quality_loss=0.0
 compress/hdr_compression=1

@@ -11,7 +11,7 @@ const LINHA := 900.0          # y da linha do chão nas camadas
 const ALT := 1080.0
 const FROST := Color("cfeaff")
 ## cor do alto do céu e da borda de baixo do chão, por região (continuam a imagem para fora)
-const TOPO := [Color("3190e6"), Color("4b8dd1"), Color("17123d"), Color("0f3f34"), Color("2a84e0"), Color("5a78c8"), Color("4a6c68"), Color("1f8ade")]
+const TOPO := [Color("3190e6"), Color("4b8dd1"), Color("17123d"), Color("3f7051"), Color("2c86e0"), Color("5c79c8"), Color("4b6d69"), Color("248dde")]
 const BASE := [Color("357a33"), Color("6f6429"), Color("1f3d5c"), Color("1d4a2c"), Color("4f8636"), Color("7a5230"), Color("2f4630"), Color("c9a970")]
 ## névoa ou nuvens andando: cor e altura acima do chão
 const NEVOA := [Color(1, 1, 1, 0.5), Color(1, 0.90, 0.76, 0.34), Color(0.62, 0.64, 0.92, 0.26), Color(0.78, 1.0, 0.72, 0.26), Color(1, 1, 1, 0.45), Color(1, 0.86, 0.72, 0.30), Color(0.86, 0.95, 0.82, 0.42), Color(1, 1, 1, 0.40)]

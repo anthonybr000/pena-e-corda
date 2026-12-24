@@ -48,10 +48,10 @@ const ENEMIES := {
 	"javali": {"name": "Javali", "hp": 262, "atk": 16, "every": 4, "drop": "couro", "drop_n": 2, "look": "javali", "ability": "investida"},
 	"javali_furioso": {"name": "Javali Furioso", "hp": 480, "atk": 19, "every": 3, "drop": "couro", "drop_n": 6, "look": "javali_rei", "boss": true, "ability": "investida"},
 	"lobo_jovem": {"name": "Lobo Jovem", "hp": 231, "atk": 15, "every": 3, "drop": "presa", "drop_n": 1, "look": "lobo", "ability": "uivo"},
-	"lobo_alfa": {"name": "Lobo Alfa", "hp": 700, "atk": 22, "every": 3, "drop": "presa", "drop_n": 6, "look": "lobo_alfa", "boss": true, "ability": "fases"},
+	"lobo_alfa": {"name": "Lobo Alfa", "hp": 700, "atk": 20, "every": 3, "drop": "presa", "drop_n": 6, "look": "lobo_alfa", "boss": true, "ability": "fases"},
 	# Mata Funda: o bando de Cardo
 	"batedor": {"name": "Batedor", "hp": 240, "atk": 19, "every": 3, "drop": "ferro", "drop_n": 2, "look": "batedor", "ability": "rouba"},
-	"mastim": {"name": "Mastim", "hp": 225, "atk": 18, "every": 2, "drop": "presa", "drop_n": 2, "look": "mastim", "ability": "uivo"},
+	"mastim": {"name": "Mastim", "hp": 225, "atk": 15, "every": 2, "drop": "presa", "drop_n": 2, "look": "mastim", "ability": "uivo"},
 	"armadilheiro": {"name": "Armadilheiro", "hp": 285, "atk": 18, "every": 3, "drop": "couro", "drop_n": 3, "look": "armadilheiro", "ability": "rede"},
 	"urso": {"name": "Urso do Mel", "hp": 580, "atk": 21, "every": 4, "drop": "mel", "drop_n": 3, "look": "urso", "ability": "investida"},
 	"nico": {"name": "Nico", "hp": 470, "atk": 14, "every": 2, "drop": "pelagem", "drop_n": 4, "look": "nico", "ability": "esquiva"},
@@ -62,12 +62,12 @@ const ENEMIES := {
 	"guarda": {"name": "Guarda de Alcor", "hp": 290, "atk": 21, "every": 3, "drop": "ferro", "drop_n": 3, "look": "guarda", "ability": "guarda"},
 	"iris": {"name": "Capitã Íris", "hp": 470, "atk": 25, "every": 3, "drop": "ferro", "drop_n": 4, "look": "iris", "ability": "esquiva"},
 	"goblin": {"name": "Goblin", "hp": 280, "atk": 21, "every": 3, "drop": "couro", "drop_n": 3, "look": "goblin", "ability": "rouba"},
-	"goblin_rei": {"name": "Grumo", "hp": 1140, "atk": 27, "every": 3, "drop": "ferro", "drop_n": 9, "look": "goblin_rei", "boss": true, "ability": "furia"},
+	"goblin_rei": {"name": "Grumo", "hp": 1140, "atk": 25, "every": 3, "drop": "ferro", "drop_n": 9, "look": "goblin_rei", "boss": true, "ability": "furia"},
 	# Brejo e litoral
-	"sapo": {"name": "Sapo-Boi", "hp": 315, "atk": 21, "every": 3, "drop": "couro", "drop_n": 3, "look": "sapo", "ability": "lingua"},
-	"gaivota": {"name": "Gaivota Gulosa", "hp": 265, "atk": 17, "every": 2, "drop": "penas", "drop_n": 4, "look": "gaivota", "ability": "rouba"},
-	"caranguejo": {"name": "Caranguejo", "hp": 335, "atk": 22, "every": 3, "drop": "concha", "drop_n": 3, "look": "caranguejo", "ability": "guarda"},
-	"pirata": {"name": "Pirata", "hp": 360, "atk": 25, "every": 3, "drop": "concha", "drop_n": 4, "look": "pirata", "ability": "perfura"},
+	"sapo": {"name": "Sapo-Boi", "hp": 335, "atk": 24, "every": 3, "drop": "couro", "drop_n": 3, "look": "sapo", "ability": "lingua"},
+	"gaivota": {"name": "Gaivota Gulosa", "hp": 285, "atk": 19, "every": 2, "drop": "penas", "drop_n": 4, "look": "gaivota", "ability": "rouba"},
+	"caranguejo": {"name": "Caranguejo", "hp": 350, "atk": 25, "every": 3, "drop": "concha", "drop_n": 3, "look": "caranguejo", "ability": "guarda"},
+	"pirata": {"name": "Pirata", "hp": 375, "atk": 28, "every": 3, "drop": "concha", "drop_n": 4, "look": "pirata", "ability": "perfura"},
 	"sombra": {"name": "A Sombra", "hp": 730, "atk": 12, "every": 3, "drop": "concha", "drop_n": 6, "look": "sombra", "boss": true, "ability": ""},
 }
 

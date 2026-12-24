@@ -166,6 +166,9 @@ func _ready() -> void:
 	bg.fit(ground, Vector2(Lay.CX, board_y + bs * 0.5))
 	world.add_child(bg)
 	bg.setup(GameData.region_of(n))
+	# perto do farol o dia escurece
+	if n >= 49:
+		bg.modulate = Color(0.86, 0.74, 0.90) if n == 49 else Color(0.66, 0.58, 0.88)
 	hero = Actor.new()
 	hero.look = "arch"
 	hero.position = HERO_POS
@@ -1762,7 +1765,7 @@ func _cena_sombra() -> void:
 		await main.show_story("x50")
 	# transformação
 	var tw := create_tween()
-	tw.tween_property(dim_rect, "color:a", 0.62, 0.8)
+	tw.tween_property(dim_rect, "color:a", 0.4, 0.8)
 	Sfx.play("charge", 0.6)
 	for i in 5:
 		fx.converge(p, Color("9a6aff"), 26, 320 + i * 30, 0.4, 9.0)
@@ -1785,6 +1788,7 @@ func _cena_sombra() -> void:
 	enemy_node.attack_reach = maxf(60.0, (ENEMY_POS.x - HERO_POS.x) / (ACTOR_S * 1.12) - 130.0)
 	world.add_child(enemy_node)
 	world.move_child(enemy_node, hero.get_index() + 1)
+	create_tween().tween_property(dim_rect, "color:a", 0.16, 0.7)
 	enemy_name_lbl.text = "???"
 	count_lbl.text = ""
 	enemy_bar.max_v = 9999.0
