@@ -7,6 +7,7 @@ const Guide = preload("res://scripts/guide.gd")
 const Art = preload("res://scripts/art.gd")
 const Unlocks = preload("res://scripts/unlocks.gd")
 const Lives = preload("res://scripts/lives.gd")
+const Opiniao = preload("res://scripts/opiniao.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Actor = preload("res://scripts/actor.gd")
 const Bg = preload("res://scripts/bg.gd")
@@ -14,6 +15,7 @@ const UiKit = preload("res://scripts/ui_kit.gd")
 const Widgets = preload("res://scripts/widgets.gd")
 const BattleHooks = preload("res://scripts/battle_hooks.gd")
 const Juice = preload("res://scripts/juice.gd")
+const Vibra = preload("res://scripts/vibra.gd")
 const Flash = preload("res://scripts/flash.gd")
 const CombatFx = preload("res://scripts/combat_fx.gd")
 ## Cor dos "estilhaços" de cada inimigo ao ser atingido (palha, pelo, penas...).
@@ -644,6 +646,7 @@ func _tick_clock() -> void:
 ## Evento da tabela de intensidade vindo do tabuleiro.
 func _on_juice(ev: String, level: int, pos: Vector2, dir: Vector2) -> void:
 	var j := Juice.ev(ev, level)
+	Vibra.ev(ev, level)
 	hitstop(float(j["hitstop"]))
 	add_trauma(float(j["trauma"]), dir)
 	zoom_punch(float(j["zoom"]), pos)
@@ -1118,6 +1121,7 @@ func _enemy_defeated() -> void:
 	drops[drop] = int(drops.get(drop, 0)) + amt
 	var p := _enemy_hit_pos()
 	var j := Juice.ev("boss" if boss else "kill")
+	Vibra.ev("boss" if boss else "kill")
 	var k := float(j["parts"])
 	# Peggle: congela, câmera lenta e zoom no golpe final
 	hitstop(float(j["hitstop"]))
@@ -1399,6 +1403,7 @@ func _enemy_strike() -> void:
 	if absorbed > 0.0:
 		var sp := hp_pos + Vector2(60, 0)
 		var jb := Juice.ev("block")
+		Vibra.ev("block")
 		fx.ring(sp, Color("a9d2ff"), 135, 14, 0.34)
 		fx.shards(sp, Color("8fc0ff"), 10 * float(jb["parts"]), 380, 11, 0.6, Vector2(1, -0.3), 1.0)
 		fx.sparks(sp, Color("dceaff"), 10, 600, 0.3, Vector2(1, 0), 1.0)
@@ -1432,6 +1437,7 @@ func _enemy_strike() -> void:
 		fx.sparkles(hp_pos, Color(1, 0.9, 0.6), 6, 60, 0.6)
 		fx.dust(_to_fx(HERO_POS), 6, 60, 26, 0.6)
 		_actor_hit(hero, minf(1.0, dmg / 25.0 + 0.3))
+		Vibra.ev("hurt")
 		hitstop(float(jh["hitstop"]))
 		add_trauma(float(jh["trauma"]), push)
 		zoom_punch(float(jh["zoom"]), hp_pos)
@@ -1613,6 +1619,7 @@ func _skill_hit() -> void:
 	var lethal := float(enemy.get("hp_cur", 0.0)) <= dmg
 	_damage_enemy(dmg, true)
 	if not lethal:
+		Vibra.ev("skill")
 		hitstop(float(Juice.ev("skill")["hitstop"]))
 
 
@@ -1708,6 +1715,7 @@ func _fecha_fase() -> void:
 	if hp_ratio >= 0.6:
 		s += 1
 	hooks.on_victory(s)
+	GameData.tally_add(n, 0, game_time)
 	var first := GameData.stage_stars(n) == 0
 	var reward_coins := coins_gained + 8 + 2 * n + ((15 + n) if first else 0)
 	var heal := mh * 0.15
@@ -1897,6 +1905,8 @@ func _defeat(no_moves: bool) -> void:
 	Sfx.play("lose")
 	var kept := maxi(coins_gained, 0) / 2
 	hooks.on_defeat()
+	GameData.tally_add(n, 1, game_time)
+	GameData.pay_loss()
 	GameData.coins += kept
 	GameData.hp = maxf(GameData.hp, GameData.max_hp() * 0.7)
 	GameData.save_game()
@@ -1989,7 +1999,7 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, _healed: float
 		btns.add_child(mapa)
 		primary = UiKit.button("Tentar de novo", Vector2(440, 88), true, 30)
 		primary.pressed.connect(func():
-			if GameData.lives_now() <= 0 and not GameData.autotest:
+			if not GameData.can_play():
 				Lives.open(self)
 			else:
 				main.goto_battle(n))
@@ -2012,6 +2022,7 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, _healed: float
 				tws.tween_method(_star_anim.bind(stars_w, i), 0.82, 1.0, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 				await get_tree().create_timer(0.16).timeout
 				Sfx.play("star", 1.0 + i * 0.15)
+				Vibra.ev("star")
 				Sfx.play("thud", 1.2 + i * 0.1, -4.0)
 				var sp := stars_w.get_global_rect().get_center() + Vector2((i - 1) * stars_w.star_size * 2.3, -stars_w.star_size * 0.3 if i == 1 else 0.0)
 				_star_fx(root, sp)
@@ -2056,6 +2067,11 @@ func _leave(params: Dictionary) -> void:
 		await main.show_story(key)
 	else:
 		await Ads.interstitial()
+	# no teste, um convite para opinar depois de cada grande confronto (uma vez cada)
+	if GameData.beta() and params.has("unlocked") and n in [5, 10, 20, 30, 40, 50] and not GameData.autotest and not GameData.seen_story.has("op%d" % n):
+		GameData.seen_story["op%d" % n] = true
+		GameData.save_game()
+		await Opiniao.open(self, n, true).closed
 	if params.get("cidade", false):
 		main.goto_city()
 	else:
@@ -2120,6 +2136,9 @@ func toggle_pause() -> void:
 	var b2 := UiKit.button("Opções", Vector2(540, 66), false, 24)
 	b2.pressed.connect(func(): main.open_settings())
 	v.add_child(b2)
+	var bo := UiKit.button("Enviar opinião", Vector2(540, 66), false, 24)
+	bo.pressed.connect(func(): Opiniao.open(self, n))
+	v.add_child(bo)
 	var b3 := UiKit.button("Desistir da fase", Vector2(540, 66), false, 24)
 	Hud.arm_confirm(b3, "Toque de novo para desistir", _quit_stage)
 	v.add_child(b3)
@@ -2130,6 +2149,11 @@ func toggle_pause() -> void:
 func _quit_stage() -> void:
 	get_tree().paused = false
 	pause_layer = null
+	# sair sem ter jogado nada não custa vida nem conta como desistência
+	if moves_used > 0:
+		GameData.tally_add(n, 2, game_time)
+		GameData.pay_loss()
+		GameData.save_game()
 	main.goto_map({})
 
 

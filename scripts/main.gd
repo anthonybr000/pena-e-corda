@@ -133,10 +133,21 @@ func _switch(make: Callable) -> void:
 		tw3.tween_method(iris.set_amount, 1.0, 0.0, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	fade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	switching = false
+	_aviso_copia()
 
 
 var _back_ms := -10000
 var _built_h := 0.0
+
+
+## Avisa uma vez, no mapa, que o progresso veio da cópia de segurança.
+var _avisou := false
+
+func _aviso_copia() -> void:
+	if _avisou or not GameData.recovered or not is_instance_valid(current) or current.get_script() != MapScreen:
+		return
+	_avisou = true
+	current.fx.text(Vector2(450, current.cam + get_viewport().get_visible_rect().size.y * 0.3), tr("Progresso recuperado da cópia de segurança."), UiKit.CREAM, 28, 3.5, Vector2.ZERO, 0.2)
 
 
 ## Botão/gesto "voltar" do Android: fecha janelas, pausa a batalha, sai da Vila;
@@ -250,17 +261,16 @@ func goto_city(tab := "") -> void:
 		return c)
 
 
-## Começa a fase n: gasta 1 vida (mesmo que vença). Sem vidas, abre a janela das vidas.
+## Começa a fase n: a vida só é cobrada na derrota ou na desistência (battle.gd). Sem vidas, abre a janela das vidas.
 func goto_battle(n: int) -> void:
 	if switching:
 		return
-	if GameData.lives_now() <= 0 and not GameData.autotest and not GameData.args.has("qa"):
+	if not GameData.can_play() and not GameData.args.has("qa"):
 		Lives.open(current if is_instance_valid(current) else self)
 		return
 	var key := "m%d" % n
 	if GameData.STORY.has(key) and not GameData.seen_story.has(key):
 		await show_story(key)
-	GameData.use_life()
 	_switch(_make_battle.bind(n))
 
 
@@ -677,6 +687,52 @@ func _shots_novo() -> void:
 	get_tree().quit()
 
 
+## Capturas da 0.11: opções, vidas, opinião e pausa (--v11; com --beta mostra a versão de teste).
+func _shots_011() -> void:
+	const Opiniao = preload("res://scripts/opiniao.gd")
+	GameData.autotest = false
+	_state_mid()
+	for k in GameData.STORY:
+		GameData.seen_story[k] = true
+	for k in ["r0", "r1", "qte_def", "qte_sk", "farm"]:
+		GameData.seen_story[k] = true
+	if GameData.args.has("grande"):
+		UiKit.set_text_scale(float(UiKit.TEXT_SCALES[-1]))
+		get_tree().root.theme = UiKit.get_theme()
+	goto_map({"unlocked": 13})
+	await _wait_real(2.4)
+	current._close_popup()
+	await _snap("a_mapa")
+	current._open_stage(12)
+	await _wait_real(0.7)
+	await _snap("b_fase")
+	current._close_popup()
+	var lv = Lives.open(self)
+	await _wait_real(0.8)
+	await _snap("c_vidas")
+	lv._close()
+	open_settings()
+	await _wait_real(0.8)
+	await _snap("d_opcoes")
+	get_child(get_child_count() - 1).queue_free()
+	var o = Opiniao.open(self, 12)
+	await _wait_real(0.8)
+	await _snap("e_opiniao")
+	o._copy()
+	await _wait_real(0.4)
+	await _snap("f_copiado")
+	o._close()
+	var lg = preload("res://scripts/legal.gd").open(self, "privacy")
+	await _wait_real(0.6)
+	await _snap("g_privacidade")
+	lg.queue_free()
+	goto_battle(12)
+	await _wait_real(3.6)
+	current.toggle_pause()
+	await _wait_real(0.6)
+	await _snap("h_pausa")
+
+
 func _state_mid() -> void:
 	GameData.unlocked = 13
 	for i in range(1, 13):
@@ -724,6 +780,10 @@ func _filme(o: String) -> void:
 func _shots_run() -> void:
 	if GameData.args.has("filme"):
 		_filme(str(GameData.args.filme))
+		return
+	if GameData.args.has("v11"):
+		await _shots_011()
+		get_tree().quit()
 		return
 	if GameData.args.has("v10"):
 		await _shots_010(str(GameData.args.v10))

@@ -1,4 +1,14 @@
-# Pena & Corda — versão Godot 0.10 (beta: fases 1 a 50)
+# Pena & Corda — versão Godot 0.11 (primeiro teste na Play Store: fases 1 a 50)
+
+## O que há de novo na 0.11.0: preparação para o teste fechado
+- **Vidas:** vencer não gasta; perder ou desistir gasta 1. Na versão de teste (features `teste` e `testefechado`, ou `--beta` no PC) jogar não gasta vida; os corações valem só para a colheita rápida. Regra em `game_data.gd` (`beta`, `can_play`, `pay_loss`).
+- **Progresso protegido:** `_write_safe` grava em `.tmp`, confere e troca; o anterior vira `.bak` depois de 45 s. Se o principal falhar, o jogo abre pela cópia e avisa no mapa. "Apagar progresso" apaga as cópias.
+- **Enviar opinião** (`opiniao.gd`): em Opções e na pausa; no teste, convite uma vez depois das fases 5, 10, 20, 30, 40 e 50. Abre o e-mail do jogador já preenchido.
+- **Medição** (`tally`): por fase, `fase:vitórias-derrotas-desistências-segundos`. Fica no aparelho e só segue no e-mail de opinião.
+- **Vibração** (`vibra.gd`): combos, golpes, estrelas e baú. Liga e desliga em Opções.
+- **Dois AAB:** "Play Store teste" (sem anúncios nem permissão de internet) e "Play Store producao". No GitHub Actions, escolha em `versao`. **Nunca promova o de teste para produção.**
+- Testes: `-- --qa --ads --vidas` e `-- --qa --beta --vidas`. Capturas: `-- --shots=/pasta --v11 --beta`.
+- Texto novo em chinês, japonês ou coreano: refazer as fontes, que só têm os caracteres usados.
 
 ## O que há de novo na 0.10.0
 - Campanha até a fase 50 em 8 regiões: a carta roubada, Alcor, a ponte, o brejo e o litoral.

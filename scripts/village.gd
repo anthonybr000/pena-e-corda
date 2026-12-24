@@ -534,7 +534,7 @@ func _farm_guide() -> void:
 	Guide.open(self, [
 		{"title": "Cada bicho, um item", "art": g1, "text": "Cada bicho solta sempre o mesmo item. Quer pelagem? Vá atrás de coelhos e raposas. A lã é a exceção: ela vem das ovelhas do Curral."},
 		{"title": "Mais estrelas, mais itens", "art": g2, "text": "Exemplo da fase 7. A quantidade é certa, sem sorteio: veja no mapa quanto cada fase rende e escolha a melhor para o que falta."},
-		{"title": "Colheita rápida", "art": g3, "text": "Já venceu a fase? Pegue os itens dela na hora, sem jogar de novo. Cada colheita gasta 1 vida, como uma partida."},
+		{"title": "Colheita rápida", "art": g3, "text": "Já venceu a fase? Pegue os itens dela na hora, sem jogar de novo. Cada colheita gasta 1 vida."},
 		{"title": "Falta um item?", "art": g4, "text": "Toque no desenho de qualquer item, na Vila ou no mapa, para ver para que serve e quais fases rendem mais."},
 	])
 

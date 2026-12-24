@@ -633,6 +633,10 @@ func _corner_button(art: String, txt: String, pos: Vector2) -> Button:
 
 
 func _tick_lives() -> void:
+	if GameData.beta():
+		life_lbl.text = "∞"
+		life_clock.text = tr("Teste")
+		return
 	var n := GameData.lives_now()
 	life_lbl.text = str(n)
 	life_clock.text = tr("Cheias") if n >= GameData.LIVES_MAX else GameData.life_clock()
@@ -844,7 +848,6 @@ func _open_stage(n: int) -> void:
 	popup_play.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	popup_play.pressed.connect(_play.bind(n))
 	v.add_child(popup_play)
-	popup_play.add_child(_life_cost(Vector2(376, 22)))
 	var more := UiKit.hbox(14)
 	v.add_child(more)
 	if Unlocks.has("itens"):
@@ -869,15 +872,6 @@ func _open_stage(n: int) -> void:
 
 
 ## "-1 coração" no canto do botão Jogar.
-func _life_cost(pos: Vector2) -> Control:
-	var h := UiKit.hbox(0, false)
-	h.position = pos
-	h.add_child(UiKit.label("-1", 24, Color.WHITE, 7, HORIZONTAL_ALIGNMENT_RIGHT, true))
-	var i := Art.rect("heart1", Vector2(48, 48))
-	h.add_child(i)
-	return h
-
-
 ## Poder do arco: Disparo Certeiro ou Flecha de Corda.
 func _power_row() -> Control:
 	var row := UiKit.hbox(12)
@@ -1007,7 +1001,7 @@ func _quick(n: int) -> void:
 
 
 func _play(n: int) -> void:
-	if GameData.lives_now() <= 0 and not GameData.autotest:
+	if not GameData.can_play():
 		Lives.open(self)
 		return
 	if popup_play:

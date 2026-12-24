@@ -238,7 +238,7 @@ var quest_next := 0           # próxima missão da lista fixa
 var chests_opened := 0        # baús de progresso já abertos (ordem fixa)
 var streak := 0               # vitórias seguidas
 var wool := 0                 # lã pronta no Curral, esperando a colheita
-var lives := 5                # vidas: cada partida gasta 1, mesmo na vitória
+var lives := 5                # vidas: perder ou desistir gasta 1; vencer não gasta
 var lives_t := 0              # hora (unix) em que a próxima vida começou a recarregar
 var life_ads := 0             # anúncios já vistos para a próxima vida (0 ou 1)
 var next_booster := ""        # consumível escolhido para a próxima fase
@@ -247,9 +247,14 @@ var pet := 0                  # 0 = ainda ferido; 1..3 = estágio do lobo
 var gear := {}                # peças feitas na Forja: id -> 1
 var gear_on := {"arco": "", "capa": ""}
 var power := "mira"           # poder escolhido para o arco
+# medição da dificuldade: só neste aparelho; o jogador manda junto com a opinião, se quiser
+var tally := {}               # fase -> [vitórias, derrotas, desistências, segundos jogados]
+var days := 0                 # dias diferentes em que jogou
+var day_last := ""
+var recovered := false        # o progresso veio da cópia de segurança nesta abertura
 
 var settings := {
-	"resolution": 1, "window_mode": 0, "vsync": true, "fx_quality": 2, "shake": true,
+	"resolution": 1, "window_mode": 0, "vsync": true, "fx_quality": 2, "shake": true, "vibrate": true,
 	"sfx_volume": 0.8, "music_volume": 0.45, "fps_cap": 0, "msaa": 0, "hint": true, "flashes": true, "touch_qte": 0,
 	# idioma ("" = o do aparelho), faixa de idade ("", "13", "17", "18"), anúncios personalizados e termos vistos
 	"lang": "", "age": "", "ads_personal": false, "terms_seen": false,
@@ -397,12 +402,30 @@ func sources(mat_id: String) -> Array:
 
 
 # ---------- vidas (tentativas) ----------
-# Cada partida gasta 1 vida, mesmo na vitória; a colheita rápida também gasta 1.
+# Perder ou desistir gasta 1 vida; vencer não gasta. A colheita rápida gasta 1.
 # Uma volta a cada 20 minutos, até 5. Dois anúncios premiados devolvem 1.
 
 const LIVES_MAX := 5
 const LIFE_SECS := 1200
 const ADS_PER_LIFE := 2
+
+
+## Versão de teste (APK de teste, AAB do teste fechado ou --beta): partidas não gastam vida.
+func beta() -> bool:
+	return OS.has_feature("teste") or OS.has_feature("testefechado") or args.has("beta")
+
+
+## Pode começar uma partida? No teste, sempre.
+func can_play() -> bool:
+	return beta() or autotest or lives_now() > 0
+
+
+## Cobra a vida de uma derrota ou desistência. Na versão de teste não cobra.
+func pay_loss() -> void:
+	if not beta():
+		use_life()
+
+
 
 func _now() -> int:
 	return int(Time.get_unix_time_from_system())
@@ -726,10 +749,61 @@ func reset_progress(save := true) -> void:
 	gear = {}
 	gear_on = {"arco": "", "capa": ""}
 	power = "mira"
+	tally = {}
+	days = 0
+	day_last = ""
 	hp = max_hp()
 	if save:
+		# apagar é apagar: a cópia de segurança vai junto
+		for p in [save_path, save_path + ".bak", save_path + ".tmp"]:
+			if FileAccess.file_exists(p):
+				DirAccess.remove_absolute(ProjectSettings.globalize_path(p))
 		save_game()
 	data_changed.emit()
+
+
+## Soma uma partida na medição: res = 0 vitória, 1 derrota, 2 desistência.
+func tally_add(n: int, res: int, secs: float) -> void:
+	var r: Array = tally.get(str(n), [0, 0, 0, 0])
+	r[res] += 1
+	r[3] += int(round(secs))
+	tally[str(n)] = r
+	var today := Time.get_date_string_from_system()
+	if today != day_last:
+		day_last = today
+		days += 1
+
+
+## Grava em arquivo novo, confere e só então troca. O anterior vira a cópia de segurança
+## quando já tem 45 s (tempo de o aparelho ter gravado de verdade no disco).
+func _write_safe(text: String) -> void:
+	var tmp := save_path + ".tmp"
+	var bak := save_path + ".bak"
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(text)
+	var bad := f.get_error() != OK
+	f.close()
+	if bad or FileAccess.get_file_as_string(tmp) != text:
+		push_warning("Sem espaço para salvar; o progresso anterior foi mantido.")
+		return
+	var real := ProjectSettings.globalize_path(save_path)
+	if FileAccess.file_exists(save_path):
+		var age := absf(Time.get_unix_time_from_system() - FileAccess.get_modified_time(save_path))
+		if (age >= 45.0 or not FileAccess.file_exists(bak)) and _read_save(save_path) != null:
+			DirAccess.rename_absolute(real, ProjectSettings.globalize_path(bak))
+	DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), real)
+
+
+## Lê um arquivo de progresso; null se não existe ou está estragado.
+func _read_save(path: String) -> Variant:
+	if not FileAccess.file_exists(path):
+		return null
+	var js := JSON.new()
+	if js.parse(FileAccess.get_file_as_string(path)) != OK or typeof(js.data) != TYPE_DICTIONARY:
+		return null
+	return js.data
 
 
 func save_game() -> void:
@@ -740,24 +814,25 @@ func save_game() -> void:
 		"quest_next": quest_next, "chests_opened": chests_opened, "streak": streak, "next_booster": next_booster,
 		"wool": wool, "lives": lives, "lives_t": lives_t, "life_ads": life_ads,
 		"xp": xp, "pet": pet, "gear": gear, "gear_on": gear_on, "power": power,
+		"tally": tally, "days": days, "day_last": day_last,
 	}
-	var f := FileAccess.open(save_path, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify(d))
+	_write_safe(JSON.stringify(d))
 
 
 func load_game() -> void:
-	if not FileAccess.file_exists(save_path):
-		reset_progress(false)
-		return
-	var f := FileAccess.open(save_path, FileAccess.READ)
-	var d = null
-	if f:
-		var js := JSON.new()
-		if js.parse(f.get_as_text()) == OK:
-			d = js.data
-	if typeof(d) != TYPE_DICTIONARY:
-		push_warning("Save ilegível; começando um jogo novo.")
+	recovered = false
+	var d = _read_save(save_path)
+	if d == null:
+		# principal ausente ou estragado: tenta o que estava sendo gravado e depois a cópia
+		for p in [save_path + ".tmp", save_path + ".bak"]:
+			d = _read_save(p)
+			if d != null:
+				recovered = true
+				push_warning("Progresso recuperado de " + p)
+				break
+	if d == null:
+		if FileAccess.file_exists(save_path):
+			push_warning("Save ilegível; começando um jogo novo.")
 		reset_progress(false)
 		return
 	# cada campo é conferido pelo tipo: save antigo (v1) ou editado/corrompido não pode travar o jogo
@@ -791,6 +866,14 @@ func load_game() -> void:
 		next_booster = ""
 	xp = clampi(_num(d, "xp", 0), 0, 99999)
 	pet = clampi(_num(d, "pet", 0), 0, PET.size())
+	tally = {}
+	var ty = d.get("tally", {})
+	if typeof(ty) == TYPE_DICTIONARY:
+		for k in ty:
+			if typeof(ty[k]) == TYPE_ARRAY and ty[k].size() == 4 and ty[k].all(_is_num):
+				tally[str(k)] = ty[k].map(func(x): return maxi(0, int(x)))
+	days = maxi(0, _num(d, "days", 0))
+	day_last = str(d.get("day_last", ""))
 	gear = _dict(d, "gear")
 	gear_on = {"arco": "", "capa": ""}
 	var go = d.get("gear_on", {})

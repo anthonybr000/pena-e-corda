@@ -42,7 +42,8 @@ func _ready() -> void:
 		hearts.append(h)
 	clock = UiKit.ink("", 28, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true)
 	v.add_child(clock)
-	note = UiKit.wrap(UiKit.ink("Cada partida gasta 1 vida. Uma volta a cada 20 minutos.", 19, UiKit.INK_SOFT), 700.0)
+	note = UiKit.wrap(UiKit.ink("Versão de teste: jogar não gasta vida. Os corações valem só para a colheita rápida." if GameData.beta()
+			else "Vencer não gasta vida. Perder ou desistir gasta 1. Uma volta a cada 20 minutos.", 19, UiKit.INK_SOFT), 700.0)
 	v.add_child(note)
 	ad_btn = UiKit.button("", Vector2(620, 80), false, 26, "buy")
 	ad_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER

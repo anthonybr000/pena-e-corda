@@ -8,6 +8,7 @@ extends CanvasLayer
 const UiKit = preload("res://scripts/ui_kit.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Art = preload("res://scripts/art.gd")
+const Vibra = preload("res://scripts/vibra.gd")
 const Lay = preload("res://scripts/lay.gd")
 
 signal closed
@@ -310,6 +311,7 @@ func _burst() -> void:
 	sq_v = 0.0
 	power = 2.2
 	power_to = 1.0
+	Vibra.ev("chest")
 	Sfx.play("bighit", 1.1)
 	Sfx.play("fanfare")
 	Sfx.play("coin", 1.2)

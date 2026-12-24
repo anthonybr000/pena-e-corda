@@ -4,10 +4,10 @@ extends CanvasLayer
 const UiKit = preload("res://scripts/ui_kit.gd")
 const Loc = preload("res://scripts/loc.gd")
 
-## Endereços públicos dos textos completos. Preencher antes de publicar (o Google exige o link).
-const URL_PRIVACY := ""
-const URL_TERMS := ""
-const EMAIL := ""
+## Endereços públicos dos textos completos (repositório anthonybr000.github.io).
+const URL_PRIVACY := "https://anthonybr000.github.io/politica_privacidade.html"
+const URL_TERMS := "https://anthonybr000.github.io/termos_de_uso.html"
+const EMAIL := "anthonybr000@gmail.com"
 
 const CREDITS := "Pena & Corda\n\nGodot Engine © 2014-presente Godot Engine contributors, © 2007-2014 Juan Linietsky, Ariel Manzur. Licença MIT.\n\nFontes: Fredoka, Nunito, M PLUS Rounded 1c, Jua, Noto Sans SC, Noto Sans KR e Noto Sans Symbols. SIL Open Font License 1.1.\n\nPlugin de anúncios: Poing Studios Godot AdMob. Licença MIT.\n\nImagens 3D feitas com Blender."
 
@@ -66,6 +66,8 @@ func _text() -> String:
 	if typeof(d) != TYPE_DICTIONARY:
 		return ""
 	var t := str(d[kind].get(Loc.current(), d[kind]["en"]))
+	if kind == "privacy" and Ads.mode == "nenhum":
+		t = tr("Esta versão de teste não mostra anúncios e não envia dados ao Google AdMob. O texto sobre anúncios abaixo vale para a versão final.") + "\n\n" + t
 	return t.replace("[E-MAIL DE CONTATO]", EMAIL if EMAIL != "" else "—")
 
 

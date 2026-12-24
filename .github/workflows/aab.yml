@@ -1,5 +1,12 @@
 name: Gerar AAB da Play Store
-on: workflow_dispatch
+on:
+  workflow_dispatch:
+    inputs:
+      versao:
+        description: 'teste = vidas livres e sem anúncios; producao = versão final'
+        type: choice
+        options: [teste, producao]
+        default: teste
 permissions:
   contents: read
 jobs:
@@ -40,11 +47,11 @@ jobs:
         run: |
           mkdir -p saida
           "$RUNNER_TEMP/godot" --headless --path . --import
-          "$RUNNER_TEMP/godot" --headless --path . --install-android-build-template --export-release "Play Store (AAB)" "$PWD/saida/PenaeCorda.aab"
+          "$RUNNER_TEMP/godot" --headless --path . --install-android-build-template --export-release "Play Store ${{ inputs.versao }} (AAB)" "$PWD/saida/PenaeCorda.aab"
           test -s saida/PenaeCorda.aab
           jarsigner -verify saida/PenaeCorda.aab
       - name: Apagar a chave
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
       - uses: actions/upload-artifact@v4
-        with: { name: PenaeCorda-aab, path: saida/PenaeCorda.aab, retention-days: 14 }
+        with: { name: "PenaeCorda-${{ inputs.versao }}-aab", path: saida/PenaeCorda.aab, retention-days: 14 }

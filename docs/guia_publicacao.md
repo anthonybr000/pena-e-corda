@@ -54,7 +54,7 @@ Sem resposta, o jogo usa sempre anúncio não personalizado. A política de priv
 
 Você precisa de um site público, gratuito serve.
 
-1. Abra `politica_privacidade.html` e `termos_de_uso.html` em um editor de texto. Use *Substituir tudo* para trocar `[NOME DO DESENVOLVEDOR OU PUBLISHER]` e `[E-MAIL DE CONTATO]`. Troque o e-mail também em `resumo_legal.json`. O nome deve ser **o mesmo** que aparece na loja.
+1. `politica_privacidade.html` e `termos_de_uso.html` já estão com o nome (Anthony Gabriel dos Santos Torres) e o e-mail (anthonybr000@gmail.com). O nome deve ser **o mesmo** que aparece na loja.
 2. Publique os arquivos. No GitHub Pages, use um repositório chamado `SEUUSUARIO.github.io`, para que tudo fique na raiz do site.
 3. Abra os links em uma janela anônima. A página não pode pedir login, ser PDF nem bloquear países.
 4. Depois de criar o AdMob, crie o arquivo `app-ads.txt` na **raiz** do mesmo site, com a linha que o AdMob fornece, parecida com `google.com, pub-0000000000000000, DIRECT`. O final da linha oficial pode trazer mais um código; copie tudo.
@@ -96,6 +96,14 @@ IDs de teste (Android): premiado `ca-app-pub-3940256099942544/5224354917`, inter
 
 ## 6. Formulários do Play Console: o que marcar
 
+> **Para o teste fechado com a 0.11 (sem anúncios), três respostas mudam:**
+>
+> - **Anúncios:** *Não, meu app não contém anúncios.*
+> - **ID de publicidade:** *Não.* O arquivo de teste nem pede essa permissão.
+> - **Segurança dos Dados:** *O app não coleta nem compartilha dados.* O progresso fica no aparelho. No botão "Enviar opinião", é a própria pessoa que envia pelo e-mail dela; releia a definição do Google na tela antes de confirmar.
+>
+> Quando a versão com AdMob for enviada, refaça os três com as respostas abaixo.
+
 Ficam em *Conteúdo do app*. Os nomes podem mudar um pouco.
 
 ### Política de privacidade
@@ -124,11 +132,11 @@ Categoria: **Jogo**. A redação das perguntas pode variar; responda pela ideia:
 | Tema | Resposta |
 |---|---|
 | Violência | **Sim**, leve, de fantasia, em estilo de desenho |
-| Contra quem | **Animais** (coelhos, raposas, corvos, javalis e lobos) e alvos de palha; nenhum humano |
+| Contra quem | **Animais, criaturas de fantasia** (goblins, sapo gigante, a Sombra) **e pessoas** (ladrões, guardas, arqueiros, pirata), em estilo de desenho |
 | Armas | **Sim**, arco e flecha |
-| Sangue, ferimento detalhado ou morte explícita | **Não**; os bichos são afugentados |
-| Os animais também atacam o jogador | **Sim**, sem sangue |
-| Medo ou terror | **Não**, ou o nível mais leve se houver opção |
+| Sangue, ferimento detalhado ou morte explícita | **Não**; não há sangue. A história conta que uma personagem morreu, sem mostrar |
+| Os inimigos também atacam o jogador | **Sim**, sem sangue |
+| Medo ou terror | **O nível mais leve**: a fase 50 tem uma figura sombria que derruba o herói |
 | Sexo, nudez, palavrão, drogas, álcool, tabaco | **Não** |
 | Aposta real ou simulada | **Não** |
 | Compras digitais | **Não**, nesta versão |
@@ -176,10 +184,11 @@ Categoria **Jogo**, subcategoria **Quebra-cabeça** ou **Casual**. Os textos est
 
 1. Comece pelo **teste interno**, para instalar pela loja no seu celular e nos de amigos. Ele não exige o formulário de Segurança dos Dados.
 2. Crie a faixa de **teste fechado**, com lista de e-mails do Gmail.
-3. Chame de **15 a 20 pessoas**. São necessárias **12 inscritas por 14 dias seguidos**. Quem sai e volta recomeça a contagem.
+3. Envie o arquivo gerado com a opção **teste** no GitHub (vidas livres, sem anúncios, com convite para opinar). Chame de **15 a 20 pessoas**. São necessárias **12 inscritas por 14 dias seguidos**. Quem sai e volta recomeça a contagem.
 4. Peça que joguem de verdade, em dias diferentes. O Google pergunta sobre o uso.
 5. Anote os comentários e o que você mudou por causa deles.
-6. Depois dos 14 dias, no painel, toque em *Solicitar acesso à produção* e responda sobre o teste, o público do jogo e por que ele está pronto.
+6. **Não promova o arquivo de teste para produção**: ele tem vidas livres. Para o lançamento, gere outro com a opção **producao** e um código de versão maior.
+7. Depois dos 14 dias, no painel, toque em *Solicitar acesso à produção* e responda sobre o teste, o público do jogo e por que ele está pronto.
 
 Não use grupos que vendem ou trocam testadores: o Google avalia se eles usaram o app de verdade.
 
@@ -192,7 +201,7 @@ Não use grupos que vendem ou trocam testadores: o Google avalia se eles usaram 
 - [ ] No manifesto final, a permissão `com.google.android.gms.permission.AD_ID`. Os plugins declaram outro nome; a certa costuma vir do SDK do Google.
 - [ ] **Nenhuma** permissão de localização. O SDK novo a usaria.
 - [ ] Backup automático desligado (`user_data_backup/allow` = falso), para que "desinstalar apaga tudo" seja verdade.
-- [ ] `scripts/diag.gd` e o autoload `Diag` removidos. Hoje ele copia um relatório para a área de transferência e cita o Claude na tela.
+- [x] `scripts/diag.gd` só funciona no APK de teste (feature `teste`); nos arquivos da Play Store ele se desliga sozinho.
 
 **Privacidade**
 - [ ] Tela **Opções > Privacidade**, sempre visível: link para a política completa e para os termos, faixa etária, escolha de anúncios e botão do formulário do Google quando ele for exigido. O resumo dentro do jogo não substitui o link.
@@ -232,7 +241,8 @@ Não use grupos que vendem ou trocam testadores: o Google avalia se eles usaram 
 
 - [ ] Nome do pacote decidido
 - [ ] Conta verificada
-- [ ] Campos entre colchetes trocados nos três arquivos
+- [x] Nome e e-mail nos textos legais
+- [x] Links públicos colocados em `scripts/legal.gd` (`URL_PRIVACY` e `URL_TERMS`)
 - [ ] Política no ar e testada em janela anônima
 - [ ] `app-ads.txt` na raiz do site
 - [ ] IDs de anúncio reais só na versão da loja; IDs de teste no desenvolvimento

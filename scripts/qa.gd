@@ -225,6 +225,7 @@ func _run() -> void:
 	await _test_village()
 	await _test_story()
 	await _test_beta()
+	await _test_011()
 	await _test_unlocks()
 	await _test_chest()
 	await _test_ads()
@@ -261,7 +262,13 @@ func _test_old_saves() -> void:
 	# save corrompido (JSON inválido)
 	_write_save("{\"v\": 2, \"unlocked\": 7, \"stars\": {\"1\"")
 	GameData.load_game()
-	_check(GameData.unlocked == 1 and GameData.coins == 0, "save corrompido (JSON inválido) vira jogo novo")
+	_check(GameData.unlocked == 12 and GameData.recovered, "save estragado volta da cópia de segurança")
+	for p in [".bak", ".tmp"]:
+		if FileAccess.file_exists(GameData.save_path + p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(GameData.save_path + p))
+	_write_save("{\"v\": 2, \"unlocked\": 7, \"stars\": {\"1\"")
+	GameData.load_game()
+	_check(GameData.unlocked == 1 and GameData.coins == 0 and not GameData.recovered, "save estragado e sem cópia vira jogo novo")
 	# JSON válido com tipos errados
 	_write_save(JSON.stringify({"v": 3, "unlocked": 999, "stars": [1, 2], "coins": "muitas", "mats": "x", "upgrades": {"arco": "dez"},
 		"hp": "cheia", "seen_story": 5, "buildings": {"oficina": 2, "torre": null}, "quests": [1, {"q": "a"}, {"q": 3, "base": 0}],
@@ -319,7 +326,7 @@ func _test_map_battle_settings() -> void:
 	_press(m.popup, "Jogar")
 	_check(await _wait_screen(Battle, 8.0), "batalha abre pelo popup")
 	var b = main.current
-	_check(GameData.lives == 4, "começar a partida gasta 1 vida")
+	_check(GameData.lives == 5, "começar a partida não gasta vida")
 	_check(GameData.mat("b_capa") == capa0 - 1 and GameData.next_booster == "", "consumível gasto ao começar")
 	_check(b.block >= 29.0, "Capa de Lã deu escudo")
 	var t0 := Time.get_ticks_msec()
@@ -745,7 +752,7 @@ func _test_chest() -> void:
 
 ## Vidas e anúncios com o anúncio simulado (só roda com --ads).
 func _test_ads() -> void:
-	if not GameData.args.has("ads"):
+	if not GameData.args.has("ads") or GameData.beta():
 		return
 	_rich_state()
 	GameData.settings.age = "18"
@@ -773,6 +780,101 @@ func _test_ads() -> void:
 	if is_instance_valid(lv):
 		lv._close()
 	await _wait(0.4)
+
+
+## 0.11: cópia de segurança, vida só na derrota, medição, opinião e vibração.
+func _test_011() -> void:
+	const Vibra = preload("res://scripts/vibra.gd")
+	const Opiniao = preload("res://scripts/opiniao.gd")
+	var sp := GameData.save_path
+	_rich_state()
+	GameData.reset_progress()
+	GameData.unlocked = 9
+	GameData.save_game()
+	# a cópia só troca quando o principal já descansou 45 s; aqui ela é refeita na hora
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(sp + ".bak"))
+	GameData.coins = 77
+	GameData.save_game()
+	_check(FileAccess.file_exists(sp) and FileAccess.file_exists(sp + ".bak") and not FileAccess.file_exists(sp + ".tmp"), "gravar deixa o principal e a cópia")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(sp))
+	GameData.load_game()
+	_check(GameData.unlocked == 9 and GameData.recovered, "principal sumiu: volta da cópia")
+	GameData.save_game()
+	_write_save("")
+	GameData.load_game()
+	_check(GameData.unlocked == 9 and GameData.recovered, "principal vazio: volta da cópia")
+	_write_save(char(1) + char(2) + "xx")
+	GameData.save_game()
+	var bk := FileAccess.get_file_as_string(sp + ".bak")
+	_check(JSON.parse_string(bk) is Dictionary, "arquivo estragado nunca vira cópia")
+	GameData.load_game()
+	_check(not GameData.recovered and GameData.unlocked == 9, "save normal não avisa recuperação")
+	GameData.reset_progress()
+	_check(not FileAccess.file_exists(sp + ".bak"), "apagar progresso apaga a cópia")
+	# vidas: precisa de --vidas para cobrar de verdade
+	_rich_state()
+	GameData.settings.touch_qte = 2
+	for caso in ["vitoria", "derrota", "desistir", "sair sem jogar"]:
+		GameData.lives = 3
+		GameData.lives_t = int(Time.get_unix_time_from_system())
+		GameData.tally = {}
+		for k in GameData.STORY:
+			GameData.seen_story[k] = true
+		main.goto_battle(8)
+		await _wait_screen(Battle)
+		await _wait(2.5)
+		var b = main.current
+		var v0: int = Vibra.count
+		match caso:
+			"vitoria":
+				b._fecha_fase()
+				await _wait(3.0)
+				_check(Vibra.count > v0, "estrelas da vitória pedem vibração")
+			"derrota":
+				b._defeat(false)
+			"desistir":
+				b.moves_used = 3
+				b._quit_stage()
+			_:
+				b._quit_stage()
+		await _wait(1.5)
+		var custo: int = 0 if caso in ["vitoria", "sair sem jogar"] or GameData.beta() or not GameData.args.has("vidas") else 1
+		_check(GameData.lives == 3 - custo, "%s: gasta %d vida(s)" % [caso, custo])
+		var r: Array = GameData.tally.get("8", [0, 0, 0, 0])
+		_check([r[0], r[1], r[2]] == {"vitoria": [1, 0, 0], "derrota": [0, 1, 0], "desistir": [0, 0, 1]}.get(caso, [0, 0, 0]), "%s: medição %s" % [caso, str(r)])
+		main.goto_map({})
+		await _wait_screen(MapScreen)
+	GameData.lives = 0
+	GameData.lives_t = int(Time.get_unix_time_from_system())
+	_check(GameData.can_play() == GameData.beta(), "sem vidas: %s" % ("a versão de teste joga" if GameData.beta() else "não joga"))
+	GameData.tally = {"12": [2, 3, 1, 640], "8": [1, 0, 0, 95]}
+	GameData.save_game()
+	GameData.tally = {}
+	GameData.load_game()
+	_check(Opiniao.table() == "8:1-0-0-95 12:2-3-1-640", "medição salva e lida")
+	for i in range(1, 51):
+		GameData.tally[str(i)] = [12, 34, 5, 12345]
+	var o = Opiniao.open(main, 12)
+	await _wait(0.4)
+	_press(o, "Está difícil")
+	var m: String = o.mailto()
+	print("QA info mailto ", m.length(), " ", m.substr(0, 420))
+	_check(m.begins_with("mailto:anthonybr000@gmail.com?subject=") and not (" " in m) and not ("\n" in m), "endereço do e-mail bem formado")
+	_check(m.length() < 4000, "e-mail cabe mesmo com 50 fases (%d)" % m.length())
+	_press(o, "Abrir e-mail")
+	_check(o.status.visible, "mensagem depois de abrir o e-mail")
+	_press(o, "Fechar")
+	await _wait(0.2)
+	_check(not is_instance_valid(o), "janela de opinião fecha")
+	GameData.settings.vibrate = false
+	var c0: int = Vibra.count
+	await _wait(0.4)
+	Vibra.ev("boss")
+	_check(Vibra.count == c0, "vibração desligada não vibra")
+	GameData.settings.vibrate = true
+	Vibra.ev("boss")
+	Vibra.ev("4")
+	_check(Vibra.count == c0 + 1, "vibração fraca não corta a forte")
 
 
 func _test_reset() -> void:

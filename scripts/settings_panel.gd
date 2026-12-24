@@ -5,6 +5,8 @@ const UiKit = preload("res://scripts/ui_kit.gd")
 const Hud = preload("res://scripts/ui_hud.gd")
 const Loc = preload("res://scripts/loc.gd")
 const Legal = preload("res://scripts/legal.gd")
+const Opiniao = preload("res://scripts/opiniao.gd")
+const Vibra = preload("res://scripts/vibra.gd")
 const Unlocks = preload("res://scripts/unlocks.gd")
 
 signal closed
@@ -39,9 +41,15 @@ func _ready() -> void:
 	if not OS.has_feature("mobile"):
 		_option(g, "Modo de janela", ["Janela", "Tela cheia", "Tela cheia exclusiva"], "window_mode")
 	_check(g, "Dica após 7 s parado", "hint")
+	if OS.has_feature("mobile") or GameData.autotest or GameData.args.has("shots") or GameData.args.has("qa"):
+		_check(g, "Vibração", "vibrate")
 	_check(g, "Tremor de tela", "shake")
 	_check(g, "Flashes de tela", "flashes")
 	v.add_child(UiKit.divider(740))
+	var op := UiKit.button("Enviar opinião", Vector2(734, 62), false, 24, "buy")
+	op.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	op.pressed.connect(func(): Opiniao.open(get_parent()))
+	v.add_child(op)
 	var links := UiKit.hbox(12)
 	v.add_child(links)
 	var pv := UiKit.button("Privacidade", Vector2(250, 60), false, 20)
@@ -189,6 +197,8 @@ func _toggled(on: bool, key: String, state: Label) -> void:
 	state.label_settings.font_color = UiKit.P_BUY if on else UiKit.INK_SOFT
 	Sfx.play("click", 1.25 if on else 0.9, -4.0)
 	_apply_setting(key, on)
+	if key == "vibrate" and on:
+		Vibra.ev("5")
 
 
 func _slider(g: GridContainer, txt: String, key: String) -> void:
