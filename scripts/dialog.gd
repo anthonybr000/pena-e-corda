@@ -23,10 +23,23 @@ const CAST := {
 	"Vó Ilda": {"img": "ilda", "vira": true, "voice": 1.35, "dir": true},
 	"Lobo Alfa": {"img": "lobo_alfa", "voice": 0.55, "dir": true},
 	"Filhote": {"img": "filhote", "voice": 2.4, "dir": true},
+	"Batedor": {"img": "batedor", "voice": 1.0, "dir": true},
+	"Cardo": {"img": "cardo", "voice": 0.75, "dir": true},
+	"Nico": {"img": "nico", "voice": 2.0, "dir": true},
+	"Guarda": {"img": "guarda", "voice": 0.95, "dir": true},
+	"Capitã Íris": {"img": "iris", "voice": 1.5, "dir": true},
+	"Rei Aldemar": {"img": "rei", "voice": 0.85, "dir": true},
+	"Malva": {"img": "malva", "voice": 1.6, "dir": true},
+	"Brígida": {"img": "brigida", "voice": 1.2, "dir": true},
+	"Goblin": {"img": "goblin", "voice": 2.2, "dir": true},
+	"Grumo": {"img": "goblin_rei", "voice": 0.6, "dir": true},
+	"Pirata": {"img": "pirata", "voice": 0.9, "dir": true},
+	"A Sombra": {"img": "sombra", "voice": 0.45, "dir": true},
 	"Narrador": {"voice": 1.0},
 }
 
 var lines: Array = []
+var fundo := ""                 # cenário atrás da conversa ("" = a própria tela, escurecida)
 var idx := 0
 var shown_chars := 0.0
 var pause := 0.0
@@ -60,6 +73,14 @@ func _ready() -> void:
 	BOX_POS = Vector2(24, Lay.h() - Lay.bottom() - BOX_SIZE.y - 60.0)
 	if lines.is_empty():
 		lines = [["Narrador", "..."]]
+	if fundo != "":
+		var pic := TextureRect.new()
+		pic.texture = Art.tex(fundo)
+		pic.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		pic.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		pic.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(pic)
 	dim_rect = ColorRect.new()
 	dim_rect.color = Color(0.01, 0.02, 0.015, 0.0)
 	dim_rect.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

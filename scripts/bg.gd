@@ -11,8 +11,14 @@ const LINHA := 900.0          # y da linha do chão nas camadas
 const ALT := 1080.0
 const FROST := Color("cfeaff")
 ## cor do alto do céu e da borda de baixo do chão, por região (continuam a imagem para fora)
-const TOPO := [Color("3190e6"), Color("4b8dd1"), Color("17123d")]
-const BASE := [Color("357a33"), Color("6f6429"), Color("1f3d5c")]
+const TOPO := [Color("3190e6"), Color("4b8dd1"), Color("17123d"), Color("0f3f34"), Color("2a84e0"), Color("5a78c8"), Color("4a6c68"), Color("1f8ade")]
+const BASE := [Color("357a33"), Color("6f6429"), Color("1f3d5c"), Color("1d4a2c"), Color("4f8636"), Color("7a5230"), Color("2f4630"), Color("c9a970")]
+## névoa ou nuvens andando: cor e altura acima do chão
+const NEVOA := [Color(1, 1, 1, 0.5), Color(1, 0.90, 0.76, 0.34), Color(0.62, 0.64, 0.92, 0.26), Color(0.78, 1.0, 0.72, 0.26), Color(1, 1, 1, 0.45), Color(1, 0.86, 0.72, 0.30), Color(0.86, 0.95, 0.82, 0.42), Color(1, 1, 1, 0.40)]
+const NEVOA_Y := [560.0, 250.0, 250.0, 210.0, 560.0, 300.0, 190.0, 560.0]
+## partículas: cor da folha e quantos vaga-lumes (0..1)
+const FOLHA := [Color("9ad86a"), Color("f0a93a"), Color("9ad86a"), Color("7fcf6a"), Color("f0d060"), Color("e8963a"), Color("8fae5a"), Color("fff2d0")]
+const VAGA := [0.0, 0.0, 0.35, 0.45, 0.0, 0.0, 0.8, 0.0]
 
 var region := 0
 var t := 0.0
@@ -30,7 +36,7 @@ func fit(ground: float, _board_center: Vector2) -> void:
 
 
 func setup(r: int) -> void:
-	region = clampi(r, 0, 3) % 3
+	region = clampi(r, 0, TOPO.size() - 1)
 	if frost < 0.0:
 		frost = _auto_frost()
 	fundo = Node2D.new()
@@ -56,17 +62,22 @@ func _auto_frost() -> float:
 		0:
 			return 0.0 if stage_n < 6 else 0.12
 		1:
-			return 0.2 + 0.3 * clampf((stage_n - 10) / 9.0, 0.0, 1.0)
+			return 0.2 + 0.3 * clampf((stage_n - 10) / 5.0, 0.0, 1.0)
 		2:
-			return 0.55 + 0.45 * clampf((stage_n - 20) / 10.0, 0.0, 1.0)
+			return 0.55 + 0.45 * clampf((stage_n - 16) / 4.0, 0.0, 1.0)
+	# o frio só reaparece onde a história pede: a gruta e o farol
+	if stage_n in [39, 49, 50]:
+		return 0.35
 	return 0.0
 
 
 ## k: 0 = folha, 1 = vaga-lume, 2 = neve
 func _new_amb(anywhere: bool) -> Dictionary:
 	var k := 0
-	if region == 2:
-		k = 1 if arng.randf() < 0.35 else 2
+	if arng.randf() < float(VAGA[region]):
+		k = 1
+	elif region == 2:
+		k = 2
 	elif arng.randf() < frost * 0.7:
 		k = 2
 	var p := Vector2(arng.randf_range(-40, 940), arng.randf_range(0, chao_y + 60) if anywhere else -30.0)
@@ -116,11 +127,11 @@ func _draw_frente() -> void:
 ## Nuvens/névoa e partículas: um lote só, com o atlas de efeitos.
 func _draw_ar() -> void:
 	var at := Art.tex("fx_atlas")
-	var tom: Color = [Color(1, 1, 1, 0.5), Color(1, 0.90, 0.76, 0.34), Color(0.62, 0.64, 0.92, 0.26)][region]
+	var tom: Color = NEVOA[region]
 	for i in 4:
 		var w := 300.0 + (i % 3) * 90.0
 		var x := fmod(120.0 + i * 350.0 + t * (7.0 + i * 1.7), 1500.0) - 420.0
-		var y := chao_y - (560.0 if region == 0 else 250.0) - (i % 2) * 58.0
+		var y := chao_y - float(NEVOA_Y[region]) - (i % 2) * 58.0
 		ar.draw_texture_rect_region(at, Rect2(x, y, w, w * 0.42), Rect2(384 + 128 * i, 0, 128, 128), tom)
 	for a in amb:
 		var p: Vector2 = a["p"]
@@ -136,5 +147,5 @@ func _draw_ar() -> void:
 			_:
 				var r := 11.0 * s
 				ar.draw_set_transform(p, a["ph"] * 0.7, Vector2(1.0, 0.35 + 0.65 * absf(sin(a["ph"]))))
-				ar.draw_texture_rect_region(at, Rect2(-r, -r, r * 2.0, r * 2.0), Rect2(128 * a["n"], 256, 128, 128), Color("f0a93a") if region == 1 else Color("9ad86a"))
+				ar.draw_texture_rect_region(at, Rect2(-r, -r, r * 2.0, r * 2.0), Rect2(128 * a["n"], 256, 128, 128), FOLHA[region])
 				ar.draw_set_transform(Vector2.ZERO)

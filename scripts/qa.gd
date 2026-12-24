@@ -136,10 +136,10 @@ func _play_qte(id: String, delay: float, easy := false) -> Array:
 
 
 func _test_qte() -> void:
-	for id in ["coelho", "raposa", "corvo", "javali", "investida", "lobo_jovem", "lobo_alfa", "alfa_furia", "mira"]:
+	for id in ["coelho", "raposa", "corvo", "javali", "investida", "lobo_jovem", "lobo_alfa", "alfa_furia", "mira", "batedor", "arqueiro", "cardo_furia", "iris", "goblin_rei_furia", "gaivota"]:
 		var a: Array = await _play_qte(id, 0.0)
 		_check(a[0], "toque na hora acerta: " + id)
-		var b: Array = await _play_qte(id, 2.0 if id == "investida" else -0.4)
+		var b: Array = await _play_qte(id, 2.0 if id in ["investida", "goblin_rei_furia"] else -0.4)
 		_check(not b[0], "toque fora da hora não acerta: " + id)
 
 
@@ -224,6 +224,7 @@ func _run() -> void:
 	await _test_qte()
 	await _test_village()
 	await _test_story()
+	await _test_beta()
 	await _test_unlocks()
 	await _test_chest()
 	await _test_ads()
@@ -262,12 +263,25 @@ func _test_old_saves() -> void:
 	GameData.load_game()
 	_check(GameData.unlocked == 1 and GameData.coins == 0, "save corrompido (JSON inválido) vira jogo novo")
 	# JSON válido com tipos errados
-	_write_save(JSON.stringify({"v": 2, "unlocked": 999, "stars": [1, 2], "coins": "muitas", "mats": "x", "upgrades": {"arco": "dez"},
+	_write_save(JSON.stringify({"v": 3, "unlocked": 999, "stars": [1, 2], "coins": "muitas", "mats": "x", "upgrades": {"arco": "dez"},
 		"hp": "cheia", "seen_story": 5, "buildings": {"oficina": 2, "torre": null}, "quests": [1, {"q": "a"}, {"q": 3, "base": 0}],
 		"quest_next": -4, "streak": 2.0, "next_booster": "foguete"}))
 	GameData.load_game()
 	_check(GameData.unlocked == GameData.stages.size() and GameData.stars.is_empty() and GameData.coins == 0 and GameData.upg("arco") == 0, "save com tipos errados é saneado")
 	_check(GameData.quests.size() == 1 and GameData.next_booster == "" and GameData.bld("oficina") == 2, "save com tipos errados: missões/consumível/construções")
+	# quem já tinha terminado a versão antiga (30 fases) volta para o Lobo Alfa, sem perder o que construiu
+	var est := {}
+	for i in range(1, 31):
+		est[str(i)] = 3
+	_write_save(JSON.stringify({"v": 2, "unlocked": 30, "act_done": true, "stars": est, "coins": 700, "upgrades": {"arco": 12, "vigor": 7}, "buildings": {"torre": 2},
+		"stars_spent": 70, "seen_story": {"m20": true, "end": true, "m16": true}, "mats": {"presa": 9}, "quests": [{"q": 14, "base": 3}]}))
+	GameData.load_game()
+	_check(GameData.unlocked == 20 and not GameData.act_done and GameData.stage_stars(19) == 3 and GameData.stage_stars(20) == 0, "save da 0.9 terminado volta para a fase 20")
+	_check(GameData.hero_level() == 30 and GameData.upg("arco") == 10 and GameData.upg("vigor") == 7 and GameData.coins > 700 and GameData.bld("torre") == 2 and GameData.mat("presa") == 9, "save da 0.9: nível, peças, obras e itens ficam")
+	_check(not GameData.seen_story.has("m20") and GameData.seen_story.has("m16"), "save da 0.9: história nova da fase 20 aparece")
+	GameData.save_game()
+	GameData.load_game()
+	_check(GameData.unlocked == 20 and GameData.xp == 2900, "save migrado grava e abre de novo")
 	main.goto_map({})
 	_check(await _wait_screen(MapScreen), "mapa abre após save saneado")
 	main.goto_village()
@@ -482,7 +496,7 @@ func _test_story() -> void:
 	_rich_state()
 	main.goto_map({})
 	await _wait_screen(MapScreen)
-	for key in ["m1", "m4", "m10", "m16", "m20", "m26", "m30"]:
+	for key in ["m1", "m4", "m10", "m16", "m20", "m18", "m30"]:
 		GameData.seen_story.erase(key)
 		var n := int(key.substr(1))
 		GameData.unlocked = maxi(GameData.unlocked, n)
@@ -512,22 +526,171 @@ func _test_story() -> void:
 		await _wait(0.1)
 		main.current._quit_stage()
 		await _wait_screen(MapScreen)
-	# final: "Ver o final" abre o diálogo no mapa
-	GameData.act_done = true
-	GameData.seen_story.erase("end")
-	main.goto_map({"story": "end"})
-	await _wait_screen(MapScreen)
-	await _wait(0.4)
-	_check(_dialogs() == 1, "end: diálogo final aparece no mapa")
-	var guard2 := 0
-	while _dialogs() > 0 and guard2 < 60:
-		guard2 += 1
-		await _key(KEY_SPACE)
-		await _wait(0.12)
-	_check(GameData.seen_story.has("end"), "end: marcado como visto")
-	_check(main.current.popup == null, "end: Espaço/Enter no diálogo não abrem o popup de fase")
+
+
+## Fecha diálogos com Enter. Devolve quantas conversas passaram.
+func _passa_dialogos(limite := 90) -> int:
+	var c := 0
+	var aberto := false
+	for i in limite:
+		if _dialogs() > 0:
+			if not aberto:
+				c += 1
+			aberto = true
+			await _key(KEY_ENTER)
+		else:
+			aberto = false
+		await _wait(0.1)
+	return c
+
+
+func _espera(cond: Callable, seg := 20.0) -> bool:
+	var t0 := Time.get_ticks_msec()
+	while not cond.call() and Time.get_ticks_msec() - t0 < seg * 1000.0:
+		await get_tree().process_frame
+	return cond.call()
+
+
+## Da carta roubada ao fim do beta: conversa depois da vitória, Alcor, tochas, cipós, lobo e a Sombra.
+func _test_beta() -> void:
+	const City = preload("res://scripts/city.gd")
+	for r in GameData.REGION_END.size():
+		_check(GameData.region_of(int(GameData.REGION_END[r])) == r, "região %d termina na fase %d" % [r, GameData.REGION_END[r]])
+	# os itens da cura chegam a tempo mesmo com 1 estrela em tudo
+	var soma := {"erva_lua": 0, "mel": 0}
+	for n in range(1, 40):
+		var l := GameData.stage_loot(n, 1)
+		for k in soma:
+			soma[k] += int(l.get(k, 0))
+	var cura: Dictionary = GameData.PET[0]["cost"]
+	_check(soma["erva_lua"] >= int(cura["erva_lua"]) and soma["mel"] >= int(cura["mel"]), "cura do lobo possível até a fase 39 (%s)" % str(soma))
+	main._state_010(22)
+	GameData.lives = 5
+	GameData.settings.touch_qte = 2
+	GameData.seen_story.erase("w22")
+	main.goto_battle(22)
+	_check(await _wait_screen(Battle, 8.0), "fase 22 abre")
+	await _espera(func(): return main.current.intro_done)
+	main.current._victory()
+	_check(await _espera(func(): return _btn(main.current, "Continuar", true) != null), "resultado da fase 22 aparece")
+	var x0 := GameData.xp
+	_check(GameData.stage_stars(22) > 0 and GameData.unlocked == 23, "fase 22 vencida libera a 23")
+	await _wait(2.5)
+	_press(main.current, "Continuar")
 	await _wait(0.5)
-	await _snap("qa10_mapa_fim")
+	_check(await _passa_dialogos(40) >= 1 and GameData.seen_story.has("w22"), "conversa depois da vitória (carta roubada)")
+	_check(await _wait_screen(MapScreen), "depois da conversa, o mapa")
+	_check(GameData.xp == x0 and x0 > 2100, "vitória dá experiência")
+	# Vila para no 5; Alcor vai ao 10
+	main._state_010(35)
+	GameData.upgrades["arco"] = 5
+	GameData.coins = 99999
+	for k in GameData.MATERIALS:
+		GameData.mats[k] = 99
+	_check(not GameData.buy_upgrade("arco"), "antes de Alcor o nível 6 não abre")
+	_check(GameData.level_cap() == 30, "antes de Alcor o nível de Arch para no 30")
+	GameData.unlocked = 41
+	_check(GameData.buy_upgrade("arco") and GameData.upg("arco") == 6 and GameData.level_cap() == 50, "Alcor abre o nível 6 e o teto 50")
+	main.goto_city()
+	_check(await _wait_screen(City), "Alcor abre")
+	for tb in ["treino", "cura", "forja"]:
+		main.current._set_tab(tb)
+		await _wait(0.3)
+		_check(main.current.content.get_child_count() > 0, "aba de Alcor: " + tb)
+	main.current._set_tab("cura")
+	await _wait(0.2)
+	for est in 3:
+		GameData.pet_up() if est > 0 else main.current._do_pet()
+		await _wait(0.4)
+	_check(GameData.pet == 3 and GameData.pet_next().is_empty() and not GameData.pet_up(), "lobo cura e evolui até Guardião")
+	_check(GameData.pet_fights(40) and not GameData.pet_fights(41) and not GameData.pet_fights(20), "lobo só entra a cada 10 fases")
+	var d0 := GameData.special_mult()
+	_check(GameData.forge_gear("arco_longo") and GameData.special_mult() > d0 and not GameData.forge_gear("arco_longo"), "arco forjado uma vez e em uso")
+	GameData.forge_gear("arco_osso")
+	_check(GameData.wears("arco_osso") and not GameData.wears("arco_longo"), "só um arco em uso")
+	GameData.forge_gear("capa_cinza")
+	GameData.power = "corda"
+	GameData.save_game()
+	GameData.gear = {}
+	GameData.pet = 0
+	GameData.load_game()
+	_check(GameData.pet == 3 and GameData.wears("capa_cinza") and GameData.power_id() == "corda", "lobo, peças e poder ficam salvos")
+	await _wait(0.6)
+	# janelas de todas as fases
+	GameData.unlocked = 50
+	main.goto_map({})
+	await _wait_screen(MapScreen)
+	for n in range(16, 51):
+		main.current._open_stage(n)
+		main.current._details(n)
+		await get_tree().process_frame
+		main.current._close_popup()
+		main.current.get_child(main.current.get_child_count() - 1).queue_free()
+	_check(true, "janelas das fases 16 a 50 abrem")
+	# cada fase nova começa e aceita jogadas
+	for n in [24, 28, 36, 39, 40, 43, 49]:
+		GameData.lives = 5
+		GameData.hp = GameData.max_hp()
+		main.goto_battle(n)
+		await _wait_screen(Battle, 8.0)
+		var b = main.current
+		await _espera(func(): return b.intro_done)
+		if n == 36:
+			_check(b.board.casas_tocha().size() == 3, "3 tochas no tabuleiro")
+			var hp0 := float(b.enemy.hp_cur)
+			for c in b.board.casas_tocha():
+				b.board._acende(c)
+			_check(b.board.tochas_apagadas() == 0, "todas as tochas acesas")
+			await b._fim_da_jogada()
+			_check(float(b.enemy.hp_cur) < hp0 and b.board.tochas_apagadas() == 3 and b._tochas_ok, "tochas atiram fogo e apagam")
+		if n == 43:
+			var c0: int = b.board.cipo_left()
+			_check(c0 >= 6, "cipós no começo (%d)" % c0)
+			b.board.cortou = false
+			await b._fim_da_jogada()
+			_check(b.board.cipo_left() == c0 + 1, "sem corte, um cipó cresce")
+		if n == 40:
+			_check(b.lobo != null, "lobo aparece na fase 40")
+			var h0 := float(b.enemy.hp_cur)
+			await b._morde()
+			_check(float(b.enemy.hp_cur) < h0, "mordida causa dano")
+			b.meter = 1.0
+			var cd: int = b.countdown
+			b._on_skill()
+			await _wait(2.0)
+			_check(b.countdown == cd + 2, "Flecha de Corda atrasa 2 turnos")
+		if n == 28:
+			_check(b.hooks.filter_damage(100.0, false) == 50.0 and b.hooks.filter_damage(100.0, true) == 100.0 and b.hooks.filter_damage(100.0, false) == 100.0, "guarda alta: metade do dano até o Disparo quebrar")
+		for i in 2:
+			await _espera(func(): return not (b.board.busy or b.board.locked) or b.ended, 20.0)
+			if not b.ended:
+				b.board.auto_move()
+			await _wait(0.3)
+		_check(await _espera(func(): return not (b.board.busy or b.board.locked) or b.ended, 25.0), "fase %d: joga sem travar" % n)
+		b._quit_stage()
+		await _wait_screen(MapScreen)
+	# a Sombra
+	for k in ["x50", "w50"]:
+		GameData.seen_story.erase(k)
+	GameData.stars.erase("50")
+	GameData.lives = 5
+	main.goto_battle(50)
+	await _wait_screen(Battle, 8.0)
+	var s = main.current
+	await _espera(func(): return s.intro_done)
+	s._damage_enemy(99999.0, true)
+	_check(s._cena50 == 1 and not s.enemy.get("dead", false), "a Sombra não morre: a cena espera")
+	s._on_settled(0)
+	_check(await _passa_dialogos(190) >= 2, "conversas da Sombra e do despertar")
+	_check(GameData.seen_story.has("x50") and GameData.seen_story.has("w50"), "fim do beta marcado como visto")
+	_check(await _espera(func(): return _btn(main.current, "Ir para Alcor", true) != null), "fim do beta conta como vitória")
+	_check(GameData.act_done and GameData.stage_stars(50) > 0 and GameData.hp > 1.0, "fase 50 concluída, Arch de pé")
+	await _wait(2.5)
+	_press(main.current, "Ir para Alcor")
+	_check(await _wait_screen(City), "depois do fim, Alcor")
+	main.goto_map({})
+	_check(await _wait_screen(MapScreen), "mapa abre com o beta terminado")
+	GameData.settings.touch_qte = 0
 
 
 ## No começo só existe o match-3; cada fase libera uma novidade.

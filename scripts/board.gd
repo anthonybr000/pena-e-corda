@@ -11,6 +11,8 @@ signal hitstop(duration: float)
 signal ice_cracked(pos: Vector2, broken: bool)
 signal collected(pos: Vector2)
 signal shuffled
+signal tocha_acesa(pos: Vector2, faltam: int)
+signal cipo_cortado(pos: Vector2)
 signal flash(color: Color, alpha: float)
 ## evento de "juice" (nome da tabela Juice, nível, posição no espaço do fx, direção do tremor)
 signal juice(ev: String, level: int, pos: Vector2, dir: Vector2)
@@ -22,6 +24,8 @@ const Art = preload("res://scripts/art.gd")
 const UiKit = preload("res://scripts/ui_kit.gd")
 const COMBO_COLS := [Color.WHITE, Color.WHITE, Color("bff0ff"), Color("ffe58a"), Color("ffb347"), Color("ff7ad9"), Color("c08cff"), Color("ff5a5a")]
 const COLLECT := 9
+const TOCHA := 10
+const CIPO := 3
 const SP_NONE := 0
 const SP_LINE_H := 1
 const SP_LINE_V := 2
@@ -48,6 +52,9 @@ var dragging := false
 var collect_to_spawn := 0
 var collect_on_board := 0
 var ice_total := 0
+var tochas := 0             # quantas tochas a fase tem
+var cipos := 0              # cipós no começo (0 = a fase não tem)
+var cortou := false         # algum cipó foi cortado nesta jogada
 var rng := RandomNumberGenerator.new()
 var _pop_seq := 0
 var _time := 0.0
@@ -221,7 +228,7 @@ func _k(x: int, y: int) -> int:
 	if x < 0 or y < 0 or x >= W or y >= H:
 		return -1
 	var p = grid[x][y]
-	if p == null or p.kind == COLLECT:
+	if p == null or p.kind >= COLLECT:
 		return -1
 	return p.kind
 
@@ -254,6 +261,7 @@ func _fill_initial(ice_count: int) -> void:
 		var c: Vector2i = cand[i]
 		grid[c.x][c.y].set_ice(2 if rng.randf() < 0.35 else 1)
 		ice_total += 1
+	_poe_lugar(cand.slice(ice_count))
 	if find_moves().is_empty():
 		for c in cand.slice(0, ice_count):
 			grid[c.x][c.y].set_ice(0)
@@ -268,13 +276,148 @@ func _fill_initial(ice_count: int) -> void:
 	_intro_drop()
 
 
+## Tochas (espalhadas, nunca na borda de cima nem coladas) e cipós (em moitas) do lugar.
+func _poe_lugar(livres: Array) -> void:
+	var postas := []
+	for c in livres:
+		if postas.size() >= tochas:
+			break
+		if c.y < 2 or c.y > H - 2 or postas.any(func(o): return _dist(o, c) < 2.5):
+			continue
+		grid[c.x][c.y].set_kind(TOCHA)
+		postas.append(c)
+	tochas = postas.size()
+	if cipos <= 0:
+		return
+	var moitas := livres.filter(func(c): return c.y >= H - 4 and not postas.has(c)).slice(0, 2)
+	var n := 0
+	for c in moitas:
+		if grid[c.x][c.y].kind < COLLECT:
+			grid[c.x][c.y].set_ice(CIPO)
+			n += 1
+	while n < cipos and _espalha(false):
+		n += 1
+
+
+func _casas_cipo() -> Array:
+	var out := []
+	for x in W:
+		for y in H:
+			var p = grid[x][y]
+			if p != null and p.ice == CIPO:
+				out.append(Vector2i(x, y))
+	return out
+
+
+func cipo_left() -> int:
+	return _casas_cipo().size()
+
+
+## Um cipó toma uma peça comum vizinha. Devolve se cresceu.
+func _espalha(efeito := true) -> bool:
+	var cand := []
+	for c in _casas_cipo():
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + d
+			if _valid(n):
+				var p = grid[n.x][n.y]
+				if p != null and p.kind < COLLECT and p.ice == 0 and p.special == SP_NONE:
+					cand.append(n)
+	if cand.is_empty():
+		return false
+	var alvo: Vector2i = cand[rng.randi() % cand.size()]
+	prende(alvo, efeito)
+	return true
+
+
+## Prende a peça com cipó (crescimento no brejo ou a rede do Armadilheiro).
+func prende(c: Vector2i, efeito := true) -> void:
+	var p = grid[c.x][c.y]
+	if p == null:
+		return
+	p.set_ice(CIPO)
+	if efeito:
+		p.kill_anim()
+		p.scale = Vector2(0.7, 0.7)
+		p.anim = p.create_tween()
+		p.anim.tween_property(p, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+		fx.feathers(wpos(c), Color("7cd048"), 5, 200, 10, 0.8, "folha")
+		Sfx.play("whoosh", 1.3, -8.0)
+
+
+## Peças comuns soltas, embaralhadas (alvos da rede).
+func soltas() -> Array:
+	var out := []
+	for x in W:
+		for y in H:
+			var p = grid[x][y]
+			if p != null and p.kind < COLLECT and p.ice == 0 and p.special == SP_NONE:
+				out.append(Vector2i(x, y))
+	out.shuffle()
+	return out
+
+
+## Fim da jogada no brejo: se nenhum cipó foi cortado, um cresce (até 14).
+func cresce_cipo() -> bool:
+	var n := cipo_left()
+	return cipos > 0 and not cortou and n > 0 and n < 14 and _espalha()
+
+
+func casas_tocha() -> Array:
+	var out := []
+	for x in W:
+		for y in H:
+			var p = grid[x][y]
+			if p != null and p.kind == TOCHA:
+				out.append(Vector2i(x, y))
+	return out
+
+
+func tochas_apagadas() -> int:
+	return casas_tocha().filter(func(c): return not grid[c.x][c.y].acesa).size()
+
+
+func apaga_tochas() -> void:
+	for c in casas_tocha():
+		var p = grid[c.x][c.y]
+		p.acesa = false
+		p.queue_redraw()
+		fx.dust(wpos(c) + Vector2(0, -cell * 0.3), 3, cell * 0.3, cell * 0.3, 0.6, Color(0.4, 0.4, 0.45, 0.5), 60)
+
+
+func _acende(c: Vector2i) -> void:
+	var p = grid[c.x][c.y]
+	if p == null or p.kind != TOCHA or p.acesa:
+		return
+	p.acesa = true
+	p.kill_anim()
+	p.scale = Vector2(1.35, 1.35)
+	p.anim = p.create_tween()
+	p.anim.tween_property(p, "scale", Vector2.ONE, 0.5).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+	p.queue_redraw()
+	var pos := wpos(c)
+	fx.glow_flash(pos, Color(1, 0.72, 0.32), cell * 1.7, 0.3)
+	fx.sparks(pos, Color(1, 0.75, 0.35), 12, 560, 0.4, Vector2(0, -1), 1.2)
+	Sfx.play("fuse", 1.3, -4.0)
+	# o calor racha o gelo em volta
+	for dx in range(-1, 2):
+		for dy in range(-1, 2):
+			var n := c + Vector2i(dx, dy)
+			if _valid(n):
+				var q = grid[n.x][n.y]
+				if q != null and q.ice > 0 and q.ice < CIPO:
+					q.ice -= 1
+					_ice_fx(q, q.ice)
+	tocha_acesa.emit(pos, tochas_apagadas())
+
+
 func _randomize_kinds(only_normal: bool) -> void:
 	for x in W:
 		for y in H:
 			var p = grid[x][y]
 			if p == null:
 				continue
-			if only_normal and (p.special != SP_NONE or p.kind == COLLECT or p.ice > 0):
+			if only_normal and (p.special != SP_NONE or p.kind >= COLLECT or p.ice > 0):
 				continue
 			var options := kinds.duplicate()
 			if x >= 2 and _k(x - 1, y) == _k(x - 2, y):
@@ -344,7 +487,7 @@ func _score_at(c: Vector2i) -> int:
 
 func _movable(c: Vector2i) -> bool:
 	var p = grid[c.x][c.y]
-	return p != null and p.ice == 0
+	return p != null and p.ice == 0 and p.kind != TOCHA
 
 
 func find_moves() -> Array:
@@ -627,17 +770,18 @@ func try_swap(a: Vector2i, b: Vector2i) -> void:
 		return
 	_clear_hint()
 	idle_t = 0.0
-	if pa.ice > 0 or pb.ice > 0:
-		var frozen = pa if pa.ice > 0 else pb
+	if not _movable(a) or not _movable(b):
+		var frozen = pa if not _movable(a) else pb
 		frozen.kill_anim()
 		frozen.anim = frozen.create_tween()
 		for i in 3:
 			frozen.anim.tween_property(frozen, "rotation", 0.12, 0.04)
 			frozen.anim.tween_property(frozen, "rotation", -0.12, 0.04)
 		frozen.anim.tween_property(frozen, "rotation", 0.0, 0.04)
-		Sfx.play("ice", 0.7, -6.0)
+		Sfx.play("ice" if frozen.ice in [1, 2] else "nope", 0.7, -6.0)
 		return
 	busy = true
+	cortou = false
 	Sfx.play("swap", randf_range(0.95, 1.1))
 	_swap_grid(a, b)
 	if (pa.special == SP_NONE or pb.special == SP_NONE) and find_groups().is_empty():
@@ -779,7 +923,9 @@ func _process_wave(groups: Array, swapped: Array) -> void:
 	for c in match_cells:
 		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
 			var n: Vector2i = c + d
-			if _valid(n) and grid[n.x][n.y] != null and grid[n.x][n.y].ice > 0 and not clear.has(n):
+			if not _valid(n) or grid[n.x][n.y] == null or clear.has(n):
+				continue
+			if grid[n.x][n.y].ice > 0 or grid[n.x][n.y].kind == TOCHA:
 				clear[n] = 0.05
 	var fired := _expand_chain(clear, protect)
 	# intensidade da onda: o maior entre a forma e o nível da cascata
@@ -959,6 +1105,14 @@ func _execute(clear: Dictionary, fired: Array, creates: Array, converge: Array, 
 		if p == null or p.kind == COLLECT:
 			continue
 		var d := float(clear[c]) + pre
+		if p.kind == TOCHA:
+			_after(d, _acende.bind(c))
+			continue
+		if p.ice == CIPO:
+			p.ice = 0
+			cortou = true
+			_after(d, _cipo_fx.bind(p))
+			continue
 		if p.ice > 0:
 			p.ice -= 1
 			_after(d, _ice_fx.bind(p, p.ice))
@@ -1013,6 +1167,19 @@ func _ice_fx(p: Node2D, still: int) -> void:
 	tw.tween_callback(func(): p.flash_col = Color.WHITE)
 	Sfx.play("ice", randf_range(0.9, 1.2), -2.0, 0.03)
 	ice_cracked.emit(pos, still == 0)
+
+
+func _cipo_fx(p: Node2D) -> void:
+	if not is_instance_valid(p):
+		return
+	p.queue_redraw()
+	var pos := fx.to_local(p.global_position)
+	fx.feathers(pos, Color("7cd048"), 7, 320, 12, 0.9, "folha")
+	fx.shards(pos, Color("4f9a3a"), 7, 380, 9, 0.5)
+	var tw = p.create_tween()
+	tw.tween_method(_treme.bind(p, cpos(p.cell)), 1.0, 0.0, 0.22)
+	Sfx.play("slash", 1.5, -8.0, 0.03)
+	cipo_cortado.emit(pos)
 
 
 func _treme(k: float, p: Node2D, casa: Vector2) -> void:
@@ -1334,7 +1501,7 @@ func ice_left() -> int:
 	var n := 0
 	for x in W:
 		for y in H:
-			if grid[x][y] != null and grid[x][y].ice > 0:
+			if grid[x][y] != null and grid[x][y].ice > 0 and grid[x][y].ice < CIPO:
 				n += 1
 	return n
 
@@ -1355,7 +1522,7 @@ func finale_blast(n: int) -> float:
 	for x in W:
 		for y in H:
 			var p = grid[x][y]
-			if p == null or p.kind == COLLECT or p.ice > 0:
+			if p == null or p.kind >= COLLECT or p.ice > 0:
 				continue
 			if p.special != SP_NONE:
 				specials.append(Vector2i(x, y))
@@ -1396,7 +1563,7 @@ func _finale_hit(c: Vector2i, i: int) -> void:
 	var pos := wpos(c)
 	var col := Color(1, 0.85, 0.45)
 	if p != null and is_instance_valid(p):
-		col = GameData.KIND_COLORS[p.kind] if p.kind != COLLECT else col
+		col = GameData.KIND_COLORS[p.kind] if p.kind < COLLECT else col
 		p.kill_anim()
 		p.flash = 1.0
 		p.anim = p.create_tween()

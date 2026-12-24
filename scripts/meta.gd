@@ -68,8 +68,14 @@ const QUESTS := [
 	{"key": "bolota", "goal": 6, "text": "Leve %d Bolotas Douradas ao fundo", "rew": {"b_isca": 1, "coins": 30}},
 	{"key": "k_lobo_jovem", "goal": 5, "text": "Espante %d Lobos Jovens", "rew": {"presa": 2, "coins": 40}},
 	{"key": "craft", "goal": 3, "text": "Fabrique %d itens na Oficina", "rew": {"la": 2, "coins": 50}},
+	{"key": "k_batedor", "goal": 4, "text": "Espante %d Batedores", "rew": {"ferro": 3, "coins": 40}},
+	{"key": "tocha", "goal": 8, "text": "Acenda %d tochas", "rew": {"mel": 2, "coins": 50}},
+	{"key": "k_goblin", "goal": 3, "text": "Espante %d Goblins", "rew": {"ferro": 4}},
+	{"key": "cipo", "goal": 15, "text": "Corte %d cipós", "rew": {"erva_lua": 2, "coins": 50}},
 	{"key": "streak3", "goal": 1, "text": "Vença 3 fases seguidas (%d vez)", "rew": {"b_perf": 1, "coins": 40}},
 ]
+
+const QUEST_AT := {"k_batedor": 24, "tocha": 37, "k_goblin": 39, "cipo": 42}
 
 # ---------------- baús de progresso (ordem fixa, um a cada CHEST_STEP estrelas) ----------------
 const CHEST_STEP := 6
@@ -82,6 +88,18 @@ const CHESTS := [
 	{"coins": 80, "corda_ref": 1, "penas": 3},
 	{"coins": 100, "b_isca": 1, "couro_cur": 1},
 	{"coins": 100, "presa": 3, "b_perf": 1},
+	{"coins": 120, "la": 4, "bolota": 3},
+	{"coins": 120, "corda_ref": 2, "b_cha": 1},
+	{"coins": 140, "couro_cur": 2, "ferro": 2},
+	{"coins": 140, "b_perf": 2, "penas": 5},
+	{"coins": 160, "manta": 2, "ferro": 3},
+	{"coins": 160, "presa": 5, "b_capa": 1},
+	{"coins": 180, "mel": 2, "ferro": 4},
+	{"coins": 200, "corda_arq": 1, "b_isca": 2},
+	{"coins": 200, "erva_lua": 2, "mel": 2},
+	{"coins": 240, "ferro": 5, "b_perf": 2},
+	{"coins": 240, "concha": 4, "manta": 2},
+	{"coins": 300, "erva_lua": 3, "concha": 5},
 ]
 
 const STREAK_STEP := 3
@@ -237,6 +255,9 @@ static func fill_quests() -> void:
 	while GameData.quests.size() < quest_slots():
 		var idx := GameData.quest_next
 		GameData.quest_next += 1
+		# pedidos de lugares que ainda não foram alcançados ficam para a próxima volta
+		if GameData.unlocked < int(QUEST_AT.get(QUESTS[idx % QUESTS.size()]["key"], 1)):
+			continue
 		var key: String = QUESTS[idx % QUESTS.size()]["key"]
 		GameData.quests.append({"q": idx, "base": int(GameData.counters.get(key, 0))})
 
@@ -381,8 +402,25 @@ static func village_alert() -> String:
 				return "obra"
 	if Unlocks.has("vila"):
 		for u in GameData.UPGRADES:
-			if GameData.upg(u.id) < int(u.max) and GameData.can_afford(GameData.upgrade_cost(u)):
+			if GameData.upg(u.id) < GameData.VILA_MAX and GameData.can_afford(GameData.upgrade_cost(u)):
 				return "melhoria"
+	return ""
+
+
+## Algo a fazer em Alcor? Lobo para curar ou evoluir, aula ou peça da Forja ao alcance.
+static func city_alert() -> String:
+	if not GameData.alcor():
+		return ""
+	var pn := GameData.pet_next()
+	if not pn.is_empty() and GameData.can_afford(pn["cost"]):
+		return "lobo"
+	if Unlocks.has("forja"):
+		for g in GameData.GEAR:
+			if not GameData.gear.has(g["id"]) and GameData.can_afford(g["cost"]):
+				return "forja"
+	for u in GameData.UPGRADES:
+		if GameData.upg(u.id) >= GameData.VILA_MAX and GameData.upg(u.id) < GameData.upg_cap() and GameData.can_afford(GameData.upgrade_cost(u)):
+			return "treino"
 	return ""
 
 
@@ -409,8 +447,18 @@ static func auto_step(next_stage: int) -> void:
 		if not nl.is_empty():
 			_auto_craft_for(nl["cost"])
 	for u in GameData.UPGRADES:
-		if GameData.upg(u.id) < int(u.max):
+		if GameData.upg(u.id) < GameData.upg_cap():
 			_auto_craft_for(GameData.upgrade_cost(u))
+	# Alcor: primeiro o lobo, depois um arco e uma capa
+	if GameData.alcor():
+		GameData.pet_up()
+		if GameData.pet > 0:
+			for id in ["arco_longo", "capa_cinza", "arco_osso", "capa_mar"]:
+				var gd := GameData.gear_def(id)
+				if Unlocks.has("forja") and not GameData.gear.has(id) and GameData.coins > int(gd["cost"]["coins"]) * 2:
+					_auto_craft_for(gd["cost"])
+					GameData.forge_gear(id)
+		GameData.gear_on["arco"] = "arco_osso" if GameData.gear.has("arco_osso") and next_stage % 10 == 0 else ("arco_longo" if GameData.gear.has("arco_longo") else "")
 	# consumível só para a fase difícil
 	if next_stage >= 1 and next_stage <= GameData.stages.size() and bool(GameData.stage(next_stage)["hard"]):
 		for k in ["b_perf", "b_capa", "b_cha", "b_isca"]:

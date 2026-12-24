@@ -23,6 +23,8 @@ func _ready() -> void:
 	b.board.cascade.connect(_on_cascade)
 	b.board.ice_cracked.connect(_on_ice)
 	b.board.collected.connect(_on_collect)
+	b.board.tocha_acesa.connect(func(_p, _f): GameData.count("tocha"))
+	b.board.cipo_cortado.connect(func(_p): GameData.count("cipo"))
 	_apply_start()
 
 
@@ -35,6 +37,8 @@ func _apply_start() -> void:
 	var meter0 := GameData.start_meter()
 	if meter0 > 0.0:
 		b.meter = maxf(b.meter, meter0)
+	if GameData.wears("capa_cinza"):
+		b.block = maxf(b.block, 20.0)
 	match booster:
 		"b_perf":
 			start_specials += 1
@@ -44,7 +48,7 @@ func _apply_start() -> void:
 			GameData.hp = minf(GameData.max_hp(), GameData.hp + heal)
 			notes.append(tr("Chá de Bolota: +%d de saúde") % int(heal))
 		"b_capa":
-			b.block = maxf(b.block, 30.0)
+			b.block += 30.0
 			notes.append("Capa de Lã: +30 de escudo")
 		"b_isca":
 			b.countdown += 2
@@ -66,7 +70,7 @@ func _place_specials(k: int) -> void:
 	for x in board.W:
 		for y in board.H:
 			var p = board.grid[x][y]
-			if p != null and p.kind != 9 and p.ice == 0 and p.special == 0:
+			if p != null and p.kind < 9 and p.ice == 0 and p.special == 0:
 				cand.append(p)
 	cand.shuffle()
 	for i in mini(k, cand.size()):
@@ -108,9 +112,9 @@ func attack_damage() -> float:
 func qte_id() -> String:
 	var id := str(b.enemy.get("id", "coelho"))
 	if ability() == "investida":
-		return "investida" if _charge_next() else "javali"
+		return "investida" if _charge_next() else ("javali" if id.begins_with("javali") else id)
 	if bool(b.enemy.get("phase2", false)):
-		return "alfa_furia"
+		return "alfa_furia" if id == "lobo_alfa" else id + "_furia"
 	return id
 
 
@@ -136,7 +140,16 @@ func preview() -> Dictionary:
 			txt = (tr("Rouba %d moedas") % k) if k > 0 else "Rouba moedas ao bicar"
 		"uivo":
 			txt = tr("Uivo +%d%%") % int(round(HOWL_STEP * 100 * int(e.get("fury", 0)))) if int(e.get("fury", 0)) > 0 else "Uiva ao atacar"
-		"fases":
+		"rede":
+			txt = "Prende 2 peças"
+		"perfura":
+			txt = "Ignora metade do escudo"
+		"guarda":
+			txt = "Guarda alta: metade do dano" if float(e.get("guard", 0.0)) > 0.0 else "Guarda quebrada"
+			warn = float(e.get("guard", 0.0)) > 0.0
+		"lingua":
+			txt = "Engole carga do arco"
+		"fases", "furia":
 			txt = "ENFURECIDO" if bool(e.get("phase2", false)) else "Se enfurece com metade da saúde"
 			warn = bool(e.get("phase2", false))
 	return {"text": txt, "dmg": int(attack_damage()), "ability": ability(), "warn": warn}
@@ -170,7 +183,7 @@ func after_attack() -> void:
 			var k := _steal_amount()
 			if k > 0:
 				b.coins_gained -= k
-				b.fx.text(b._ctrl_pos(b.coin_icon) + Vector2(80, 10), tr("-%d (Corvo!)") % k, Color("ff8a7a"), 28, 1.2)
+				b.fx.text(b._ctrl_pos(b.coin_icon) + Vector2(80, 10), tr("-%d moedas!") % k, Color("ff8a7a"), 28, 1.2)
 				b.coin_icon.bump()
 				Sfx.play("coin", 0.6, -4.0)
 		"uivo":
@@ -178,7 +191,50 @@ func after_attack() -> void:
 				e["fury"] = int(e.get("fury", 0)) + 1
 				b.fx.text(top, tr("Auuu! +%d%% ataque") % int(round(HOWL_STEP * 100 * int(e["fury"]))), Color("ffb08a"), 30, 1.2)
 				Sfx.play("roar", 1.3, -6.0)
+		"rede":
+			var presas: Array = b.board.soltas().slice(0, 2)
+			for c in presas:
+				b.board.prende(c)
+			if not presas.is_empty():
+				b.fx.text(b._board_top() + Vector2(0, 70), "Rede! 2 peças presas", Color("c4f0a0"), 30, 1.3)
+			if b.board.find_moves().is_empty():
+				b.board._shuffle()
+		"lingua":
+			if b.meter > 0.02:
+				b.meter = maxf(0.0, b.meter - 0.25)
+				b.fx.text(b._ctrl_pos(b.skill_btn) + Vector2(0, -110), "Engoliu a carga!", Color("e0b0ff"), 28, 1.2)
+				Sfx.play("whoosh", 0.7)
 	b._update_ui()
+
+
+## A Flecha de Corda desfaz a investida que estava pronta.
+func cancela_investida() -> void:
+	if _charge_next():
+		b.enemy["ab_n"] = int(b.enemy.get("ab_n", 0)) + 1
+
+
+## Dano que realmente entra: esquiva, guarda alta e arco contra chefes.
+func filter_damage(v: float, big: bool) -> float:
+	var e: Dictionary = b.enemy
+	v *= damage_mult(big)
+	if bool(e.get("boss", false)) and GameData.wears("arco_osso"):
+		v *= 1.25
+	var g := float(e.get("guard", 0.0))
+	if g > 0.0:
+		if big:
+			g = 0.0
+		else:
+			v *= 0.5
+			g = maxf(0.0, g - v)
+		e["guard"] = g
+		if g <= 0.0:
+			var p: Vector2 = b._enemy_hit_pos()
+			b.fx.text(p + Vector2(0, -170), "Guarda quebrada!", Color("cfe2ff"), 38, 1.4)
+			b.fx.shards(p, Color("c8d6ec"), 22, 620, 13, 0.8)
+			b.add_shake(8.0)
+			Sfx.play("shield_break")
+			b._update_ui()
+	return v
 
 
 ## Multiplicador do dano causado ao inimigo (esquiva da Raposa).
@@ -194,7 +250,7 @@ func damage_mult(big: bool) -> float:
 ## Depois de o inimigo levar dano (fase do Lobo Alfa).
 func on_enemy_damaged() -> void:
 	var e: Dictionary = b.enemy
-	if ability() != "fases" or bool(e.get("phase2", false)) or e.get("dead", false):
+	if not ability() in ["fases", "furia"] or bool(e.get("phase2", false)) or e.get("dead", false):
 		return
 	if float(e["hp_cur"]) <= float(e["hp"]) * 0.5 and float(e["hp_cur"]) > 0.0:
 		e["phase2"] = true

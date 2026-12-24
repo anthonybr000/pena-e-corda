@@ -7,7 +7,6 @@ const RewardShow = preload("res://scripts/reward_show.gd")
 const ItemInfo = preload("res://scripts/item_info.gd")
 const Widgets = preload("res://scripts/widgets.gd")
 const Fx = preload("res://scripts/fx.gd")
-const Dialog = preload("res://scripts/dialog.gd")
 const Actor = preload("res://scripts/actor.gd")
 const Meta = preload("res://scripts/meta.gd")
 const Unlocks = preload("res://scripts/unlocks.gd")
@@ -15,8 +14,10 @@ const Guide = preload("res://scripts/guide.gd")
 const Lives = preload("res://scripts/lives.gd")
 const Art = preload("res://scripts/art.gd")
 
-const REGION_NAMES := ["Pedravale", "Bosque das Bétulas", "Colina dos Uivos"]
+## Marcos desenhados ao lado da trilha: fase -> [desenho, altura]
+const MARCOS := {35: ["m_castelo", 262.0], 40: ["m_ponte", 118.0], 47: ["m_barco", 130.0], 50: ["m_farol", 330.0]}
 const Lay = preload("res://scripts/lay.gd")
+const N_REG := 8
 const STEP := 172.0        # distância vertical entre fases
 const NODE_S := 1.45       # escala do desenho dos nós
 const HEAD_H := 104.0
@@ -134,10 +135,7 @@ func _ready() -> void:
 	Sfx.play_music("calm")
 	if unl > 0:
 		_animate_unlock(unl)
-	if params.get("story", "") == "end":
-		_show_story("end")
-	else:
-		_arrive(unl, cur)
+	_arrive(unl, cur)
 
 
 ## Chegada ao mapa, em ordem: bandeira da região, novidades e, se for o caso, a janela da próxima fase.
@@ -292,25 +290,25 @@ func _band_poly(y0: float, y1: float, phase: float, tom: Color, tx) -> void:
 
 ## Fronteira (y) entre a região r e a de baixo; a região 2 vai até o alto do mapa.
 func _region_top(r: int) -> float:
-	var last := (r + 1) * 10 - 1
+	var last: int = int(GameData.REGION_END[r]) - 1
 	if last + 1 >= nodes.size():
 		return -40.0
 	return (nodes[last].y + nodes[last + 1].y) * 0.5
 
 
 func _region_at(y: float) -> int:
-	for r in 2:
+	for r in N_REG - 1:
 		if y > _region_top(r):
 			return r
-	return 2
+	return N_REG - 1
 
 
 ## Parte parada do mapa: chão de cada região com textura e borda ondulada.
 func _draw_ground() -> void:
-	for r in [2, 1, 0]:
+	for r in range(N_REG - 1, -1, -1):
 		var y0 := _region_top(r)
 		var y1: float = map_h + 40.0 if r == 0 else _region_top(r - 1) + 60.0
-		if r < 2:
+		if r < N_REG - 1:
 			_band_poly(y0 - 12.0, y1, r * 1.7, Color(0, 0, 0, 0.16), null)
 		_band_poly(y0, y1, r * 1.7, Color.WHITE, Art.tex("chao%d" % r))
 
@@ -324,8 +322,13 @@ func _draw_trees() -> void:
 	var tipos := [
 		[["v_arvore", 150.0], ["v_moita", 78.0], ["v_arvore", 176.0], ["v_flores", 60.0], ["v_moita", 92.0], ["v_pedra", 56.0]],
 		[["v_betula", 150.0], ["v_betula", 180.0], ["v_betula", 128.0], ["v_pedra", 54.0]],
-		[["v_pinheiro", 160.0], ["v_pinheiro", 196.0], ["v_pinheiro", 132.0], ["v_pedra", 60.0]]]
-	for i in 420:
+		[["v_pinheiro", 160.0], ["v_pinheiro", 196.0], ["v_pinheiro", 132.0], ["v_pedra", 60.0]],
+		[["v_arvore", 190.0], ["v_arvore", 210.0], ["v_pinheiro", 200.0], ["m_cogu", 62.0], ["v_moita", 84.0]],
+		[["v_moita", 74.0], ["v_flores", 58.0], ["v_arvore", 146.0], ["v_flores", 64.0], ["v_betula", 150.0]],
+		[["m_rocha", 74.0], ["m_rocha", 100.0], ["m_seca", 140.0], ["v_pinheiro", 150.0], ["m_rocha", 58.0]],
+		[["m_junco", 92.0], ["m_junco", 110.0], ["m_seca", 156.0], ["v_moita", 74.0], ["m_junco", 84.0]],
+		[["m_palmeira", 170.0], ["m_palmeira", 200.0], ["v_pedra", 54.0], ["m_junco", 70.0]]]
+	for i in int(420 * map_h / 5600.0):
 		var p := Vector2(rng.randf_range(-10, 910), rng.randf_range(60, map_h))
 		var row := _region_at(p.y - 20.0)
 		var tp: Array = tipos[row][rng.randi() % tipos[row].size()]
@@ -336,7 +339,7 @@ func _draw_trees() -> void:
 			if absf(p.x - q.x) < 74.0 + alt * 0.24 and q.y < p.y + 74.0 and q.y > p.y - alt - 58.0:
 				perto = true
 				break
-		if perto or _in_sign(p) or _in_sign(p - Vector2(0, alt * 0.6)):
+		if perto or _in_sign(p) or _in_sign(p - Vector2(0, alt * 0.6)) or _no_marco(p, alt):
 			continue
 		var junto := false
 		for o in itens:
@@ -347,7 +350,11 @@ func _draw_trees() -> void:
 			continue
 		itens.append([p, tp[0], alt, rng.randf() < 0.5])
 	itens.sort_custom(func(a, b): return a[0].y < b[0].y)
-	var tons := [Color.WHITE, Color.WHITE, Color(0.62, 0.66, 0.92)]
+	for k in MARCOS:
+		var mk: Array = MARCOS[k]
+		itens.append([_marco_pos(k), mk[0], mk[1], false])
+	itens.sort_custom(func(a, b): return a[0].y < b[0].y)
+	var tons := [Color.WHITE, Color.WHITE, Color(0.62, 0.66, 0.92), Color(0.66, 0.84, 0.72), Color(1.0, 0.98, 0.9), Color.WHITE, Color(0.78, 0.86, 0.74), Color.WHITE]
 	for o in itens:
 		var tx := Art.tex(o[1])
 		if tx == null:
@@ -360,8 +367,24 @@ func _draw_trees() -> void:
 		d.draw_set_transform(p, 0.0, Vector2(-1.0 if o[3] else 1.0, 1.0))
 		d.draw_texture_rect(tx, Rect2(-w * 0.5, -h + h * 0.04, w, h), false, tons[_region_at(p.y - 20.0)])
 	d.draw_set_transform(Vector2.ZERO)
-	for r in 3:
-		_draw_sign(_sign_rect(r), REGION_NAMES[r], r)
+	for r in N_REG:
+		_draw_sign(_sign_rect(r), str(GameData.REGION_INTRO[r]["title"]), r)
+
+
+## Marco no lado livre da trilha, na altura da fase k.
+func _marco_pos(k: int) -> Vector2:
+	var p: Vector2 = nodes[k - 1]
+	var w: float = MARCOS[k][1] * (Art.tex(MARCOS[k][0]).get_width() / float(Art.tex(MARCOS[k][0]).get_height())) if Art.tex(MARCOS[k][0]) else 200.0
+	var x := p.x + 150.0 + w * 0.5 if p.x < Lay.CX else p.x - 150.0 - w * 0.5
+	return Vector2(clampf(x, w * 0.36, 900.0 - w * 0.36), p.y + (108.0 if k == 35 else 40.0))
+
+
+func _no_marco(p: Vector2, alt: float) -> bool:
+	for k in MARCOS:
+		var m := _marco_pos(k)
+		if absf(p.x - m.x) < float(MARCOS[k][1]) * 0.62 + 40.0 and p.y > m.y - float(MARCOS[k][1]) and p.y - alt < m.y + 20.0:
+			return true
+	return false
 
 
 func _draw_map() -> void:
@@ -387,13 +410,13 @@ func _draw_map() -> void:
 
 
 func _sign_rect(r: int) -> Rect2:
-	var w := bold.get_string_size(tr(REGION_NAMES[r]), HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x + 52.0
-	var p: Vector2 = nodes[mini(r * 10, nodes.size() - 1)]
+	var w := bold.get_string_size(tr(str(GameData.REGION_INTRO[r]["title"])), HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x + 52.0
+	var p: Vector2 = nodes[0 if r == 0 else mini(int(GameData.REGION_END[r - 1]), nodes.size() - 1)]
 	return Rect2(900.0 - 26.0 - w if p.x < Lay.CX else 26.0, p.y + 34.0, w, 60)
 
 
 func _in_sign(p: Vector2) -> bool:
-	for r in 3:
+	for r in N_REG:
 		if _sign_rect(r).grow(30).has_point(p) or _sign_rect(r).grow(30).has_point(p + Vector2(0, -50)):
 			return true
 	return false
@@ -408,7 +431,7 @@ func _draw_sign(rc: Rect2, txt: String, r: int) -> void:
 	var pos := Vector2(rc.position.x + 26, rc.position.y + rc.size.y * 0.5 + 8)
 	d.draw_string_outline(bold, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 32, 8, Color("3a2110"))
 	d.draw_string(bold, pos, txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 32, Color("fff8e6"))
-	var region_done := GameData.unlocked > (r + 1) * 10 - (1 if r == 0 else 0) or GameData.act_done
+	var region_done := GameData.unlocked > int(GameData.REGION_END[r]) or GameData.act_done
 	if region_done:
 		d.draw_circle(Vector2(rc.end.x - 2, rc.position.y + 2), 11, Color("1d4413"))
 		d.draw_circle(Vector2(rc.end.x - 2, rc.position.y + 2), 9, Color("4c9a38"))
@@ -573,6 +596,11 @@ func _build_ui() -> void:
 		vila_btn.pressed.connect(func(): main.goto_village())
 		root.add_child(vila_btn)
 		vila_btn.get_meta("dot").set_text("!" if Meta.village_alert() != "" else "")
+	if Unlocks.has("alcor"):
+		var cb := _corner_button("c_quartel", "Alcor", Vector2(716, by - 164))
+		cb.pressed.connect(func(): main.goto_city())
+		root.add_child(cb)
+		cb.get_meta("dot").set_text("!" if Meta.city_alert() != "" else "")
 	var tm := Timer.new()
 	tm.wait_time = 0.5
 	tm.autostart = true
@@ -684,6 +712,9 @@ func _show_news(n: int) -> void:
 		if c["go"] == "vila":
 			main.goto_village()
 			return
+		if c["go"] == "cidade":
+			main.goto_city("forja" if key == "forja" else "treino")
+			return
 		if c["go"] == "bau" and Meta.chests_ready() > 0:
 			_open_bau()
 			return
@@ -785,7 +816,25 @@ func _open_stage(n: int) -> void:
 		obj.add_child(Widgets.chip(Widgets.IC_ICE, str(int(st.ice)), "", "", Color("cfeaff"), 25))
 	if int(st.collect) > 0:
 		obj.add_child(Widgets.chip(Widgets.IC_ACORN, str(int(st.collect)), "", "", UiKit.GOLD, 25))
+	for q in [["tochas", "ic_tocha", Color("ffd08a")], ["cipos", "ic_cipo", Color("c4f0a0")]]:
+		if int(st[q[0]]) > 0:
+			var ch := Widgets.chip(4, str(int(st[q[0]])), "", "", q[2], 25)
+			ch.icon_node.visible = false
+			var pic := Art.rect(q[1], Vector2(46, 46))
+			ch.icon_node.get_parent().add_child(pic)
+			ch.icon_node.get_parent().move_child(pic, 0)
+			obj.add_child(ch)
 	obj.visible = obj.get_child_count() > 0
+	# escolha do poder e aviso do lobo
+	if Unlocks.has("poder"):
+		v.add_child(_power_row())
+	if GameData.pet_fights(n):
+		var lr := UiKit.hbox(10)
+		lr.add_child(Art.rect("ui_pata", Vector2(52, 52)))
+		lr.add_child(UiKit.ink("Seu lobo luta ao seu lado!", 21, UiKit.P_ACTION, HORIZONTAL_ALIGNMENT_CENTER, true))
+		v.add_child(lr)
+	elif n == 40 and GameData.pet == 0:
+		v.add_child(UiKit.wrap(UiKit.ink("Dica: cure o filhote em Alcor antes desta luta. Ele ajuda!", 20, UiKit.P_LACK, HORIZONTAL_ALIGNMENT_CENTER, true), 640.0))
 	# consumível: um toque liga, outro desliga
 	if Unlocks.has("consumiveis") and not Meta.owned_boosters().is_empty():
 		v.add_child(_booster_row())
@@ -827,6 +876,31 @@ func _life_cost(pos: Vector2) -> Control:
 	var i := Art.rect("heart1", Vector2(48, 48))
 	h.add_child(i)
 	return h
+
+
+## Poder do arco: Disparo Certeiro ou Flecha de Corda.
+func _power_row() -> Control:
+	var row := UiKit.hbox(12)
+	for id: String in GameData.POWERS:
+		var d: Dictionary = GameData.POWERS[id]
+		var b := UiKit.button("", Vector2(318, 84), GameData.power_id() == id, 18)
+		var ic := Art.rect("eq_arco" if id == "mira" else str(d["icon"]), Vector2(70, 70))
+		b.add_child(ic)
+		ic.position = Vector2(10, 5)
+		var l := UiKit.label(str(d["name"]), 19, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true)
+		l.position = Vector2(80, 0)
+		l.size = Vector2(230, 78)
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		b.add_child(l)
+		b.pressed.connect(func():
+			GameData.power = id
+			GameData.save_game()
+			for o in row.get_children():
+				o.theme_type_variation = "Primary" if o == b else ""
+			UiKit.toast(popup, str(d["desc"]), b.get_global_rect().get_center() + Vector2(0, -76)))
+		row.add_child(b)
+	return row
 
 
 func _booster_row() -> Control:
@@ -951,22 +1025,6 @@ func _close_popup() -> void:
 		popup.get_parent().queue_free()
 		popup = null
 		popup_play = null
-
-
-func _show_story(key: String) -> void:
-	var layer := CanvasLayer.new()
-	layer.layer = 40
-	add_child(layer)
-	var dlg = Dialog.new()
-	dlg.setup(GameData.STORY[key])
-	layer.add_child(dlg)
-	await dlg.finished
-	layer.queue_free()
-	GameData.seen_story[key] = true
-	GameData.save_game()
-	if key == "end":
-		fx.text(Vector2(450, cam + Lay.h() * 0.5), "Obrigado por jogar o Ato 1!", UiKit.GOLD, 48, 3.0)
-		Sfx.play("win")
 
 
 # ---------------- bandeira de região (primeira vez) ----------------

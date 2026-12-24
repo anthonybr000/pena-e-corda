@@ -14,6 +14,9 @@ const STEPS := [
 	{"key": "colheita", "at": 8},    # repetir uma fase vencida na hora
 	{"key": "consumiveis", "at": 9}, # levar um consumível para a fase
 	{"key": "missoes", "at": 12},    # missões curtas
+	{"key": "alcor", "at": 36},      # a cidade: treinadores e curandeira
+	{"key": "poder", "at": 37},      # Flecha de Corda (Íris)
+	{"key": "forja", "at": 38},      # arcos e capas (Brígida)
 ]
 
 ## Cartões de novidade (só os que mudam alguma tela). go = para onde o botão leva.
@@ -23,6 +26,9 @@ const CARDS := {
 	"obras": {"title": "Reconstrua a Vila", "text": "Suas estrelas agora viram construções. Cada uma dá um bônus que vale para sempre.", "art": "v_oficina_1", "go": "vila"},
 	"colheita": {"title": "Colheita rápida", "text": "Venceu a fase? Toque nela de novo e pegue os itens na hora, sem jogar. Gasta 1 vida.", "art": "it_pelagem", "go": ""},
 	"missoes": {"title": "Missões de Oren", "text": "Pedidos curtos que se cumprem jogando. O prêmio espera na Vila.", "art": "ui_missao", "go": ""},
+	"alcor": {"title": "Alcor abriu os portões!", "text": "Os treinadores da cidade levam cada peça até o nível 10. E a Malva já está com o filhote.", "art": "c_quartel", "go": "cidade"},
+	"poder": {"title": "Novo poder: Flecha de Corda", "text": "Íris ensinou um disparo que prende o inimigo. Escolha o poder na janela de cada fase.", "art": "ui_corda", "go": ""},
+	"forja": {"title": "A Forja de Brígida", "text": "Arcos e capas com efeitos próprios. Só um de cada fica em uso: escolha o que combina com a fase.", "art": "c_forja", "go": "cidade"},
 }
 
 

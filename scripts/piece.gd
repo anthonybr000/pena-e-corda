@@ -6,6 +6,8 @@ extends Node2D
 
 const Art = preload("res://scripts/art.gd")
 const COLLECT := 9
+const TOCHA := 10           # não troca de lugar; acende com um conjunto ao lado
+const CIPO := 3             # valor de "ice" para a peça presa por cipó
 const SP_NONE := 0
 const SP_LINE_H := 1
 const SP_LINE_V := 2
@@ -13,11 +15,14 @@ const SP_BOMB := 3
 const CEL_BOLOTA := 20
 const CEL_GELO := 21
 const CEL_LUZ := 23
+const CEL_TOCHA := 21       # na metade de baixo: 21 apagada, 22 acesa, 23 cipó
+const CEL_CIPO := 23
 const SILHUETA := 1024      # deslocamento vertical das silhuetas no atlas
 
 var kind := 0
 var special := 0
-var ice := 0
+var ice := 0                 # 1-2 = gelo, 3 = cipó
+var acesa := false           # tocha
 var cell := Vector2i.ZERO
 var size := 86.0
 var anim: Tween
@@ -41,7 +46,7 @@ func _ready() -> void:
 
 
 func _update_process() -> void:
-	set_process(special != SP_NONE or kind == COLLECT)
+	set_process(special != SP_NONE or kind >= COLLECT)
 
 
 func set_special(s: int) -> void:
@@ -82,6 +87,9 @@ func kill_anim() -> void:
 
 func _draw() -> void:
 	var at := Art.tex("peca_atlas")
+	if kind == TOCHA:
+		_desenha_tocha(at)
+		return
 	if glow > 0.02:
 		var g := size * (1.5 + 0.5 * glow)
 		_cel(at, CEL_LUZ, Vector2.ZERO, g, Color((GameData.KIND_COLORS[kind] as Color).lightened(0.45) if kind != COLLECT else Color.WHITE, glow))
@@ -96,11 +104,26 @@ func _draw() -> void:
 			s *= 1.0 + 0.035 * sin(t * 5.0)
 	_cel(at, n, Vector2(0, size * 0.055), s, Color(0, 0, 0, 0.32))
 	_cel(at, n, Vector2.ZERO, s, Color.WHITE)
-	if ice > 0:
+	if ice == CIPO:
+		_cel(at, CEL_CIPO, Vector2(0, size * 0.04), size * 1.16, Color(0, 0, 0, 0.30), SILHUETA)
+		_cel(at, CEL_CIPO, Vector2.ZERO, size * 1.14, Color.WHITE, SILHUETA)
+	elif ice > 0:
 		_cel(at, CEL_GELO + mini(ice, 2) - 1, Vector2.ZERO, size * 1.1, Color.WHITE)
 	if flash > 0.003:
 		var fc := flash_col if flash_col != Color.WHITE or kind == COLLECT else (GameData.KIND_COLORS[kind] as Color).lightened(0.62)
 		_cel(at, n, Vector2.ZERO, s, Color(fc, clampf(flash, 0.0, 1.0) * 0.85), SILHUETA)
+
+
+func _desenha_tocha(at: Texture2D) -> void:
+	var s := size * 1.14
+	if acesa:
+		var g := size * (1.75 + 0.12 * sin(t * 9.0) + 0.07 * sin(t * 23.0))
+		_cel(at, CEL_LUZ, Vector2(0, -size * 0.12), g, Color(1.0, 0.66, 0.24, 0.55))
+	elif glow > 0.02:
+		_cel(at, CEL_LUZ, Vector2.ZERO, size * 1.7, Color(1, 0.8, 0.4, glow))
+	var n := CEL_TOCHA + (1 if acesa else 0)
+	_cel(at, n, Vector2(0, size * 0.05), s, Color(0, 0, 0, 0.30), SILHUETA)
+	_cel(at, n, Vector2.ZERO, s * (1.0 + (0.02 * sin(t * 11.0) if acesa else 0.0)), Color.WHITE, SILHUETA)
 
 
 func _cel(at: Texture2D, n: int, c: Vector2, s: float, col: Color, dy := 0) -> void:

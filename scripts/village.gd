@@ -123,9 +123,22 @@ func _ready() -> void:
 
 # ======================= topo =======================
 
+func _titulo() -> String:
+	return "Pedravale"
+
+
+## Até que nível esta cidade ensina: a Vila para no 5, Alcor segue até o 10.
+func _teto() -> int:
+	return GameData.VILA_MAX
+
+
+func _abas() -> Array:
+	return TABS
+
+
 func _build_top() -> void:
 	var y := Lay.top() + 8.0
-	var title := UiKit.label("Pedravale", 34, UiKit.GOLD, 8)
+	var title := UiKit.label(_titulo(), 34, UiKit.GOLD, 8)
 	title.position = Vector2(20, y)
 	root.add_child(title)
 	# moedas e estrelas livres
@@ -179,7 +192,7 @@ func _build_tabs() -> void:
 	tab_row.position = Vector2(16, SCENE_H + 8)
 	tab_row.add_theme_constant_override("separation", 6)
 	root.add_child(tab_row)
-	var open := TABS.filter(func(e): return _tab_open(e[0]))
+	var open := _abas().filter(func(e): return _tab_open(e[0]))
 	tab_row.visible = open.size() > 1
 	var w: float = minf(300.0, (CARD_W - 6.0 * (open.size() - 1)) / open.size())
 	for tb in open:
@@ -247,14 +260,18 @@ func _refresh(first := false) -> void:
 	for c in content.get_children():
 		content.remove_child(c)
 		c.queue_free()
+	_build_tab(first)
+	_pass_touch(content)
+	scene.queue_redraw()
+
+
+func _build_tab(first: bool) -> void:
 	match tab:
 		"obras": _build_obras(first)
 		"oficina": _build_oficina(first)
 		"equip": _build_equip(first)
 		"itens": _build_itens(first)
 		"missoes": _build_missoes(first)
-	_pass_touch(content)
-	scene.queue_redraw()
 
 
 func _info(key: String) -> void:
@@ -283,7 +300,7 @@ func _tab_badge(id: String) -> int:
 			n = mini(n, 1)
 		"equip":
 			for u in GameData.UPGRADES:
-				if GameData.upg(u.id) < int(u.max) and GameData.can_afford(GameData.upgrade_cost(u)):
+				if GameData.upg(u.id) < _teto() and GameData.can_afford(GameData.upgrade_cost(u)):
 					n += 1
 		"missoes":
 			n = Meta.quests_ready()
@@ -651,7 +668,31 @@ func _next_stat(id: String) -> String:
 
 
 ## Arch no centro com as 6 peças em volta; embaixo, a peça escolhida e o botão de melhorar.
+## Nível de Arch e quanto falta para o próximo.
+func _nivel_card() -> Control:
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	p.add_child(h)
+	var lb := UiKit.label(tr("Nível %d") % GameData.hero_level(), 28, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true)
+	h.add_child(lb)
+	var bar = Widgets.bar(Vector2(330, 38), Color("8a6af0"))
+	bar.max_v = float(GameData.XP_LEVEL)
+	bar.set_value(GameData.xp_ratio() * GameData.XP_LEVEL, true)
+	bar.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(bar)
+	var no_teto := GameData.hero_level() >= GameData.level_cap()
+	var tx := UiKit.label((tr("Máximo por aqui: %d") % GameData.level_cap()) if no_teto else "+1 de saúde e +1% de dano por nível", 15, Color(1, 1, 1, 0.75), 3)
+	tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tx.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tx.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(tx)
+	return p
+
+
 func _build_equip(first: bool) -> void:
+	if Unlocks.has("obras"):
+		content.add_child(_nivel_card())
 	var doll := Control.new()
 	doll.custom_minimum_size = Vector2(CARD_W, 452)
 	doll.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -686,7 +727,7 @@ func _build_equip(first: bool) -> void:
 
 func _slot(u: Dictionary) -> Control:
 	var lvl := GameData.upg(u.id)
-	var maxed := lvl >= int(u.max)
+	var maxed := lvl >= _teto()
 	var afford := not maxed and GameData.can_afford(GameData.upgrade_cost(u))
 	var b := UiKit.button("", Vector2(166, 98), u.id == slot, 18)
 	b.pressed.connect(func():
@@ -711,7 +752,7 @@ func _slot(u: Dictionary) -> Control:
 
 func _slot_detail(u: Dictionary) -> Control:
 	var lvl := GameData.upg(u.id)
-	var maxed := lvl >= int(u.max)
+	var maxed := lvl >= _teto()
 	var cost := GameData.upgrade_cost(u)
 	var afford := GameData.can_afford(cost) and not maxed
 	var p := UiKit.panel(Vector2(CARD_W, 0))
@@ -736,6 +777,16 @@ func _slot_detail(u: Dictionary) -> Control:
 	v.add_child(row)
 	if not maxed:
 		row.add_child(_cost_row(cost))
+	elif lvl < int(u.max):
+		var av := UiKit.wrap(UiKit.label("A Vila ensina até o nível 5. Os treinadores de Alcor levam até o 10.", 17, Color("ffcfa8"), 3), 520.0)
+		av.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(av)
+		if GameData.alcor():
+			var go := UiKit.button("Ir para Alcor", Vector2(260, 72), true, 22)
+			go.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			go.pressed.connect(func(): main.goto_city("treino"))
+			row.add_child(go)
+			return p
 	else:
 		row.add_child(_spacer())
 	var b := UiKit.button("Máximo" if maxed else "Melhorar", Vector2(260, 72), afford, 24)

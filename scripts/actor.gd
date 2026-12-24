@@ -59,10 +59,17 @@ const HEAD := {
 	"alvo": Vector2(0, -160), "alvo2": Vector2(0, -122), "coelho": Vector2(-40, -98),
 	"raposa": Vector2(-62, -106), "corvo": Vector2(-44, -146), "javali": Vector2(-78, -86),
 	"javali_rei": Vector2(-78, -86), "lobo": Vector2(-90, -112), "lobo_alfa": Vector2(-92, -116),
+	"mastim": Vector2(-88, -108), "lobinho": Vector2(-78, -104), "urso": Vector2(-96, -118), "sapo": Vector2(-50, -74),
+	"caranguejo": Vector2(-20, -84), "gaivota": Vector2(-44, -134),
 }
+const GENTE := ["batedor", "arqueiro", "armadilheiro", "brutamontes", "nico", "cardo", "guarda", "iris", "goblin", "goblin_rei", "pirata", "sombra", "sombra_alada"]
+## Quem ataca de longe fica no lugar: a batalha desenha o que voa.
+const LONGE := ["arqueiro", "nico", "armadilheiro"]
 const SHADOW_W := {
 	"arch": 52.0, "oren": 56.0, "filhote": 46.0, "alvo": 58.0, "alvo2": 84.0, "coelho": 60.0,
 	"raposa": 78.0, "corvo": 40.0, "javali": 92.0, "javali_rei": 96.0, "lobo": 92.0, "lobo_alfa": 100.0,
+	"mastim": 92.0, "lobinho": 80.0, "urso": 118.0, "sapo": 84.0, "caranguejo": 104.0, "gaivota": 40.0,
+	"brutamontes": 86.0, "goblin_rei": 78.0, "cardo": 70.0, "nico": 44.0, "goblin": 50.0,
 }
 # preparação, ida, volta, alcance, altura do arco, mergulho, contato (segura no alvo)
 const ATTACK := {
@@ -74,6 +81,25 @@ const ATTACK := {
 	"lobo": [0.28, 0.15, 0.36, 240.0, 58.0, 0.0, 0.08],
 	"lobo_alfa": [0.34, 0.15, 0.4, 260.0, 52.0, 0.0, 0.1],
 	"filhote": [0.12, 0.18, 0.22, 60.0, 40.0, 0.0, 0.03],
+	"mastim": [0.22, 0.14, 0.34, 240.0, 50.0, 0.0, 0.08],
+	"lobinho": [0.18, 0.15, 0.3, 240.0, 54.0, 0.0, 0.06],
+	"urso": [0.46, 0.2, 0.46, 260.0, 0.0, 0.0, 0.14],
+	"sapo": [0.24, 0.24, 0.42, 210.0, 96.0, 0.0, 0.05],
+	"caranguejo": [0.3, 0.26, 0.5, 240.0, 0.0, 0.0, 0.12],
+	"gaivota": [0.24, 0.18, 0.46, 240.0, 46.0, 70.0, 0.0],
+	"batedor": [0.26, 0.17, 0.38, 220.0, 26.0, 0.0, 0.08],
+	"cardo": [0.36, 0.18, 0.44, 230.0, 34.0, 0.0, 0.12],
+	"goblin": [0.26, 0.18, 0.4, 220.0, 54.0, 0.0, 0.08],
+	"goblin_rei": [0.44, 0.22, 0.48, 230.0, 60.0, 0.0, 0.16],
+	"brutamontes": [0.46, 0.24, 0.5, 220.0, 0.0, 0.0, 0.16],
+	"guarda": [0.32, 0.17, 0.44, 210.0, 0.0, 0.0, 0.1],
+	"iris": [0.24, 0.14, 0.38, 225.0, 22.0, 0.0, 0.08],
+	"pirata": [0.3, 0.18, 0.4, 225.0, 24.0, 0.0, 0.1],
+	"sombra": [0.36, 0.16, 0.5, 225.0, 14.0, 0.0, 0.12],
+	"sombra_alada": [0.7, 0.2, 0.7, 225.0, 120.0, 0.0, 0.2],
+	"arqueiro": [0.42, 0.2, 0.4, 0.0, 0.0, 0.0, 0.05],
+	"nico": [0.36, 0.2, 0.36, 0.0, 0.0, 0.0, 0.05],
+	"armadilheiro": [0.34, 0.24, 0.4, 0.0, 0.0, 0.0, 0.05],
 	"alvo": [0.0, 0.1, 0.3, 0.0, 0.0, 0.0, 0.0],
 	"alvo2": [0.0, 0.1, 0.3, 0.0, 0.0, 0.0, 0.0],
 }
@@ -190,9 +216,9 @@ func _ready() -> void:
 		var b = p.get_parent() if p != null else null
 		if b != null and "st" in b and "n" in b:
 			var sn := int(b.get("n"))
-			frost = clampf((sn - 5) / 22.0, 0.0, 1.0)
+			frost = clampf((sn - 5) / 15.0, 0.0, 1.0) if sn <= 20 else 0.0
 			# A Matilha: o lobo do meio tem a orelha rasgada.
-			if look == "lobo" and sn == 20 and "wave" in b and int(b.get("wave")) == 1:
+			if look == "lobo" and sn == 19 and "wave" in b and int(b.get("wave")) == 1:
 				variant = 1
 
 
@@ -209,6 +235,10 @@ func _monta() -> void:
 
 func _fwd() -> float:
 	return 1.0 if look == "arch" or look == "oren" else -1.0
+
+
+func _voa() -> bool:
+	return look == "corvo" or look == "gaivota"
 
 
 func _bicho() -> bool:
@@ -310,7 +340,7 @@ func _gestos(delta: float) -> void:
 	_orelha_prox -= delta
 	if _orelha_prox <= 0.0:
 		_orelha_prox = randf_range(1.1, 4.2)
-		if _bicho() and look != "corvo":
+		if _bicho() and not _voa():
 			var c = _c1 if randf() < 0.6 else _c2
 			if c != null:
 				c.impulso(randf_range(5.0, 9.0) * (1.0 if randf() < 0.5 else -1.0))
@@ -347,14 +377,14 @@ func _auge_gesto() -> void:
 				_arco.impulso(1.2)
 			elif _g == 0 and _c2 != null:
 				_c2.impulso(4.0)
-		"coelho", "raposa", "lobo", "lobo_alfa", "filhote":
+		"coelho", "raposa", "lobo", "lobo_alfa", "filhote", "mastim", "lobinho":
 			if _c1 != null and _c3 != null:
 				_c1.impulso(7.0)
 				_c3.impulso(-5.0)
-		"javali", "javali_rei":
+		"javali", "javali_rei", "urso":
 			_cab.impulso(3.0)
 			_crina1.impulso(60.0)
-		"corvo":
+		"corvo", "gaivota":
 			_tor.impulso(-1.2)
 
 
@@ -429,7 +459,7 @@ func _pose_ataque(u: float) -> void:
 	var o: float = p[1]
 	var b: float = p[2]
 	var h: float = p[6]
-	var R: float = attack_reach if attack_reach >= 0.0 else float(p[3])
+	var R: float = attack_reach if attack_reach >= 0.0 and float(p[3]) > 0.0 else float(p[3])
 	var arc: float = p[4]
 	var fase := 0
 	var k := 0.0
@@ -445,16 +475,54 @@ func _pose_ataque(u: float) -> void:
 		fase = 3
 		k = clampf((u - w - o - h) / b, 0.0, 1.0)
 	match look:
-		"coelho", "filhote":
+		"coelho", "filhote", "sapo":
 			_ataque_coelho(fase, k, R, arc)
 		"raposa":
 			_ataque_raposa(fase, k, R, arc)
-		"corvo":
+		"corvo", "gaivota":
 			_ataque_corvo(fase, k, R, arc, float(p[5]))
-		"javali", "javali_rei":
+		"javali", "javali_rei", "urso", "caranguejo":
 			_ataque_javali(fase, k, R)
-		"lobo", "lobo_alfa":
+		"lobo", "lobo_alfa", "mastim", "lobinho":
 			_ataque_lobo(fase, k, R, arc)
+		_:
+			if look in GENTE:
+				_ataque_gente(fase, k, R, arc)
+
+
+## Gente: arma o golpe, avança, desce a arma e volta de costas, sem dar as costas ao herói.
+## _golpe: 1 = arma no alto, -1 = golpe no fim do arco.
+var _golpe := 0.0
+
+
+func _ataque_gente(fase: int, k: float, R: float, arc: float) -> void:
+	var alada := look == "sombra_alada"
+	match fase:
+		0:
+			_golpe = _sai(minf(1.0, k * 1.3))
+			_ag = 0.55 * _macio(minf(1.0, k * 1.5))
+			_px = (-24.0 if R > 0.0 else -8.0) * _sai(k)
+			_py = (arc * _macio(k)) if alada else 0.0
+			_inc = -0.10 * _golpe
+			a_jaw = k
+		1:
+			var e := pow(k, 1.35)
+			_px = lerpf(-24.0 if R > 0.0 else -8.0, R, e)
+			_py = lerpf(arc, 0.0, e) if alada else 4.0 * arc * k * (1.0 - k)
+			_golpe = 1.0 if k < 0.55 else lerpf(1.0, -1.0, _macio((k - 0.55) / 0.45))
+			_inc = lerpf(-0.10, 0.20, e)
+			_corre_extra = 1.0 if R > 0.0 else 0.0
+			a_jaw = 1.0
+		2:
+			_px = R
+			_golpe = -1.0
+			_inc = 0.20
+		3:
+			_px = R * (1.0 - _macio(k))
+			_golpe = -1.0 * (1.0 - _macio(minf(1.0, k * 1.6)))
+			_inc = 0.20 * (1.0 - _macio(minf(1.0, k * 2.0))) - 0.05 * sin(PI * k)
+			_py = 4.0 * 14.0 * k * (1.0 - k) if R > 0.0 else 0.0
+			a_jaw = 0.0
 
 
 ## Agacha, salta alto e leve, quica no alvo e volta em dois pulinhos.
@@ -639,7 +707,7 @@ func _pose_fuga(u: float, delta: float) -> float:
 		"raposa":
 			_px -= minf(3000.0 * r * r, 1500.0 * r)
 			_inc = 0.06
-		"corvo":
+		"corvo", "gaivota":
 			chao = false
 			_px -= 1700.0 * r * r + 120.0 * r
 			_py += 820.0 * pow(r, 1.5)
@@ -650,7 +718,7 @@ func _pose_fuga(u: float, delta: float) -> float:
 				_jogar(2, Vector2(-10, -90), Vector2(-60, -260), 10.0, Color("f2c037"), 1.2)
 				for i in 4:
 					_jogar(3, Vector2(randf_range(-30, 30), -130), Vector2(randf_range(-160, 160), randf_range(-160, 40)), 13.0, Color("3c4458"), 0.9)
-		"javali", "javali_rei":
+		"javali", "javali_rei", "urso":
 			# patina no lugar e só depois arranca
 			var e := maxf(0.0, r - 0.09)
 			_px -= minf(2700.0 * e * e, 1300.0 * e)
@@ -743,21 +811,28 @@ func _fisica(delta: float) -> void:
 			_c1.passo_v(delta, vl, al, ven * 0.7, -giro - _cab.v)
 			_c2.passo_v(delta, vl, al, ven * 0.7, -giro - _cab.v)
 			_c3.passo_v(delta, vl, al, 0.0, -giro)
-		"raposa", "lobo", "lobo_alfa", "javali", "javali_rei", "filhote":
+		"cardo", "iris", "sombra", "sombra_alada":
+			if _c1 != null:
+				_c1.desvio = -0.10 * clampf(_corre, 0.0, 1.0) - 0.12 * a_hurt
+				_c1.passo_v(delta, vl, al, ven * 1.4, giro)
+		"raposa", "lobo", "lobo_alfa", "javali", "javali_rei", "filhote", "mastim", "lobinho", "urso":
 			var o := 0.75 * _tenso() + 0.45 * a_hurt
 			if _fuga >= 0.0:
 				o = 0.8
-			_c1.desvio = minf(o, 0.55)
-			_c2.desvio = minf(o, 0.55) * 0.92
-			_c1.passo_v(delta, vl, al, ven * 0.6, -giro - _cab.v)
-			_c2.passo_v(delta, vl, al, ven * 0.6, -giro - _cab.v)
-			if look == "raposa":
+			for q in [[_c1, 1.0], [_c2, 0.92]]:
+				if q[0] != null:
+					q[0].desvio = minf(o, 0.55) * q[1]
+					q[0].passo_v(delta, vl, al, ven * 0.6, -giro - _cab.v)
+			if _c3 == null:
+				pass
+			elif look == "raposa":
 				_c3.desvio = -0.12 * _tenso()
-			elif look.begins_with("lobo"):
+			elif look in ["lobo", "lobo_alfa", "mastim"]:
 				# cauda sobe rígida quando ameaça; vai para baixo da barriga quando foge
 				_c3.desvio = 0.42 if _fuga >= 0.0 else -0.34 * _tenso()
-			_c3.passo_v(delta, vl, al, ven * (3.4 if look == "raposa" else 2.6), -giro)
-	if look == "corvo":
+			if _c3 != null:
+				_c3.passo_v(delta, vl, al, ven * (3.4 if look == "raposa" else 2.6), -giro)
+	if _voa() or look == "sombra_alada":
 		var bate := 8.5 + 6.0 * _tenso() + (13.0 if _fuga >= 0.0 else 0.0) + (7.0 if _atk > attack_lead() else 0.0) + clampf(-_vw.y * 0.012, 0.0, 6.0)
 		_asa = fmod(_asa + delta * bate, TAU)
 	if look.begins_with("javali") and maxf(_pata, _raspa()) > 0.6 and randf() < delta * 16.0:
@@ -778,7 +853,7 @@ func _pousou(f: float) -> void:
 	for c in [_c1, _c2, _c3]:
 		if c != null:
 			c.impulso(-5.0 * f)
-	if look != "corvo":
+	if not _voa():
 		var x := _fwd() * face * _px * big
 		for s in [-1.0, 1.0]:
 			_jogar(1, Vector2(x + s * 16.0, -4), Vector2(s * randf_range(60, 130), randf_range(-40, -10)), randf_range(8, 14), Color(0.86, 0.79, 0.66, 0.5), 0.4)
@@ -890,7 +965,7 @@ func play_attack() -> float:
 
 func _contato() -> void:
 	# o choque amassa quem bate e joga orelhas, crina e cauda para a frente
-	if look != "corvo":
+	if not _voa():
 		_esc.y = 0.86
 		_esc.v = 0.0
 	_cab.impulso(3.0)
@@ -904,6 +979,7 @@ func _contato() -> void:
 
 func _fim_ataque() -> void:
 	_atk = -1.0
+	_golpe = 0.0
 	a_jaw = 0.0
 
 
@@ -980,6 +1056,7 @@ func defeat(expel: bool) -> float:
 		if w and w.is_valid():
 			w.kill()
 	_atk = -1.0
+	_golpe = 0.0
 	a_ant = 0.0
 	a_jaw = 0.0
 	_tw = create_tween()
@@ -1147,7 +1224,7 @@ func _closed() -> bool:
 func _leg_swing(phase: float, amp := 1.0) -> Vector2:
 	var k := clampf(_corre, 0.0, 1.0) * amp
 	var s := Vector2(sin(_gait + phase) * (15.0 + 9.0 * k) * k, -maxf(0.0, cos(_gait + phase)) * (11.0 + 7.0 * k) * k)
-	var ar := clampf((_py - 5.0) / 22.0, 0.0, 1.0) * amp if look != "corvo" else 0.0
+	var ar := clampf((_py - 5.0) / 22.0, 0.0, 1.0) * amp if not _voa() else 0.0
 	if ar > 0.0:
 		var tras := 1.0 if phase < PI * 0.9 else -1.0
 		s = s.lerp(Vector2(-_fwd() * tras * 19.0, -11.0), ar)
@@ -1167,9 +1244,9 @@ func _draw() -> void:
 	var node_dx := fwd * face * _px * big
 	# sombra no chão: encolhe e clareia com a altura
 	var sw: float = SHADOW_W.get(look, 60.0) * big * absf(squash.x)
-	var fly := 0.55 if look == "corvo" else 1.0
+	var fly := 0.55 if _voa() else 1.0
 	var sh := clampf(1.0 - maxf(0.0, _py) / 180.0, 0.35, 1.0) * fly
-	_ar = 1.0 if look == "corvo" else clampf(_py / 26.0, 0.0, 1.0)
+	_ar = 1.0 if _voa() else clampf(_py / 26.0, 0.0, 1.0)
 	_corpo_ang = _inc * (1.0 - _ar) + _tor.y
 	# corpo: respiração, agachado, mola de amassar
 	var e: float = clampf(_esc.y, 0.6, 1.4)
@@ -1178,7 +1255,7 @@ func _draw() -> void:
 	var lado := 1.0 if _vira >= 0.0 else -1.0
 	sx *= lado * maxf(absf(_vira), 0.42) * face      # nunca fica fino como papel ao virar
 	# o corpo inclina sobre os pés (nas peças); a raiz só gira no ar
-	var ang: float = _inc * _ar + (_tor.y if look == "corvo" else 0.0)
+	var ang: float = _inc * _ar + (_tor.y if _voa() else 0.0)
 	ang += sin(t * 9.0) * 0.08 * a_dizzy
 	ang *= fwd * face * lado
 	# arrepio de quem está para atacar: vem em ondas, não o tempo todo
@@ -1212,6 +1289,7 @@ const ALTURA := {
 	"arch": 213.0, "oren": 240.0, "coelho": 128.0, "raposa": 134.0, "corvo": 176.0, "javali": 126.0,
 	"javali_rei": 136.0, "lobo": 144.0, "lobo_alfa": 158.0, "filhote": 116.0, "alvo": 235.0, "alvo2": 246.0,
 }
+const K_PADRAO := 0.395     # px do desenho por px do quadro mestre nos personagens sem altura própria
 
 var _rig: Rig
 var _k := 0.4               # px do desenho por px do quadro mestre
@@ -1229,7 +1307,7 @@ func _monta_rig() -> void:
 	if not _rig.abre(look):
 		_rig = null
 		return
-	_k = float(ALTURA.get(look, 200.0)) / _rig.altura
+	_k = float(ALTURA[look]) / _rig.altura if ALTURA.has(look) else K_PADRAO
 	match look:
 		"arch":
 			_c1 = _cadeia_de(["capa1", "capa2", "capa3"], 2.9, 0.27, 0.32)
@@ -1241,12 +1319,14 @@ func _monta_rig() -> void:
 			_c1 = _cadeia_de(["orelha_f1", "orelha_f2"], 4.6, 0.2, 0.9)
 			_c2 = _cadeia_de(["orelha_t1", "orelha_t2"], 3.9, 0.2, 0.9)
 			_c3 = _cadeia_de(["rabo"], 5.0, 0.22, 0.5)
-		"raposa", "lobo", "lobo_alfa":
+		"cardo", "iris", "sombra", "sombra_alada":
+			_c1 = _cadeia_de(["capa1", "capa2"], 2.6, 0.27, 0.34)
+		"raposa", "lobo", "lobo_alfa", "mastim", "lobinho":
 			_c1 = _cadeia_de(["orelha_f"], 5.6, 0.24, 0.7)
 			_c2 = _cadeia_de(["orelha_t"], 4.9, 0.24, 0.7)
 			_c3 = _cadeia_de(["cauda1", "cauda2", "cauda3"], 2.5, 0.24, 0.55)
 			_c3.arrasto = 0.0003
-		"javali", "javali_rei":
+		"javali", "javali_rei", "urso":
 			_c1 = _cadeia_de(["orelha_f"], 5.0, 0.25, 0.6)
 			_c2 = _cadeia_de(["orelha_t"], 4.3, 0.25, 0.6)
 			_c3 = _cadeia_de(["rabo"], 3.6, 0.18, 0.7)
@@ -1323,9 +1403,15 @@ func _familia() -> String:
 			return look
 		"alvo", "alvo2":
 			return "alvo"
-		"javali", "javali_rei":
+		"javali", "javali_rei", "urso":
 			return "javali"
-	return "canino"
+		"gaivota":
+			return "corvo"
+		"sapo":
+			return "coelho"
+		"caranguejo":
+			return look
+	return "gente" if look in GENTE else "canino"
 
 
 func _topo_cabeca() -> Vector2:
@@ -1567,6 +1653,7 @@ func _osso_coelho() -> void:
 			r.gira(q[0], 0.7 * _ar * (1.0 if _inc < 0.1 else -0.4) + 0.75 * espia + 0.06 * sin(t * 9.0) * espia)
 	r.gira("cabeca", _cab.y + 0.1 * a_hurt - 0.12 * ten - 0.18 * espia + (0.18 * _gk if _g == 1 else 0.0) - _fwd() * _corpo_ang * 0.5)
 	_vira_cabeca()
+	r.gira("mandibula", -0.4 * clampf(a_jaw + 0.4 * a_ant + 0.3 * a_hurt, 0.0, 1.0))
 	_gira_cadeia(["orelha_f1", "orelha_f2"], _c1)
 	_gira_cadeia(["orelha_t1", "orelha_t2"], _c2)
 	_gira_cadeia(["rabo"], _c3)
@@ -1702,6 +1789,76 @@ func _setas(m: Transform2D) -> void:
 		var a := 0.17 + sin(idade * 58.0) * 0.3 * exp(-idade * 8.0)
 		var p := r.ponto("disco", c + Vector2(s.x, s.y) * 1.9)
 		r.apoio(self, "seta", m * Transform2D(a + r.gr[r.idx["disco"]], p) * Transform2D(0.0, Vector2(-58, 0)), Vector2(124, 24))
+
+
+# ---------------- gente: ladrões, guardas, goblins, piratas e a Sombra ----------------
+
+func _osso_gente() -> void:
+	var r := _rig
+	var ten := _tenso()
+	var sombra := look.begins_with("sombra")
+	var g := _golpe if _atk >= 0.0 else 0.55 * a_ant
+	var flutua := sin(t * 1.6) * 9.0 - 8.0 if sombra else 0.0
+	r.move("tronco", Vector2(_peso.y * 6.0 * bob_amp, 26.0 * _ag + 10.0 * a_ant + 14.0 * a_hurt * (1.0 - _ar) - 3.0 * _resp + _balanco() + flutua))
+	r.gira("tronco", _fwd() * (_corpo_ang + 0.05 * ten))
+	r.estica("tronco", Vector2(1.0 + 0.014 * _resp, 1.0 + 0.016 * _resp))
+	r.calcula("tronco")
+	_pe("perna_t_coxa", "perna_t_pe", 0.0, "tronco", -1.0)
+	_pe("perna_f_coxa", "perna_f_pe", PI, "tronco", -1.0)
+	r.gira("cabeca", _cab.y + 0.10 * a_hurt - 0.07 * ten - _fwd() * _corpo_ang * 0.5 + (0.10 * sin(_gt * 7.0) * _gk if _g == 0 and _gt >= 0.0 else 0.0) + (0.14 * _gk if _g == 1 else 0.0))
+	_vira_cabeca()
+	_gira_cadeia(["capa1", "capa2"], _c1)
+	# braço da arma: sobe para trás e desce no golpe; correndo, os dois balançam
+	var bal := sin(_gait) * 0.4 * clampf(_corre, 0.0, 1.0)
+	var resp := 0.03 * sin(t * 1.3)
+	var sobe := maxf(g, 0.0)
+	var desce := maxf(-g, 0.0)
+	match look:
+		"arqueiro", "nico":
+			# puxa com a mão de trás; no disparo ela estala para trás
+			r.gira("braco_f_sup", 0.10 * sobe + 0.22 * desce + resp + 0.2 * a_hurt)
+			r.gira("braco_t_sup", -0.55 * sobe - 0.75 * desce + resp)
+			r.gira("braco_t_ant", 0.9 * sobe + 0.4 * desce)
+		"armadilheiro":
+			r.gira("braco_f_sup", 0.15 * sobe + bal + resp + 0.2 * a_hurt)
+			r.gira("braco_t_sup", 1.5 * sobe - 0.5 * desce - bal + resp)
+			r.gira("braco_t_ant", 0.25 * sobe - 0.3 * desce)
+		"guarda":
+			# estocada: a lança recua e vai reta
+			r.gira("braco_f_sup", -0.45 * sobe + 0.55 * desce + resp + 0.15 * a_hurt)
+			r.gira("braco_f_ant", 0.55 * sobe - 0.45 * desce)
+			r.gira("braco_t_sup", 0.25 * ten + resp)
+		"brutamontes":
+			r.gira("braco_f_sup", 0.35 * sobe + 0.15 * desce + resp)
+			r.gira("braco_t_sup", 1.5 * sobe - 0.45 * desce - bal + resp)
+			r.gira("braco_t_ant", 0.5 * sobe - 0.35 * desce)
+		_:
+			r.gira("braco_f_sup", 1.15 * sobe - 0.45 * desce + bal + resp + 0.35 * a_hurt)
+			r.gira("braco_f_ant", 0.30 * sobe - 0.35 * desce - 0.2 * absf(bal))
+			r.gira("arma", 0.05 * sobe - 0.55 * desce)
+			r.gira("braco_t_sup", -0.35 * sobe + 0.4 * desce - bal + resp + 0.3 * a_hurt)
+	if look == "sombra_alada":
+		for q in [["asa_t", 0.3], ["asa_f", 0.0]]:
+			var f := sin(_asa * 0.42 - float(q[1]))
+			r.gira(str(q[0]) + "1", 0.16 * f + 0.18 * sobe - 0.30 * desce)
+			r.gira(str(q[0]) + "2", 0.20 * sin(_asa * 0.42 - float(q[1]) - 0.7) + 0.12 * sobe - 0.2 * desce)
+	_cara(ten)
+
+
+# ---------------- caranguejo ----------------
+
+func _osso_caranguejo() -> void:
+	var r := _rig
+	var ten := _tenso()
+	_tronco_bicho(0.05)
+	var an := sin(_gait * 1.6) * 0.16 * clampf(_corre, 0.0, 1.0)
+	for q in [["patas_f", 1.0], ["patas_t", -1.0]]:
+		r.gira(q[0], an * float(q[1]))
+	var bate := absf(sin(t * 6.5)) * a_ant
+	r.gira("garra_f", 0.5 * ten + 0.25 * bate - 0.55 * a_jaw * (1.0 - ten) + 0.05 * sin(t * 1.4) + 0.4 * (_gk if _g == 0 else 0.0))
+	r.gira("garra_t", 0.4 * ten - 0.25 * bate - 0.4 * a_jaw * (1.0 - ten) - 0.05 * sin(t * 1.2) + 0.4 * (_gk if _g == 1 else 0.0))
+	r.gira("cabeca", _cab.y * 0.6 + 0.06 * sin(t * 2.1))
+	_cara(ten)
 
 
 # ---------------- filhote e Oren ----------------

@@ -1,0 +1,357 @@
+extends "res://scripts/village.gd"
+## Alcor, a segunda cidade: treinadores (peças do nível 5 ao 10), a curandeira Malva (o lobo) e a Forja
+## de Brígida (arcos e capas). Usa a mesma tela da Vila; a Vila continua com tudo o que tinha.
+
+const ABAS := [["treino", "Treinadores", "c_quartel"], ["cura", "Curandeira", "c_cura"], ["forja", "Forja", "c_forja"]]
+const PREDIOS := {"treino": ["c_quartel", 158.0, "Quartel"], "cura": ["c_cura", 450.0, "Casa da Malva"], "forja": ["c_forja", 742.0, "Forja de Brígida"]}
+
+var pet_actor: Node2D
+
+
+func _init() -> void:
+	tab = "treino"
+
+
+func _titulo() -> String:
+	return "Alcor"
+
+
+func _teto() -> int:
+	return GameData.upg_cap()
+
+
+func _abas() -> Array:
+	return ABAS
+
+
+func _tab_open(id: String) -> bool:
+	return id != "forja" or Unlocks.has("forja")
+
+
+func _tab_badge(id: String) -> int:
+	var c := 0
+	match id:
+		"treino":
+			for u in GameData.UPGRADES:
+				if GameData.upg(u.id) < _teto() and GameData.can_afford(GameData.upgrade_cost(u)):
+					c += 1
+		"cura":
+			var d := GameData.pet_next()
+			c = 1 if not d.is_empty() and GameData.can_afford(d["cost"]) else 0
+		"forja":
+			for g in GameData.GEAR:
+				if not GameData.gear.has(g["id"]) and GameData.can_afford(g["cost"]):
+					c += 1
+	return c
+
+
+func _build_top() -> void:
+	super()
+	# uma rua só, com o castelo ao fundo
+	row_y = [HEAD_H + 336.0, HEAD_H + 336.0]
+	SCENE_H = row_y[0] + 92.0
+	for k in 2:
+		rows[k].position = Vector2(0, row_y[k] - BASE_Y)
+
+
+func _build_tab(first: bool) -> void:
+	match tab:
+		"treino":
+			content.add_child(_fala("retrato_iris", "Capitã Íris", "Na minha guarda, ninguém para no nível 5. Traga ferro e disposição."))
+			_build_equip(first)
+			if Unlocks.has("poder"):
+				content.add_child(_poderes())
+		"cura": _build_cura(first)
+		"forja": _build_forja(first)
+
+
+## Quem atende no prédio: retrato e uma frase.
+func _fala(img: String, nome: String, texto: String) -> Control:
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	p.add_child(h)
+	h.add_child(Art.rect(img, Vector2(118, 118)))
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(v)
+	v.add_child(UiKit.label(nome, 22, UiKit.GOLD, 4))
+	v.add_child(UiKit.wrap(UiKit.label(texto, 18, UiKit.CREAM, 3), 660.0))
+	return p
+
+
+func _poderes() -> Control:
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	v.add_child(UiKit.label("Poder do arco", 24, UiKit.GOLD, 4))
+	for id: String in GameData.POWERS:
+		var d: Dictionary = GameData.POWERS[id]
+		var on := GameData.power_id() == id
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		v.add_child(h)
+		h.add_child(Art.rect("eq_arco" if id == "mira" else str(d["icon"]), Vector2(86, 86)))
+		var t2 := VBoxContainer.new()
+		t2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t2.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(t2)
+		t2.add_child(UiKit.label(str(d["name"]), 21, UiKit.CREAM, 4))
+		t2.add_child(UiKit.wrap(UiKit.label(str(d["desc"]), 16, Color(1, 1, 1, 0.75), 3), 480.0))
+		var b := UiKit.button("Em uso" if on else "Usar", Vector2(180, 60), not on, 20)
+		b.disabled = on
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.pressed.connect(func():
+			GameData.power = id
+			GameData.save_game()
+			_refresh())
+		h.add_child(b)
+	return p
+
+
+# ======================= curandeira =======================
+
+func _build_cura(first: bool) -> void:
+	var lv := GameData.pet
+	var falas := ["A pata dele ainda está gelada. Com as ervas-lua e o mel, eu resolvo.", "Olha esse rabo! Quando ele crescer, traga mais coisas da lista.", "Este já caça sozinho. Falta pouco para virar um Guardião.", "Nunca vi um lobo assim. Cuide bem dele."]
+	content.add_child(_fala("retrato_malva", "Malva", falas[lv]))
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	content.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 18)
+	v.add_child(h)
+	# o lobo como ele está hoje
+	var quadro := Control.new()
+	quadro.custom_minimum_size = Vector2(300, 230)
+	quadro.clip_contents = true
+	quadro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	h.add_child(quadro)
+	var atual: Dictionary = GameData.PET[maxi(0, lv - 1)]
+	pet_actor = Actor.new()
+	pet_actor.look = atual["look"]
+	pet_actor.position = Vector2(150, 206)
+	pet_actor.scale = Vector2(1.25, 1.25) * float(atual["scale"])
+	pet_actor.mood = -1.0 if lv == 0 else 1.0
+	if lv == 0:
+		pet_actor.modulate = Color(0.78, 0.9, 1.1)
+		pet_actor.frost = 0.9
+	quadro.add_child(pet_actor)
+	var info := VBoxContainer.new()
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(info)
+	info.add_child(UiKit.label("Filhote ferido" if lv == 0 else str(atual["name"]), 28, UiKit.GOLD, 5))
+	info.add_child(UiKit.wrap(UiKit.label("A geada tomou a pata. Curado, ele luta ao seu lado nas batalhas difíceis." if lv == 0 else str(atual["desc"]), 18, UiKit.CREAM, 3), 500.0))
+	if lv > 0:
+		info.add_child(UiKit.wrap(UiKit.label("Ele entra nas batalhas difíceis, a cada 10 fases.", 16, Color("bfe9a0"), 3), 500.0))
+	var nx := GameData.pet_next()
+	if nx.is_empty():
+		v.add_child(UiKit.label("O lobo chegou ao último estágio!", 20, Color("9be3a0"), 3))
+	else:
+		if lv > 0:
+			v.add_child(UiKit.wrap(UiKit.label(tr("Próximo: %s") % tr(str(nx["name"])) + ". " + tr(str(nx["desc"])), 18, Color("9be3a0"), 3), 800.0))
+		var row := HBoxContainer.new()
+		v.add_child(row)
+		row.add_child(_cost_row(nx["cost"]))
+		var ok := GameData.can_afford(nx["cost"])
+		var b := UiKit.button("Curar" if lv == 0 else "Evoluir", Vector2(230, 72), ok, 25)
+		b.disabled = not ok
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.pressed.connect(_do_pet)
+		row.add_child(b)
+		v.add_child(UiKit.wrap(UiKit.label("Toque num item para ver quais fases o dão. Os da Malva caem sempre, com qualquer número de estrelas.", 15, Color(1, 1, 1, 0.65), 3), 800.0))
+	if first:
+		UiKit.pop_in(p)
+
+
+func _do_pet() -> void:
+	var antes := GameData.pet
+	if busy or not GameData.pet_up():
+		Sfx.play("nope")
+		return
+	busy = true
+	var c := scroller.get_global_rect().position + Vector2(170, 260)
+	Sfx.play("heal")
+	Sfx.play("upgrade")
+	fx.converge(c, Color("bcd8ff"), 30, 260, 0.6, 9.0)
+	if not GameData.args.has("qa"):
+		await get_tree().create_timer(0.6).timeout
+	fx.ring(c, Color("cfe2ff"), 260, 14, 0.6)
+	fx.sparkles(c, Color(1, 0.95, 0.7), 34, 200)
+	Sfx.play("roar", 1.7 - 0.3 * antes, -3.0)
+	Sfx.play("fanfare")
+	busy = false
+	_refresh()
+	if pet_actor:
+		pet_actor.celebrate()
+	var d: Dictionary = GameData.PET[GameData.pet - 1]
+	var quem := Control.new()
+	quem.custom_minimum_size = Vector2(420, 290)
+	quem.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	quem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var a = Actor.new()
+	a.look = d["look"]
+	a.position = Vector2(210, 262)
+	a.scale = Vector2(1.55, 1.55) * float(d["scale"])
+	a.mood = 1.0
+	quem.add_child(a)
+	Guide.open(self, [{"title": "Ele está curado!" if antes == 0 else str(d["name"]) + "!", "art": quem, "text": str(d["desc"]) + "", "ok": "Bom garoto!"}])
+
+
+# ======================= forja =======================
+
+func _build_forja(first: bool) -> void:
+	content.add_child(_fala("retrato_brigida", "Brígida", "Arco bom não é o mais caro, é o que serve para a luta de hoje. Troque quando quiser."))
+	var i := 0
+	for s in [["arco", "Arcos"], ["capa", "Capas"]]:
+		content.add_child(UiKit.label("  " + tr(str(s[1])), 24, UiKit.GOLD, 4))
+		for g in GameData.GEAR:
+			if g["slot"] == s[0]:
+				var c := _gear_card(g)
+				content.add_child(c)
+				if first:
+					UiKit.pop_in(c, i * 0.04)
+				i += 1
+
+
+func _gear_card(g: Dictionary) -> Control:
+	var id: String = g["id"]
+	var tem := GameData.gear.has(id)
+	var usa := GameData.wears(id)
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	p.add_child(h)
+	var pic := Art.rect("eq_" + id, Vector2(120, 120))
+	if not tem:
+		pic.modulate = Color(0.8, 0.8, 0.85)
+	h.add_child(pic)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(v)
+	v.add_child(UiKit.label(str(g["name"]), 23, UiKit.GOLD, 4))
+	v.add_child(UiKit.wrap(UiKit.label(str(g["desc"]), 18, UiKit.CREAM, 3), 480.0))
+	if not tem:
+		v.add_child(_cost_row(g["cost"]))
+	var ok := tem or GameData.can_afford(g["cost"])
+	var b := UiKit.button(("Tirar" if usa else "Usar") if tem else "Forjar", Vector2(190, 66), ok and not usa, 22)
+	b.disabled = not ok
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(func():
+		if tem:
+			GameData.wear(id)
+			Sfx.play("click")
+		elif GameData.forge_gear(id):
+			Sfx.play("thud", 1.3)
+			Sfx.play("upgrade")
+			var c := p.get_global_rect().get_center()
+			fx.sparks(c, Color("ffb347"), 30, 800, 0.5)
+			fx.ring(c, UiKit.GOLD, 240, 12, 0.5)
+			fx.text(c + Vector2(0, -40), "Forjado!", UiKit.GOLD, 40, 1.2)
+		_refresh())
+	h.add_child(b)
+	return p
+
+
+# ======================= cena =======================
+
+func _spot(id: String) -> Vector2:
+	return Vector2(float(PREDIOS[id][1]) if PREDIOS.has(id) else 450.0, row_y[0])
+
+
+func _make_folk() -> void:
+	folk = [
+		{"n": "malva", "x": 560.0, "to": 560.0, "wait": 2.0, "v": 26.0, "dir": 1.0, "a": 520.0, "b": 610.0, "ph": 0.0, "mv": 0.0, "h": 104.0, "row": 0},
+		{"n": "brigida", "x": 660.0, "to": 650.0, "wait": 1.0, "v": 30.0, "dir": 1.0, "a": 630.0, "b": 850.0, "ph": 1.4, "mv": 0.0, "h": 114.0, "row": 0},
+	]
+
+
+func _process(delta: float) -> void:
+	t += delta
+	for f in folk:
+		_walk(f, delta)
+	rows[0].queue_redraw()
+	scene.queue_redraw()
+
+
+func _welcome() -> void:
+	pass
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT and not busy:
+		for id in PREDIOS:
+			var s := _spot(id)
+			if absf(event.position.x - s.x) < 135 and event.position.y < s.y + 50 and event.position.y > s.y - 210 and _tab_open(id):
+				Sfx.play("click")
+				_set_tab(id)
+				return
+
+
+func _draw_scene() -> void:
+	var d := scene
+	var ceu := Art.tex("alcor_ceu")
+	if ceu:
+		var hh := 900.0 * ceu.get_height() / ceu.get_width()
+		var topo: float = SCENE_H - hh
+		if topo > HEAD_H - 4.0:
+			d.draw_rect(Rect2(0, HEAD_H - 4.0, 900, topo - HEAD_H + 6.0), Color("3a96e6"))
+		d.draw_texture_rect(ceu, Rect2(0, topo, 900, hh), false)
+	d.draw_rect(Rect2(0, 0, 900, HEAD_H), Color(0.06, 0.08, 0.14, 0.95))
+	d.draw_rect(Rect2(0, HEAD_H - 4, 900, 4), Color("c9a54a"))
+	d.draw_rect(Rect2(0, SCENE_H, 900, Lay.h() - SCENE_H), Color("171d2c"))
+	d.draw_rect(Rect2(0, SCENE_H, 900, 3), Color("c9a54a"))
+
+
+func _draw_row(k: int) -> void:
+	if k != 0:
+		return
+	var d: Node2D = rows[0]
+	for id in PREDIOS:
+		var x := float(PREDIOS[id][1])
+		var aberto := _tab_open(id)
+		if id == tab:
+			_luz(d, Vector2(x, BASE_Y - 80), 200.0, Color(1, 0.95, 0.6, 0.6))
+		var tx := Art.tex(PREDIOS[id][0])
+		d.draw_set_transform(Vector2(x, BASE_Y + 14), 0.0, Vector2(1.0, 0.2))
+		d.draw_circle(Vector2(6, 0), 122.0, Color(0, 0.03, 0.06, 0.2))
+		d.draw_set_transform(Vector2(x, BASE_Y + 16), 0.0, Vector2(1.0, 1.0 + sin(t * 1.6 + x) * 0.005))
+		if tx:
+			d.draw_texture_rect(tx, Rect2(-140, -262, 280, 269), false, Color.WHITE if aberto else Color(0.75, 0.75, 0.82))
+		d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+	for f in folk:
+		_draw_gente(d, f)
+	if GameData.pet == 0 or GameData.pet == 1:
+		var tx2 := Art.tex("retrato_filhote")
+		if tx2:
+			d.draw_texture_rect(tx2, Rect2(372, BASE_Y - 24, 62, 62), false)
+	for id in PREDIOS:
+		var x := float(PREDIOS[id][1])
+		_txt(d, Vector2(x, BASE_Y + 62), str(PREDIOS[id][2]), 24, Color.WHITE if _tab_open(id) else Color(1, 1, 1, 0.7), true)
+		if not _tab_open(id):
+			_txt(d, Vector2(x, BASE_Y + 88), tr("na fase %d") % Unlocks.at("forja"), 20, Color("ffe08a"), true)
+		elif _tab_badge(id) > 0 and id != tab:
+			_bubble(d, Vector2(x + 84, BASE_Y - 170), int(x), "!")
+
+
+func _draw_gente(d: Node2D, f: Dictionary) -> void:
+	var tx := Art.tex("g_" + str(f["n"]))
+	if tx == null:
+		return
+	var mv := float(f["mv"])
+	var ph := t * 7.5 + float(f["ph"])
+	var h := float(f["h"])
+	var w := h * tx.get_width() / tx.get_height()
+	var p := Vector2(float(f["x"]), BASE_Y + 40.0)
+	d.draw_set_transform(p, 0.0, Vector2(1, 0.3))
+	d.draw_circle(Vector2.ZERO, w * 0.42, Color(0, 0, 0, 0.26))
+	# o desenho olha para a esquerda
+	d.draw_set_transform(p - Vector2(0, absf(sin(ph)) * mv * 6.0), sin(ph) * 0.05 * mv, Vector2(-float(f["dir"]), 1.0 + sin(t * 2.0 + float(f["ph"])) * 0.012))
+	d.draw_texture_rect(tx, Rect2(-w * 0.5, -h, w, h), false)
+	d.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)

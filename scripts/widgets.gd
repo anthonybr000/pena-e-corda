@@ -177,6 +177,13 @@ class SkillButton extends Control:
 	var ready_t := 0.0
 	var press := 0.0
 	var caption := "Disparo Certeiro"
+	var power := "mira"
+
+	func set_power(id: String) -> void:
+		power = id
+		caption = GameData.POWERS[id]["name"]
+		tooltip_text = ""
+		queue_redraw()
 
 	func _ready() -> void:
 		font = UiKit.bold_font()
@@ -242,7 +249,7 @@ class SkillButton extends Control:
 		draw_circle(c, r - 9, inner.darkened(0.25))
 		draw_circle(c + Vector2(0, -2), r - 12, inner)
 		draw_circle(c + Vector2(-r * 0.25, -r * 0.3), r * 0.25, Color(1, 1, 1, 0.12))
-		Art.draw(self, "eq_arco", c, r * 1.75, Color.WHITE if rdy else Color(0.72, 0.68, 0.82, 0.9))
+		Art.draw(self, "ui_corda" if power == "corda" else "eq_" + (str(GameData.gear_on["arco"]) if str(GameData.gear_on["arco"]) != "" else "arco"), c, r * 1.75, Color.WHITE if rdy else Color(0.72, 0.68, 0.82, 0.9))
 		# selo de estado
 		var txt := tr("PRONTO!") if rdy else "%d%%" % int(round(prog * 100))
 		var fsz := 27 if rdy else 26
@@ -351,6 +358,12 @@ class Portrait extends Control:
 		"corvo": [10.0, -122.0, 250.0], "javali": [-14.0, -64.0, 240.0],
 		"javali_rei": [-14.0, -64.0, 240.0], "lobo": [-6.0, -86.0, 290.0],
 		"lobo_alfa": [-6.0, -86.0, 290.0], "arch": [10.0, -112.0, 240.0],
+		"mastim": [-6.0, -82.0, 280.0], "lobinho": [-6.0, -80.0, 260.0], "filhote": [-6.0, -58.0, 170.0], "urso": [-10.0, -86.0, 300.0],
+		"sapo": [-4.0, -56.0, 210.0], "caranguejo": [0.0, -56.0, 250.0], "gaivota": [10.0, -112.0, 250.0],
+		"batedor": [-8.0, -156.0, 150.0], "arqueiro": [-10.0, -156.0, 150.0], "armadilheiro": [-8.0, -158.0, 160.0], "brutamontes": [-12.0, -158.0, 200.0],
+		"nico": [-6.0, -138.0, 140.0], "cardo": [-10.0, -178.0, 170.0], "guarda": [-10.0, -172.0, 170.0], "iris": [-10.0, -158.0, 155.0],
+		"goblin": [-10.0, -116.0, 150.0], "goblin_rei": [-10.0, -178.0, 190.0], "pirata": [-10.0, -160.0, 155.0],
+		"sombra": [-6.0, -176.0, 170.0], "sombra_alada": [0.0, -150.0, 330.0],
 	}
 	var look := "alvo"
 	var boss := false

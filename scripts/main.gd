@@ -6,6 +6,7 @@ const Loc = preload("res://scripts/loc.gd")
 const Battle = preload("res://scripts/battle.gd")
 const MapScreen = preload("res://scripts/map.gd")
 const Village = preload("res://scripts/village.gd")
+const City = preload("res://scripts/city.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const Dialog = preload("res://scripts/dialog.gd")
 const Meta = preload("res://scripts/meta.gd")
@@ -179,6 +180,8 @@ func _check_resize() -> void:
 		goto_map({})
 	elif current.get_script() == Village:
 		goto_village()
+	elif current.get_script() == City:
+		goto_city()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -186,7 +189,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo or switching:
 		return
-	if k.keycode == KEY_ESCAPE and current != null and current.get_script() == Village:
+	if k.keycode == KEY_ESCAPE and current != null and current.get_script() in [Village, City]:
 		get_viewport().set_input_as_handled()
 		goto_map({})
 
@@ -224,6 +227,8 @@ func refresh_screen() -> void:
 		goto_map({})
 	elif current.get_script() == Village:
 		goto_village()
+	elif current.get_script() == City:
+		goto_city()
 	elif current.get_script() == TitleScreen:
 		goto_title()
 
@@ -234,6 +239,15 @@ func goto_map(params: Dictionary = {}) -> void:
 
 func goto_village() -> void:
 	_switch(_make_village)
+
+
+func goto_city(tab := "") -> void:
+	_switch(func():
+		var c = City.new()
+		c.setup(self)
+		if tab != "":
+			c.tab = tab
+		return c)
 
 
 ## Começa a fase n: gasta 1 vida (mesmo que vença). Sem vidas, abre a janela das vidas.
@@ -256,7 +270,9 @@ func show_story(key: String) -> void:
 	layer.process_mode = Node.PROCESS_MODE_ALWAYS
 	add_child(layer)
 	var dlg = Dialog.new()
-	dlg.setup(GameData.STORY[key])
+	dlg.setup(GameData.story(key))
+	if key in ["w35", "m36", "w50"]:
+		dlg.fundo = "alcor_ceu"
 	layer.add_child(dlg)
 	await dlg.finished
 	layer.queue_free()
@@ -283,7 +299,7 @@ func _auto_buy(next_stage := 0) -> void:
 		var best := ""
 		var best_cost := 1 << 30
 		for u in GameData.UPGRADES:
-			if GameData.upg(u.id) >= int(u.max):
+			if GameData.upg(u.id) >= GameData.upg_cap():
 				continue
 			var c := GameData.upgrade_cost(u)
 			var score := GameData.upg(u.id) * 100000 + int(c.coins)
@@ -302,6 +318,8 @@ func autotest_next(n: int, win: bool) -> void:
 	var last := int(GameData.args.get("to", str(n)))
 	if not win:
 		auto_retries[n] = int(auto_retries.get(n, 0)) + 1
+		if GameData.args.has("seed"):
+			GameData.args.seed = str(int(GameData.args.seed) + 1009)     # outra partida, não a mesma
 		if auto_retries[n] >= 6:
 			_auto_finish()
 			return
@@ -370,6 +388,160 @@ func _sem_traducao(raiz: Node, tela: String) -> void:
 					continue
 				_avisados[s] = true
 				print("SEM TRADUCAO ", tela, ": ", s)
+
+
+## Progresso de mentira para capturas: n fases vencidas, peças e itens compatíveis.
+func _state_010(n: int) -> void:
+	GameData.autotest = false
+	GameData.unlocked = n
+	GameData.stars = {}
+	for i in range(1, n):
+		GameData.stars[str(i)] = 1 + (i * 7) % 3
+	GameData.coins = 1840
+	GameData.xp = (n - 1) * 100 + 40
+	GameData.mats = {"palha": 24, "pelagem": 18, "penas": 21, "couro": 14, "bolota": 9, "presa": 12, "la": 6, "ferro": 13, "mel": 5, "corda": 3, "corda_ref": 3, "couro_cur": 2, "manta": 2, "corda_arq": 2, "b_perf": 1}
+	if n > 38:
+		GameData.mats["erva_lua"] = 8
+		GameData.mats["concha"] = 7 if n > 46 else 0
+	for u in GameData.UPGRADES:
+		GameData.upgrades[u.id] = 5 if n < 36 else 6
+	GameData.buildings = {"estalagem": 2, "oficina": 3, "horta": 2, "curral": 2, "campo": 3, "torre": 1}
+	GameData.hp = GameData.max_hp() * 0.86
+	for k in GameData.STORY:
+		GameData.seen_story[k] = true
+	for k in ["farm", "ex_la", "qte_def", "qte_sk", "tip_skill", "tip_intent", "tip_moves", "tip_ice", "tip_bolota"]:
+		GameData.seen_story[k] = true
+	for r in 8:
+		GameData.seen_story["r%d" % r] = true
+	for c in preload("res://scripts/unlocks.gd").CARDS:
+		GameData.seen_story["novo_" + c] = true
+	Meta.fill_quests()
+
+
+## Capturas da 0.10: --v10=desfile | mapa | cidade | luta:N | cena50 | historia:chave
+func _shots_010(o: String) -> void:
+	var q := o.split(":")
+	match q[0]:
+		"desfile":
+			var Actor = load("res://scripts/actor.gd")
+			current = Node2D.new()
+			add_child(current)
+			fade.color.a = 0.0
+			var fundo := ColorRect.new()
+			fundo.color = Color("7fae72")
+			fundo.size = Vector2(900, 2400)
+			current.add_child(fundo)
+			var atores := []
+			var i := 0
+			for l in Actor.GENTE + ["mastim", "lobinho", "urso", "sapo", "caranguejo", "gaivota", "arch", "lobo", "raposa"]:
+				if not load("res://scripts/rig.gd").existe(l):
+					continue
+				var a = Actor.new()
+				a.look = l
+				a.position = Vector2(140 + (i % 4) * 205, 270 + (i / 4) * 290)
+				a.scale = Vector2(0.95, 0.95)
+				a.attack_reach = 40.0
+				current.add_child(a)
+				atores.append(a)
+				i += 1
+			await _wait_real(0.6)
+			await _snap("d0_parado")
+			for a in atores:
+				a.anticipate(true)
+			await _wait_real(0.5)
+			await _snap("d1_ameaca")
+			for a in atores:
+				a.anticipate(false)
+				a.play_attack()
+			for k in 6:
+				await _wait_real(0.11)
+				await _snap("d2_golpe%d" % k)
+			await _wait_real(1.4)
+			for a in atores:
+				a.hurt(1.0)
+			await _wait_real(0.05)
+			await _snap("d3_dor")
+			await _wait_real(1.0)
+			for a in atores:
+				a.defeat(false)
+			await _wait_real(0.3)
+			await _snap("d4_fuga")
+		"mapa":
+			_state_010(int(q[1]) if q.size() > 1 else 41)
+			goto_map({})
+			await _wait_real(1.8)
+			for k in [50, 46, 41, 36, 31, 26, 21, 16]:
+				current._focus(k)
+				await _wait_real(0.3)
+				await _snap("m%02d" % k)
+			current._open_stage(mini(GameData.unlocked, 40))
+			await _wait_real(0.7)
+			await _snap("m_janela")
+			current._details(mini(GameData.unlocked, 40))
+			await _wait_real(0.6)
+			await _snap("m_detalhes")
+		"cidade":
+			_state_010(int(q[1]) if q.size() > 1 else 41)
+			goto_city()
+			await _wait_real(1.6)
+			await _snap("c_treino")
+			current._set_tab("cura")
+			await _wait_real(0.7)
+			await _snap("c_cura")
+			if current.has_method("_do_pet"):
+				current._do_pet()
+				await _wait_real(1.6)
+				await _snap("c_curado")
+				current.get_child(current.get_child_count() - 1).queue_free()
+				await _wait_real(0.4)
+				await _snap("c_cura2")
+			current._set_tab("forja")
+			await _wait_real(0.7)
+			await _snap("c_forja")
+			goto_village()
+			await _wait_real(1.6)
+			current._set_tab("equip")
+			await _wait_real(0.5)
+			await _snap("c_vila")
+		"luta":
+			var n := int(q[1])
+			_state_010(maxi(n, 21))
+			GameData.pet = 2 if n >= 40 else 0
+			if q.size() > 2:
+				GameData.power = q[2]
+			GameData.settings.touch_qte = 2
+			goto_battle(n)
+			await _wait_real(3.6)
+			await _snap("l%02d_a" % n)
+			GameData.autotest = true
+			for k in (int(q[3]) if q.size() > 3 else 8):
+				await _wait_real(1.1)
+				await _snap("l%02d_b%02d" % [n, k])
+		"cena50":
+			_state_010(50)
+			GameData.pet = 2
+			GameData.settings.touch_qte = 2
+			goto_battle(50)
+			await _wait_real(3.8)
+			GameData.autotest = true
+			current.meter = 1.0
+			current.enemy.hp_cur = 3.0
+			for k in 60:
+				await _wait_real(0.24)
+				await _snap("s%02d" % k)
+		"historia":
+			_state_010(36)
+			goto_map({})
+			await _wait_real(1.4)
+			show_story(q[1])
+			for k in GameData.STORY[q[1]].size():
+				await _wait_real(1.0)
+				var dl = get_child(get_child_count() - 1).get_child(0)
+				dl.shown_chars = 999.0
+				await _wait_real(0.3)
+				await _snap("h_%s_%d" % [q[1], k])
+				if dl.has_method("_advance"):
+					dl._advance()
 
 
 func _wait_real(s: float) -> void:
@@ -486,7 +658,7 @@ func _shots_novo() -> void:
 		goto_map({})
 		await _wait_real(1.4)
 		var dg = preload("res://scripts/dialog.gd").new()
-		dg.setup([GameData.STORY["m4"][0], GameData.STORY["m1"][2], GameData.STORY["m1"][1], GameData.STORY["m10"][2], GameData.STORY["m30"][1], GameData.STORY["end"][2], GameData.STORY["m1"][0]])
+		dg.setup([GameData.STORY["m4"][0], GameData.STORY["m1"][2], GameData.STORY["m1"][1], GameData.STORY["m10"][2], GameData.STORY["m20"][1], GameData.STORY["w20"][2], GameData.STORY["m1"][0]])
 		current.ui.add_child(dg)
 		for i in 7:
 			await _wait_real(2.2)
@@ -552,6 +724,10 @@ func _filme(o: String) -> void:
 func _shots_run() -> void:
 	if GameData.args.has("filme"):
 		_filme(str(GameData.args.filme))
+		return
+	if GameData.args.has("v10"):
+		await _shots_010(str(GameData.args.v10))
+		get_tree().quit()
 		return
 	if GameData.args.has("novo"):
 		await _shots_novo()
