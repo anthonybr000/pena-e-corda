@@ -1,1 +1,7 @@
 .godot/
+android/
+saida/
+*.keystore
+*.jks
+*.aab
+*.apk
