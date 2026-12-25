@@ -58,7 +58,7 @@ CUIDE DA VILA
 • O jogo mostra o que cada fase pode dar e o que há em cada baú. Você escolhe onde vale a pena jogar.
 
 NESTA VERSÃO
-• 50 fases em 8 regiões, do campo ao litoral do farol.
+• 100 fases: do campo ao litoral do farol, uma caverna inteira e a subida da Serra Branca.
 • Um grande confronto a cada 10 fases.
 • História com personagens da vila e um mistério: por que a geada chegou fora de época?
 • Tela em pé, para jogar com uma mão.

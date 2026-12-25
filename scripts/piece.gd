@@ -8,6 +8,10 @@ const Art = preload("res://scripts/art.gd")
 const COLLECT := 9
 const TOCHA := 10           # não troca de lugar; acende com um conjunto ao lado
 const CIPO := 3             # valor de "ice" para a peça presa por cipó
+const PATA := 5             # peça do lobo
+const COR := 11             # peça de cores (5 em linha)
+const PEDRA := 12           # pedra (ice = resistência: 2 inteira, 1 rachada)
+const SIL2 := 512           # silhuetas no segundo atlas (pata, cores, pedra)
 const SP_NONE := 0
 const SP_LINE_H := 1
 const SP_LINE_V := 2
@@ -85,14 +89,25 @@ func kill_anim() -> void:
 		glow = 0.0
 
 
+func _cor() -> Color:
+	if kind == COR:
+		return Color.from_hsv(fmod(t * 0.35, 1.0), 0.55, 1.0)
+	if kind < GameData.KIND_COLORS.size():
+		return GameData.KIND_COLORS[kind]
+	return Color.WHITE
+
+
 func _draw() -> void:
 	var at := Art.tex("peca_atlas")
 	if kind == TOCHA:
 		_desenha_tocha(at)
 		return
+	if kind == PATA or kind == COR or kind == PEDRA:
+		_desenha_nova()
+		return
 	if glow > 0.02:
 		var g := size * (1.5 + 0.5 * glow)
-		_cel(at, CEL_LUZ, Vector2.ZERO, g, Color((GameData.KIND_COLORS[kind] as Color).lightened(0.45) if kind != COLLECT else Color.WHITE, glow))
+		_cel(at, CEL_LUZ, Vector2.ZERO, g, Color(_cor().lightened(0.45) if kind != COLLECT else Color.WHITE, glow))
 	# figura em 3D pré-renderizada; sombra e gelo saem do mesmo atlas (tabuleiro inteiro num lote só)
 	var s := size * 1.17
 	var n := CEL_BOLOTA
@@ -110,8 +125,35 @@ func _draw() -> void:
 	elif ice > 0:
 		_cel(at, CEL_GELO + mini(ice, 2) - 1, Vector2.ZERO, size * 1.1, Color.WHITE)
 	if flash > 0.003:
-		var fc := flash_col if flash_col != Color.WHITE or kind == COLLECT else (GameData.KIND_COLORS[kind] as Color).lightened(0.62)
+		var fc := flash_col if flash_col != Color.WHITE or kind == COLLECT else _cor().lightened(0.62)
 		_cel(at, n, Vector2.ZERO, s, Color(fc, clampf(flash, 0.0, 1.0) * 0.85), SILHUETA)
+
+
+## Peças do segundo atlas: pata (normal e especiais), peça de cores e pedra (inteira e rachada).
+func _desenha_nova() -> void:
+	var at := Art.tex("peca_atlas2")
+	var n := special
+	if kind == COR:
+		n = 4
+	elif kind == PEDRA:
+		n = 5 if ice >= 2 else 6
+	var s := size * 1.17
+	if kind == COR:
+		s *= 1.0 + 0.05 * sin(t * 4.0)
+		_cel(at, CEL_LUZ, Vector2.ZERO, size * (1.45 + 0.1 * sin(t * 3.0)), Color(_cor(), 0.55), 0, Art.tex("peca_atlas"))
+	elif special != SP_NONE:
+		s *= 1.0 + 0.035 * sin(t * 5.0)
+	if glow > 0.02 and kind != PEDRA:
+		_cel(at, CEL_LUZ, Vector2.ZERO, size * (1.5 + 0.5 * glow), Color(_cor().lightened(0.45), glow), 0, Art.tex("peca_atlas"))
+	_cel(at, n, Vector2(0, size * 0.055), s, Color(0, 0, 0, 0.32))
+	_cel(at, n, Vector2.ZERO, s, Color.WHITE)
+	if ice > 0 and ice < CIPO and kind != PEDRA:
+		_cel(Art.tex("peca_atlas"), CEL_GELO + mini(ice, 2) - 1, Vector2.ZERO, size * 1.1, Color.WHITE)
+	elif ice == CIPO:
+		_cel(Art.tex("peca_atlas"), CEL_CIPO, Vector2.ZERO, size * 1.14, Color.WHITE, SILHUETA)
+	if flash > 0.003:
+		var fc := flash_col if flash_col != Color.WHITE else _cor().lightened(0.62)
+		_cel(at, n, Vector2.ZERO, s, Color(fc, clampf(flash, 0.0, 1.0) * 0.85), SIL2)
 
 
 func _desenha_tocha(at: Texture2D) -> void:
@@ -126,8 +168,9 @@ func _desenha_tocha(at: Texture2D) -> void:
 	_cel(at, n, Vector2.ZERO, s * (1.0 + (0.02 * sin(t * 11.0) if acesa else 0.0)), Color.WHITE, SILHUETA)
 
 
-func _cel(at: Texture2D, n: int, c: Vector2, s: float, col: Color, dy := 0) -> void:
-	draw_texture_rect_region(at, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), Rect2((n % 5) * 204 + 6, (n / 5) * 204 + 6 + dy, 192, 192), col)
+func _cel(at: Texture2D, n: int, c: Vector2, s: float, col: Color, dy := 0, tex: Texture2D = null) -> void:
+	var tx := tex if tex != null else at
+	draw_texture_rect_region(tx, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), Rect2((n % 5) * 204 + 6, (n / 5) * 204 + 6 + dy, 192, 192), col)
 
 
 static func ngon(n: int, r: float, rot := 0.0, sx := 1.0, sy := 1.0) -> PackedVector2Array:

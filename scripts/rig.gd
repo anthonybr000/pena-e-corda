@@ -15,6 +15,8 @@ var pontos := {}
 var gelo: Array = []
 var rostos := {}              # expressão -> [Rect2 destino, Rect2 região]
 var util := {}                # desenho de apoio -> Rect2 região
+var skins := {}               # roupa trocável -> {peça: [Rect2 destino, Rect2 região]}
+var _orig := {}               # peça -> [destino, região] originais (para tirar a roupa)
 var idx := {}                 # peça -> índice
 var nomes: Array = []
 var pai := PackedInt32Array()
@@ -68,6 +70,12 @@ func abre(n: String) -> bool:
 		rostos[k] = [Rect2(_v(r.off), _v(r.tam)), _r(r.reg)]
 	for k in d.util:
 		util[k] = _r(d.util[k])
+	var sk: Dictionary = d.get("skins", {})
+	for k in sk:
+		skins[k] = {}
+		for pn in sk[k]:
+			var r: Dictionary = sk[k][pn]
+			skins[k][pn] = [Rect2(_v(r.off), _v(r.tam)), _r(r.reg)]
 	var ps: Array = d.partes
 	for i in ps.size():
 		idx[ps[i].n] = i
@@ -107,6 +115,19 @@ func abre(n: String) -> bool:
 	neutro()
 	calcula()
 	return true
+
+
+## Veste as peças de uma roupa (arco ou capa da Forja); "" devolve as peças de antes daquela parte.
+func veste(skin: String, pecas: Array) -> void:
+	for pn in pecas:
+		if not idx.has(pn):
+			continue
+		var i: int = idx[pn]
+		if not _orig.has(pn):
+			_orig[pn] = [_dst[i], _reg[i]]
+		var r: Array = skins.get(skin, {}).get(pn, _orig[pn])
+		_dst[i] = r[0]
+		_reg[i] = r[1]
 
 
 func tem(p: String) -> bool:

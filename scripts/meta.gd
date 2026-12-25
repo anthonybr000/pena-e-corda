@@ -56,14 +56,14 @@ const RECIPES := [
 const QUESTS := [
 	{"key": "wins", "goal": 2, "text": "Vença %d fases", "rew": {"coins": 30, "palha": 3}},
 	{"key": "perf", "goal": 3, "text": "Forme %d Perfurantes (4 em linha)", "rew": {"pelagem": 2, "coins": 20}},
-	{"key": "rajada", "goal": 1, "text": "Faça %d Rajada (L ou T)", "rew": {"penas": 2, "coins": 20}},
+	{"key": "rajada", "goal": 1, "text": "Forme %d Explosiva (L ou T)", "rew": {"penas": 2, "coins": 20}},
 	{"key": "skill", "goal": 2, "text": "Use o Disparo Certeiro %d vezes", "rew": {"coins": 40, "palha": 2}},
 	{"key": "wins3", "goal": 2, "text": "Vença %d fases com 3 estrelas", "rew": {"bolota": 2, "coins": 30}},
 	{"key": "combo4", "goal": 2, "text": "Faça %d combos x4 ou maiores", "rew": {"b_perf": 1}},
 	{"key": "ice", "goal": 12, "text": "Quebre %d peças de gelo", "rew": {"palha": 4, "pelagem": 2}},
 	{"key": "k_corvo", "goal": 4, "text": "Espante %d Corvos Ladrões", "rew": {"penas": 3}},
-	{"key": "expl", "goal": 2, "text": "Forme %d Explosivas (5 em linha)", "rew": {"couro": 2, "coins": 30}},
-	{"key": "rajada", "goal": 3, "text": "Faça %d Rajadas", "rew": {"coins": 60, "b_capa": 1}},
+	{"key": "expl", "goal": 2, "text": "Forme %d peças de cores (5 em linha)", "rew": {"couro": 2, "coins": 30}},
+	{"key": "rajada", "goal": 3, "text": "Forme %d Explosivas", "rew": {"coins": 60, "b_capa": 1}},
 	{"key": "k_javali", "goal": 3, "text": "Espante %d Javalis", "rew": {"couro": 3}},
 	{"key": "bolota", "goal": 6, "text": "Leve %d Bolotas Douradas ao fundo", "rew": {"b_isca": 1, "coins": 30}},
 	{"key": "k_lobo_jovem", "goal": 5, "text": "Espante %d Lobos Jovens", "rew": {"presa": 2, "coins": 40}},
@@ -313,15 +313,77 @@ static func chests_ready() -> int:
 	return maxi(0, GameData.total_stars() / CHEST_STEP - GameData.chests_opened)
 
 
+## Raridade do baú: ele começa de madeira e, ao abrir, pode subir para ferro, ouro e lendário.
+## O 10º baú seguido sem ouro vem de ouro garantido.
+const CHEST_TIERS := ["Madeira", "Ferro", "Ouro", "Lendário"]
+const CHEST_UP := [0.40, 0.35, 0.25]
+const CHEST_MULT := [1.0, 1.6, 2.4, 3.6]
+const CHEST_COLORS := [Color("ffcc66"), Color("cfe3ff"), Color("ffd23a"), Color("d38bff")]
+
+
+static func roll_tier(bonus := 0.0) -> int:
+	var t := 0
+	while t < 3 and randf() < CHEST_UP[t] + bonus:
+		t += 1
+	if GameData.chest_pity >= 9:
+		t = maxi(t, 2)
+	GameData.chest_pity = 0 if t >= 2 else GameData.chest_pity + 1
+	return t
+
+
+## O conteúdo cresce com a raridade; ouro e lendário trazem itens raros (e essências, com a árvore aberta).
+static func chest_tiered(k: int, tier: int) -> Dictionary:
+	var out := {}
+	var base := chest_content(k)
+	for key in base:
+		var cat := str(GameData.MATERIALS.get(key, {}).get("cat", ""))
+		out[key] = int(base[key]) if cat == "booster" and tier < 2 else int(ceil(int(base[key]) * CHEST_MULT[tier]))
+	if tier >= 1:
+		var b: String = GameData.BOOSTER_ORDER[k % GameData.BOOSTER_ORDER.size()]
+		out[b] = int(out.get(b, 0)) + 1
+	if tier >= 2:
+		var raro := ""
+		for m in ["presa", "ferro", "concha", "chifre", "seda", "gelo_eterno", "pena_aguia"]:
+			for n in range(1, GameData.unlocked + 1):
+				if GameData.stage_loot(n, 1).has(m):
+					raro = m
+					break
+		if raro != "":
+			out[raro] = int(out.get(raro, 0)) + 3 + 2 * tier
+	if tier >= 3:
+		out["b_perf"] = int(out.get("b_perf", 0)) + 2
+		if GameData.tree_open():
+			for el in GameData.TREE_ORDER:
+				var e: String = GameData.ESSENCIA[el]
+				out[e] = int(out.get(e, 0)) + 2
+	return out
+
+
+## Abre o próximo baú de estrelas. Devolve o conteúdo e a raridade em "_tier".
 static func open_chest() -> Dictionary:
 	if chests_ready() <= 0:
 		return {}
-	var c := chest_content(GameData.chests_opened)
+	var tier := roll_tier()
+	var c := chest_tiered(GameData.chests_opened, tier)
 	GameData.chests_opened += 1
 	_give(c)
 	GameData.save_game()
 	GameData.data_changed.emit()
-	return c
+	var out := c.duplicate()
+	out["_tier"] = tier
+	return out
+
+
+## Baú do Dia (7º dia do calendário): chance maior de subir de raridade.
+static func open_daily_chest() -> Dictionary:
+	var tier := roll_tier(0.12)
+	var c := chest_tiered(GameData.chests_opened + GameData.daily_i, tier)
+	_give(c)
+	GameData.save_game()
+	GameData.data_changed.emit()
+	var out := c.duplicate()
+	out["_tier"] = tier
+	return out
 
 
 # ======================= vitórias seguidas =======================
@@ -402,7 +464,7 @@ static func village_alert() -> String:
 				return "obra"
 	if Unlocks.has("vila"):
 		for u in GameData.UPGRADES:
-			if GameData.upg(u.id) < GameData.VILA_MAX and GameData.can_afford(GameData.upgrade_cost(u)):
+			if GameData.upg(u.id) < GameData.vila_teto() and GameData.can_afford(GameData.upgrade_cost(u)):
 				return "melhoria"
 	return ""
 
@@ -419,7 +481,7 @@ static func city_alert() -> String:
 			if not GameData.gear.has(g["id"]) and GameData.can_afford(g["cost"]):
 				return "forja"
 	for u in GameData.UPGRADES:
-		if GameData.upg(u.id) >= GameData.VILA_MAX and GameData.upg(u.id) < GameData.upg_cap() and GameData.can_afford(GameData.upgrade_cost(u)):
+		if GameData.upg(u.id) >= GameData.vila_teto() and GameData.upg(u.id) < GameData.upg_cap() and GameData.can_afford(GameData.upgrade_cost(u)):
 			return "treino"
 	return ""
 

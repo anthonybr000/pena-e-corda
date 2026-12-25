@@ -14,6 +14,9 @@ signal shuffled
 signal tocha_acesa(pos: Vector2, faltam: int)
 signal cipo_cortado(pos: Vector2)
 signal flash(color: Color, alpha: float)
+## combinação rara descoberta (id da tabela SEGREDOS) — a batalha mostra o nome e a conquista
+signal secret_combo(id: String, pos: Vector2)
+signal pedra_quebrada(pos: Vector2, faltam: int)
 ## evento de "juice" (nome da tabela Juice, nível, posição no espaço do fx, direção do tremor)
 signal juice(ev: String, level: int, pos: Vector2, dir: Vector2)
 
@@ -26,6 +29,9 @@ const COMBO_COLS := [Color.WHITE, Color.WHITE, Color("bff0ff"), Color("ffe58a"),
 const COLLECT := 9
 const TOCHA := 10
 const CIPO := 3
+const PATA := 5             # peça do lobo (só com o lobo na luta)
+const COR := 11             # peça de cores (5 em linha): troca com qualquer peça e apaga a cor dela
+const PEDRA := 12           # pedra: não troca nem forma conjunto; racha com conjuntos ao lado (ice = resistência)
 const SP_NONE := 0
 const SP_LINE_H := 1
 const SP_LINE_V := 2
@@ -33,6 +39,9 @@ const SP_BOMB := 3
 const SP_CROSS := 4
 const SP_CROSS3 := 5
 const SP_MEGA := 6
+const SP_COLOR := 7
+## Combinações raras: juntar 3 ou mais especiais encostados, ou a peça de cores com outro especial.
+const SEGREDOS := ["rosa", "tempestade", "terremoto", "erupcao", "aurora", "chuva", "constelacao", "furia"]
 const NONE := Vector2i(-1, -1)
 
 var W := 8
@@ -55,6 +64,10 @@ var collect_on_board := 0
 var ice_total := 0
 var tochas := 0             # quantas tochas a fase tem
 var cipos := 0              # cipós no começo (0 = a fase não tem)
+var pedras := 0             # pedras no começo (0 = a fase não tem)
+var escuro := 0             # 0 = claro; 1 = metade de baixo escura; 2 = tudo escuro (só a luz dos conjuntos e das tochas)
+var luz := {}               # casa -> jogadas que ainda fica iluminada (escuridão)
+var tinta := {}             # casa -> jogadas que a tinta do polvo ainda cobre
 var cortou := false         # algum cipó foi cortado nesta jogada
 var rng := RandomNumberGenerator.new()
 var _pop_seq := 0
@@ -138,6 +151,8 @@ func _draw() -> void:
 
 
 func _draw_overlay() -> void:
+	if escuro > 0 or not tinta.is_empty():
+		_draw_escuro()
 	if sel != NONE and _valid(sel) and grid[sel.x][sel.y] != null:
 		var p := cpos(sel)
 		var pulse := 0.5 + 0.5 * sin(_time * 8.0)
@@ -154,6 +169,26 @@ func _draw_overlay() -> void:
 		var col := Color(1, 0.95, 0.5, 0.6 + 0.4 * pulse)
 		overlay.draw_colored_polygon(PackedVector2Array([mid + d * 14, mid - d * 8 + n * 11, mid - d * 8 - n * 11]), col)
 	_draw_combo_aura()
+
+
+## Casas no escuro: um véu quase preto com borda macia; a tinta do polvo são manchas arroxeadas.
+func _draw_escuro() -> void:
+	for x in W:
+		for y in H:
+			var c := Vector2i(x, y)
+			if not escura(c):
+				continue
+			var o := Vector2(x * cell, y * cell)
+			if tinta.has(c):
+				var m := cpos(c)
+				var wob := 0.06 * sin(_time * 3.0 + x * 1.7 + y)
+				overlay.draw_circle(m, cell * (0.56 + wob), Color(0.10, 0.06, 0.18, 0.93))
+				overlay.draw_circle(m + Vector2(cell * 0.22, -cell * 0.18), cell * 0.26, Color(0.10, 0.06, 0.18, 0.9))
+				overlay.draw_circle(m + Vector2(-cell * 0.2, cell * 0.24), cell * 0.22, Color(0.10, 0.06, 0.18, 0.9))
+				overlay.draw_circle(m + Vector2(-cell * 0.12, -cell * 0.14), cell * 0.07, Color(0.6, 0.5, 0.8, 0.35))
+			else:
+				overlay.draw_rect(Rect2(o, Vector2(cell, cell)), Color(0.03, 0.03, 0.07, 0.94))
+				overlay.draw_rect(Rect2(o + Vector2(cell * 0.3, cell * 0.3), Vector2(cell * 0.4, cell * 0.4)), Color(0.22, 0.24, 0.35, 0.18 + 0.06 * sin(_time * 2.0 + x + y * 0.7)))
 
 
 func _marca(c: Vector2, r: float, col: Color, w: int) -> void:
@@ -222,6 +257,10 @@ func _process(delta: float) -> void:
 
 # ---------------- grade ----------------
 
+func _kcol(k: int) -> Color:
+	return GameData.KIND_COLORS[k] if k >= 0 and k < GameData.KIND_COLORS.size() else Color("ffe7a0")
+
+
 func _valid(c: Vector2i) -> bool:
 	return c.x >= 0 and c.y >= 0 and c.x < W and c.y < H
 
@@ -264,6 +303,10 @@ func _fill_initial(ice_count: int) -> void:
 		grid[c.x][c.y].set_ice(2 if rng.randf() < 0.35 else 1)
 		ice_total += 1
 	_poe_lugar(cand.slice(ice_count))
+	if pedras > 0:
+		var resto := cand.slice(ice_count)
+		resto.shuffle()
+		_poe_pedras(resto)
 	if find_moves().is_empty():
 		for c in cand.slice(0, ice_count):
 			grid[c.x][c.y].set_ice(0)
@@ -428,7 +471,7 @@ func _randomize_kinds(only_normal: bool) -> void:
 				options.erase(_k(x, y - 1))
 			if options.is_empty():
 				options = kinds.duplicate()
-			p.set_kind(options[rng.randi() % options.size()])
+			p.set_kind(_sorteia(options))
 
 
 func _intro_drop() -> void:
@@ -489,7 +532,7 @@ func _score_at(c: Vector2i) -> int:
 
 func _movable(c: Vector2i) -> bool:
 	var p = grid[c.x][c.y]
-	return p != null and p.ice == 0 and p.kind != TOCHA
+	return p != null and p.ice == 0 and p.kind != TOCHA and p.kind != PEDRA
 
 
 func find_moves() -> Array:
@@ -505,6 +548,10 @@ func find_moves() -> Array:
 				var pb = grid[b.x][b.y]
 				if pa.special != SP_NONE and pb.special != SP_NONE:
 					moves.append([a, b, 30])
+					continue
+				if pa.kind == COR or pb.kind == COR:
+					if pa.kind < COLLECT or pb.kind < COLLECT:
+						moves.append([a, b, 26])
 					continue
 				_swap_grid(a, b)
 				var score := _score_at(a) + _score_at(b)
@@ -619,10 +666,10 @@ func find_groups() -> Array:
 
 
 func _shape(g: Dictionary) -> String:
-	if g["has_h"] and g["has_v"]:
-		return "L"
 	if g["max_len"] >= 5:
 		return "5"
+	if g["has_h"] and g["has_v"]:
+		return "L"
 	if g["max_len"] == 4:
 		return "4"
 	return "3"
@@ -811,7 +858,8 @@ func try_swap(a: Vector2i, b: Vector2i) -> void:
 	cortou = false
 	Sfx.play("swap", randf_range(0.95, 1.1))
 	_swap_grid(a, b)
-	if (pa.special == SP_NONE or pb.special == SP_NONE) and find_groups().is_empty():
+	var de_cor: bool = pa.kind == COR or pb.kind == COR
+	if not de_cor and (pa.special == SP_NONE or pb.special == SP_NONE) and find_groups().is_empty():
 		# não forma nada: as peças vão só até a metade, batem e voltam
 		_swap_grid(a, b)
 		await _anim_nope(pa, pb, a, b)
@@ -824,6 +872,11 @@ func try_swap(a: Vector2i, b: Vector2i) -> void:
 		move_done.emit()
 		combo = 0
 		await _special_combo(a, b)
+		await _resolve([], [])
+	elif de_cor:
+		move_done.emit()
+		combo = 0
+		await _cor_troca(a, b)
 		await _resolve([], [])
 	else:
 		var groups := find_groups()
@@ -893,6 +946,16 @@ func _resolve(groups: Array, swapped: Array) -> void:
 
 
 const PRE := 0.055          # antecipação: peças "puxam" antes de estourar
+const RANK := {"3": 0, "4": 1, "L": 2, "5": 3, "combo": 4}
+
+
+## Perfurante como no Candy Crush: o risco segue o movimento. Troca na horizontal = limpa a coluna;
+## na vertical = limpa a linha. Em cascata (sem movimento), o sentido é sorteado.
+func _linha(g: Dictionary, swapped: Array) -> int:
+	if swapped.size() == 2 and (g["cs"].has(swapped[0]) or g["cs"].has(swapped[1])):
+		var d: Vector2i = swapped[1] - swapped[0]
+		return SP_LINE_V if d.x != 0 else SP_LINE_H
+	return SP_LINE_H if rng.randi() % 2 == 0 else SP_LINE_V
 const PRELUDE := 0.34      # especial+especial: as duas peças giram e se fundem
 
 
@@ -920,8 +983,8 @@ func _process_wave(groups: Array, swapped: Array) -> void:
 		match shape:
 			"3":
 				_em_sequencia(clear, cells, swapped)
-			"4", "5":
-				if biggest == "3" or (biggest == "4" and shape == "5"):
+			"4", "5", "L":
+				if RANK[shape] > RANK[biggest]:
 					biggest = shape
 					big_ctr = wpos(ctr)
 				var pv := _pivot(g, swapped)
@@ -929,23 +992,13 @@ func _process_wave(groups: Array, swapped: Array) -> void:
 					for c in cells:
 						_set_min(clear, c, 0.0)
 				else:
-					var sp := SP_BOMB if shape == "5" else (SP_LINE_H if _longest_is_h(g) else SP_LINE_V)
+					var sp := SP_COLOR if shape == "5" else (SP_BOMB if shape == "L" else _linha(g, swapped))
 					protect[pv] = true
 					creates.append([pv, sp])
 					converge.append([cells, pv])
 					for c in cells:
 						if c != pv:
 							_set_min(clear, c, 0.13)
-			"L":
-				biggest = "L"
-				big_ctr = wpos(ctr)
-				l_groups.append([g["kind"], ctr])
-				_em_sequencia(clear, cells, swapped)
-				for x in W:
-					for y in H:
-						var c := Vector2i(x, y)
-						if _k(x, y) == g["kind"] and not g["cs"].has(c):
-							_set_min(clear, c, 0.16 + _dist(c, ctr) * 0.035)
 	# gelo vizinho racha com conjuntos formados ao lado
 	for c in match_cells:
 		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
@@ -954,6 +1007,10 @@ func _process_wave(groups: Array, swapped: Array) -> void:
 				continue
 			if grid[n.x][n.y].ice > 0 or grid[n.x][n.y].kind == TOCHA:
 				clear[n] = 0.05
+	# conjuntos iluminam o escuro em volta
+	if escuro > 0:
+		for c in match_cells:
+			ilumina(c, 1, 3)
 	var fired := _expand_chain(clear, protect)
 	# intensidade da onda: o maior entre a forma e o nível da cascata
 	var jw := Juice.ev(biggest)
@@ -1002,6 +1059,21 @@ func _expand_chain(clear: Dictionary, protect: Dictionary) -> Array:
 			continue
 		fired_set[c] = true
 		var d0 := float(clear[c]) + 0.07
+		if p.special == SP_COLOR:
+			var alvo := _cor_alvo()
+			var lista := []
+			for x in W:
+				for y in H:
+					if _k(x, y) == alvo:
+						lista.append(Vector2i(x, y))
+			lista.sort_custom(func(u, v): return _dist(u, c) < _dist(v, c))
+			for i in lista.size():
+				var nd := d0 + 0.15 + 0.03 * i
+				if not clear.has(lista[i]) or nd < float(clear[lista[i]]):
+					clear[lista[i]] = nd
+					queue.append(lista[i])
+			_after(d0, _cor_fx.bind(c, lista, alvo, clear))
+			continue
 		fired.append({"cell": c, "sp": p.special, "delay": d0, "kind": p.kind})
 		for a in _area(p.special, c):
 			var nd := d0 + _dist(c, a) * 0.03
@@ -1012,6 +1084,10 @@ func _expand_chain(clear: Dictionary, protect: Dictionary) -> Array:
 
 
 func _special_combo(a: Vector2i, b: Vector2i) -> void:
+	var seg := _qual_segredo(a, b)
+	if seg != "":
+		await _segredo(seg, a, b)
+		return
 	combo += 1
 	cascade.emit(combo)
 	var pa = grid[a.x][a.y]
@@ -1045,7 +1121,7 @@ func _special_combo(a: Vector2i, b: Vector2i) -> void:
 func _combo_prelude(pa: Node2D, pb: Node2D, a: Vector2i, b: Vector2i) -> void:
 	var mid := (cpos(a) + cpos(b)) * 0.5
 	var wmid := fx.to_local(to_global(mid))
-	var col: Color = GameData.KIND_COLORS[pb.kind]
+	var col: Color = _kcol(pb.kind)
 	for p in [pa, pb]:
 		p.kill_anim()
 		p.z_index = 3
@@ -1075,7 +1151,7 @@ func _execute(clear: Dictionary, fired: Array, creates: Array, converge: Array, 
 	for cv in converge:
 		var pv: Vector2i = cv[1]
 		var target := cpos(pv)
-		var col: Color = GameData.KIND_COLORS[grid[pv.x][pv.y].kind]
+		var col: Color = _kcol(grid[pv.x][pv.y].kind)
 		for c in cv[0]:
 			if c == pv:
 				continue
@@ -1103,7 +1179,7 @@ func _execute(clear: Dictionary, fired: Array, creates: Array, converge: Array, 
 	for lg in l_groups:
 		var kind: int = lg[0]
 		var ctr: Vector2i = lg[1]
-		var col: Color = GameData.KIND_COLORS[kind]
+		var col: Color = _kcol(kind)
 		_after(pre + 0.02, _rajada_start.bind(ctr, col))
 		var targets := []
 		for c in clear:
@@ -1135,6 +1211,14 @@ func _execute(clear: Dictionary, fired: Array, creates: Array, converge: Array, 
 		if p.kind == TOCHA:
 			_after(d, _acende.bind(c))
 			continue
+		if p.kind == PEDRA:
+			p.ice -= 2 if float(clear[c]) > 0.14 and _perto_de_bomba(c) else 1
+			if p.ice > 0:
+				_after(d, _pedra_fx.bind(p, false))
+				continue
+			grid[c.x][c.y] = null
+			_after(d, _pedra_fx.bind(p, true))
+			continue
 		if p.ice == CIPO:
 			p.ice = 0
 			cortou = true
@@ -1150,7 +1234,8 @@ func _execute(clear: Dictionary, fired: Array, creates: Array, converge: Array, 
 		var mult := combo_mult * ((0.55 * smult) if (via_special or biggest == "L" or biggest == "combo") else 1.0)
 		# "crit" é só visual: peças vindas de especiais/combos altos chegam douradas
 		var crit := via_special or biggest == "combo" or biggest == "L" or combo >= 4
-		entries.append({"kind": p.kind, "pos": wpos(c), "delay": d, "mult": mult, "crit": crit})
+		if p.kind < COLLECT:
+			entries.append({"kind": p.kind, "pos": wpos(c), "delay": d, "mult": mult, "crit": crit})
 		_destroy(p, c, d, converging.has(c), pre if raw < 0.12 else 0.0)
 		max_d = maxf(max_d, d)
 	# nascimento dos especiais
@@ -1234,6 +1319,8 @@ func _empurra(o: Vector2i, raio: int, px: float) -> void:
 func _birth_special(p: Node2D, sp: int) -> void:
 	if not is_instance_valid(p):
 		return
+	if sp == SP_COLOR:
+		p.set_kind(COR)
 	p.set_special(sp)
 	p.kill_anim()
 	p.scale = Vector2(1.5, 1.5)
@@ -1246,7 +1333,7 @@ func _birth_special(p: Node2D, sp: int) -> void:
 	p.anim.parallel().tween_property(p, "glow", 0.0, 0.45)
 	p.anim.parallel().tween_property(p, "z_index", 0, 0.3)
 	var pos := fx.to_local(p.global_position)
-	var col: Color = GameData.KIND_COLORS[p.kind]
+	var col: Color = _kcol(p.kind)
 	fx.ring(pos, col.lightened(0.45), cell * 1.25, 9.0, 0.36)
 	fx.sparkles(pos, Color(1, 0.95, 0.7), 8, cell * 0.6)
 	fx.sparks(pos, col.lightened(0.5), 9, 620, 0.28)
@@ -1272,7 +1359,7 @@ func _absorb_fx(p: Node2D, col: Color) -> void:
 
 func _destroy(p: Node2D, c: Vector2i, delay: float, absorbed: bool, antic := 0.0) -> void:
 	var kind: int = p.kind
-	var col: Color = GameData.KIND_COLORS[kind]
+	var col: Color = _kcol(kind)
 	if absorbed:
 		var tw0 = p.create_tween()
 		tw0.tween_interval(maxf(0.0, delay))
@@ -1301,7 +1388,7 @@ func _destroy(p: Node2D, c: Vector2i, delay: float, absorbed: bool, antic := 0.0
 
 func _fire_fx(f: Dictionary) -> void:
 	var c: Vector2i = f["cell"]
-	var col: Color = GameData.KIND_COLORS[f["kind"]]
+	var col: Color = _kcol(f["kind"])
 	var pos := wpos(c)
 	var sp: int = f["sp"]
 	var left := wpos(Vector2i(0, c.y)) - Vector2(cell * 0.5, 0)
@@ -1404,7 +1491,17 @@ func _spawn_kind() -> int:
 		collect_to_spawn -= 1
 		collect_on_board += 1
 		return COLLECT
-	return kinds[rng.randi() % kinds.size()]
+	return _sorteia(kinds)
+
+
+## Sorteio das peças: a Pata (lobo) vem com metade da chance das outras, para não roubar as Flechas.
+func _sorteia(opcoes: Array) -> int:
+	var k: int = opcoes[rng.randi() % opcoes.size()]
+	if k == PATA and opcoes.size() > 1 and rng.randf() < 0.5:
+		var sem := opcoes.duplicate()
+		sem.erase(PATA)
+		k = sem[rng.randi() % sem.size()]
+	return k
 
 
 func _gravity() -> float:
@@ -1590,7 +1687,7 @@ func _finale_hit(c: Vector2i, i: int) -> void:
 	var pos := wpos(c)
 	var col := Color(1, 0.85, 0.45)
 	if p != null and is_instance_valid(p):
-		col = GameData.KIND_COLORS[p.kind] if p.kind < COLLECT else col
+		col = _kcol(p.kind) if p.kind < COLLECT else col
 		p.kill_anim()
 		p.flash = 1.0
 		p.anim = p.create_tween()
@@ -1646,3 +1743,458 @@ func debug_setup(mode: String) -> void:
 			p.set_ice(0)
 			p.set_special(SP_NONE)
 			p.set_kind(set_k[c])
+
+
+# ======================= peça de cores =======================
+
+## Tipo mais comum no tabuleiro (alvo da peça de cores quando outra explosão a dispara).
+func _cor_alvo() -> int:
+	var cont := {}
+	for x in W:
+		for y in H:
+			var k := _k(x, y)
+			if k >= 0:
+				cont[k] = int(cont.get(k, 0)) + 1
+	var best: int = kinds[0]
+	var bn := -1
+	for k in cont:
+		if int(cont[k]) > bn:
+			bn = int(cont[k])
+			best = k
+	return best
+
+
+## Troca com a peça de cores: apaga todas as peças do tipo da outra (a bomba colorida do Candy Crush).
+func _cor_troca(a: Vector2i, b: Vector2i) -> void:
+	var ca: Vector2i = a if grid[a.x][a.y].kind == COR else b
+	var co: Vector2i = b if ca == a else a
+	var outra = grid[co.x][co.y]
+	var k: int = outra.kind if outra.kind < COLLECT else _cor_alvo()
+	combo += 1
+	cascade.emit(combo)
+	grid[ca.x][ca.y].set_special(SP_NONE)
+	var clear := {ca: 0.0}
+	var alvos := []
+	for x in W:
+		for y in H:
+			if _k(x, y) == k:
+				alvos.append(Vector2i(x, y))
+	alvos.sort_custom(func(u, v): return _dist(u, ca) < _dist(v, ca))
+	for i in alvos.size():
+		_set_min(clear, alvos[i], 0.22 + 0.035 * i)
+	_cor_fx(ca, alvos, k, clear)
+	group_formed.emit("cor", k, wpos(ca), alvos.size(), combo)
+	var fired := _expand_chain(clear, {})
+	_parts = float(Juice.ev("combo")["parts"])
+	juice.emit("combo", combo, wpos(ca), Vector2.ZERO)
+	await _execute(clear, fired, [], [], [], {}, "combo", 0.0)
+
+
+## A estrela gira, acende e solta um raio em cada peça daquela cor, da mais perto para a mais longe.
+func _cor_fx(o: Vector2i, alvos: Array, k: int, clear: Dictionary) -> void:
+	var po := wpos(o)
+	var col := _kcol(k)
+	var p = grid[o.x][o.y]
+	if p != null:
+		p.kill_anim()
+		p.z_index = 3
+		p.anim = p.create_tween()
+		p.anim.tween_property(p, "scale", Vector2(1.55, 1.55), 0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		p.anim.parallel().tween_property(p, "rotation", TAU, 0.24)
+		p.anim.parallel().tween_property(p, "glow", 1.0, 0.18)
+	fx.glow_flash(po, Color(1, 0.95, 0.75), cell * 2.8, 0.34)
+	fx.ring(po, col.lightened(0.5), cell * 2.4, 14.0, 0.42)
+	fx.converge(po, Color(1, 1, 0.9), 18, cell * 2.0, 0.2, 7.0)
+	Sfx.play("zap", 0.9)
+	Sfx.play("chime", 1.3, -4.0)
+	for c in alvos:
+		if not clear.has(c):
+			continue
+		var d := float(clear[c])
+		var q = grid[c.x][c.y]
+		if q != null:
+			var tw = q.create_tween()
+			tw.tween_property(q, "glow", 1.0, maxf(0.05, d - 0.05))
+		_after(d - 0.06, fx.bolt.bind(po, wpos(c), col.lightened(0.5), 0.22, 14.0))
+		_after(d - 0.02, fx.sparkles.bind(wpos(c), Color(1, 1, 0.85), 3, cell * 0.3))
+
+
+# ======================= combinações raras (conquistas secretas) =======================
+
+const SEGREDO_PAUSA := 0.95      # tempo do prelúdio: a batalha escurece a tela e mostra o nome
+var _cluster: Array = []
+
+
+## Qual combinação rara a troca forma. Vazio = combinação comum (cruz, tempestade, mega).
+func _qual_segredo(a: Vector2i, b: Vector2i) -> String:
+	var pa = grid[a.x][a.y]
+	var pb = grid[b.x][b.y]
+	var ca: bool = pa.kind == COR
+	var cb: bool = pb.kind == COR
+	_cluster = [a, b]
+	if ca and cb:
+		return "aurora"
+	if ca or cb:
+		var outro = pb if ca else pa
+		return "chuva" if outro.special == SP_LINE_H or outro.special == SP_LINE_V else "constelacao"
+	# especiais encostados nas duas peças trocadas contam junto
+	var vistos := {a: true, b: true}
+	var fila := [a, b]
+	var i := 0
+	while i < fila.size():
+		var c: Vector2i = fila[i]
+		i += 1
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var n: Vector2i = c + d
+			if not _valid(n) or vistos.has(n):
+				continue
+			var q = grid[n.x][n.y]
+			if q != null and q.special != SP_NONE and q.ice == 0 and q.kind != COR:
+				vistos[n] = true
+				fila.append(n)
+	if fila.size() < 3:
+		return ""
+	_cluster = fila
+	var nl := 0
+	var nb := 0
+	for c in fila:
+		var sp: int = grid[c.x][c.y].special
+		if sp == SP_BOMB:
+			nb += 1
+		elif sp == SP_LINE_H or sp == SP_LINE_V:
+			nl += 1
+	if nb == 0:
+		return "tempestade" if nl >= 4 else "rosa"
+	if nl == 0:
+		return "erupcao" if nb >= 4 else "terremoto"
+	return "furia"
+
+
+func _segredo(id: String, a: Vector2i, b: Vector2i) -> void:
+	combo += 1
+	cascade.emit(combo)
+	var pa = grid[a.x][a.y]
+	var pb = grid[b.x][b.y]
+	var ctr := b
+	var k_alvo := -1
+	var sp_alvo := SP_NONE
+	if id == "chuva" or id == "constelacao":
+		var outro = pb if pa.kind == COR else pa
+		k_alvo = outro.kind if outro.kind < COLLECT else _cor_alvo()
+		sp_alvo = outro.special
+		ctr = a if pa.kind == COR else b
+	elif id != "aurora":
+		var soma := Vector2.ZERO
+		for c in _cluster:
+			soma += Vector2(c)
+		ctr = Vector2i((soma / _cluster.size()).round())
+	secret_combo.emit(id, wpos(ctr))
+	_segredo_prelude(_cluster, ctr)
+	await get_tree().create_timer(SEGREDO_PAUSA).timeout
+	for c in _cluster:
+		var q = grid[c.x][c.y]
+		if q != null:
+			q.set_special(SP_NONE)
+	var clear := {}
+	for c in _cluster:
+		clear[c] = 0.0
+	var fired := []
+	var po := wpos(ctr)
+	match id:
+		"rosa":
+			# Rosa dos Ventos: oito flechas saem do centro, uma por vez, girando no sentido do relógio
+			var dirs := [Vector2i(0, -1), Vector2i(1, -1), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 1), Vector2i(-1, 1), Vector2i(-1, 0), Vector2i(-1, -1)]
+			for i in dirs.size():
+				var t0 := 0.06 * i
+				var c := ctr
+				var fim := ctr
+				while _valid(c + dirs[i]):
+					c += dirs[i]
+					fim = c
+					_set_min(clear, c, t0 + 0.05 + 0.035 * _dist(c, ctr))
+				var pf := wpos(fim) + Vector2(dirs[i]) * cell * 0.5
+				_after(t0, fx.lance.bind(po, po, pf, Color("ffe08a"), cell * 0.95, 0.5))
+				_after(t0, _arrow_sweep.bind(po, po, pf))
+				_after(t0, Sfx.play.bind("line", 0.8 + 0.06 * i, -3.0))
+			fx.ring(po, Color("ffe7a0"), cell * 3.2, 12.0, 0.6)
+			_after(0.1, fx.ring.bind(po, Color("fff6d2"), cell * 2.0, 8.0, 0.5))
+			fx.sparkles(po, Color(1, 0.95, 0.7), 26, cell * 1.6, 1.0)
+			_after(0.45, fx.onda.bind(po, cell * 5.0, 0.5))
+		"tempestade":
+			# Tempestade Celeste: um arco de estrelas acende no céu e chove flecha em todas as colunas
+			for x in W:
+				var t0 := 0.18 + 0.07 * x
+				var topo := wpos(Vector2i(x, 0)) - Vector2(0, cell * 3.0)
+				var chao := wpos(Vector2i(x, H - 1)) + Vector2(0, cell * 0.5)
+				for y in H:
+					_set_min(clear, Vector2i(x, y), t0 + 0.03 * y)
+				_after(t0 - 0.08, fx.orb.bind(topo, chao, Color(1, 0.95, 0.75), 0.0, 0.26, Callable(), 1, 16.0, 0.0))
+				_after(t0, fx.lance.bind(wpos(Vector2i(x, 0)), wpos(Vector2i(x, 0)) - Vector2(0, cell * 0.5), chao, Color("bfe6ff"), cell * 0.8, 0.45))
+				_after(t0, Sfx.play.bind("whoosh", 1.0 + 0.05 * x, -6.0))
+			for i in 18:
+				var u := float(i) / 17.0
+				var pt := wpos(Vector2i(0, 0)) + Vector2(u * (W - 1) * cell, -cell * (1.6 + 1.2 * sin(u * PI)))
+				_after(0.02 * i, fx.sparkles.bind(pt, Color(1, 0.97, 0.8), 3, cell * 0.25, 1.1))
+			_after(0.15, fx.glow_flash.bind(po, Color(0.75, 0.88, 1.0), cell * 6.0, 0.5))
+			_after(0.2, Sfx.play.bind("chime", 0.8, -2.0))
+		"terremoto":
+			# Terremoto: a terra racha a partir do centro e engole tudo num raio de 4
+			for x in W:
+				for y in H:
+					var c := Vector2i(x, y)
+					if absi(c.x - ctr.x) + absi(c.y - ctr.y) <= 4:
+						_set_min(clear, c, 0.12 + 0.06 * _dist(c, ctr))
+			for i in 7:
+				var ang := TAU * i / 7.0 + rng.randf() * 0.4
+				var fim := po + Vector2(cos(ang), sin(ang)) * cell * 4.2
+				_after(0.04 * i, fx.bolt.bind(po, fim, Color("c08a5a"), 0.5, 26.0))
+			_after(0.05, shake.emit.bind(28.0))
+			_after(0.35, shake.emit.bind(18.0))
+			_after(0.05, fx.dust.bind(po, 18, cell * 2.6, cell * 0.9, 1.1, Color(0.55, 0.42, 0.32, 0.85), 70))
+			_after(0.1, fx.shards.bind(po, Color("8d6a4a"), 24, 900, 15, 0.9))
+			_after(0.1, fx.onda.bind(po, cell * 4.6, 0.5))
+			_after(0.4, fx.onda.bind(po, cell * 3.0, 0.4))
+			Sfx.play("thud", 0.6)
+			_after(0.12, Sfx.play.bind("bighit", 0.6))
+			_after(0.4, Sfx.play.bind("bomb", 0.55))
+		"erupcao":
+			# Erupção: colunas de fogo sobem do fundo, depois tudo vai pelos ares em ondas
+			for x in W:
+				for y in H:
+					var c := Vector2i(x, y)
+					_set_min(clear, c, 0.30 + 0.05 * _dist(c, ctr))
+			var cols := range(W)
+			cols.shuffle()
+			for i in 5:
+				var x: int = cols[i]
+				var base := wpos(Vector2i(x, H - 1)) + Vector2(0, cell * 0.5)
+				var topo := wpos(Vector2i(x, 0)) - Vector2(0, cell * 1.2)
+				_after(0.05 * i, fx.lance.bind(base, base, topo, Color("ff7a2a"), cell * 1.1, 0.55))
+				_after(0.05 * i, fx.sparks.bind(base, Color(1, 0.65, 0.2), 16, 1100, 0.6, Vector2(0, -1), 0.5))
+			_after(0.25, fx.glow_flash.bind(po, Color(1, 0.5, 0.2), cell * 6.0, 0.5))
+			_after(0.3, fx.onda.bind(po, cell * 6.0, 0.6))
+			_after(0.3, shake.emit.bind(30.0))
+			for i in 4:
+				_after(0.35 + 0.12 * i, fx.sparks.bind(po + Vector2(rng.randf_range(-3, 3), rng.randf_range(-3, 3)) * cell, Color(1, 0.7, 0.3), 14, 900, 0.8, Vector2(0, -1), 1.0))
+			Sfx.play("fuse", 0.8)
+			_after(0.3, Sfx.play.bind("bomb", 0.6))
+			_after(0.32, Sfx.play.bind("bighit", 0.7))
+		"aurora":
+			# Aurora: a noite cai, faixas de cor dançam no céu e o tabuleiro inteiro se desfaz em espiral
+			for x in W:
+				for y in H:
+					var c := Vector2i(x, y)
+					var v := Vector2(c - ctr)
+					var ang := fposmod(atan2(v.y, v.x), TAU) / TAU
+					_set_min(clear, c, 0.30 + 0.03 * v.length() + 0.18 * ang)
+			var arco := [Color("ff6b8a"), Color("ffb347"), Color("ffe66b"), Color("7dffa1"), Color("6bd3ff"), Color("b38cff")]
+			for i in arco.size():
+				var y0 := wpos(Vector2i(0, 0)).y - cell * (0.8 + 0.35 * i)
+				var l := Vector2(wpos(Vector2i(0, 0)).x - cell, y0)
+				var r := Vector2(wpos(Vector2i(W - 1, 0)).x + cell, y0 - cell * 0.3)
+				_after(0.04 * i, fx.lance.bind((l + r) * 0.5, l, r, arco[i], cell * 0.7, 0.9))
+			for i in 30:
+				var pt := wpos(Vector2i(rng.randi() % W, rng.randi() % H))
+				_after(0.3 + 0.02 * i, fx.sparkles.bind(pt, arco[i % arco.size()], 3, cell * 0.4, 0.8))
+			_after(0.25, fx.glow_flash.bind(po, Color(0.7, 1.0, 0.9), cell * 7.0, 0.7))
+			Sfx.play("chime", 0.7)
+			_after(0.2, Sfx.play.bind("sparkle", 0.8))
+			_after(0.45, Sfx.play.bind("fanfare", 1.1, -4.0))
+		"chuva", "constelacao":
+			# todas as peças da cor viram especiais (linhas ou bombas) e disparam em sequência
+			var alvos := []
+			for x in W:
+				for y in H:
+					var c := Vector2i(x, y)
+					if _k(x, y) == k_alvo and c != ctr:
+						alvos.append(c)
+			alvos.sort_custom(func(u, v): return _dist(u, ctr) < _dist(v, ctr))
+			var prev := po
+			for i in alvos.size():
+				var c: Vector2i = alvos[i]
+				var q = grid[c.x][c.y]
+				var sp := SP_BOMB if id == "constelacao" else (SP_LINE_H if i % 2 == 0 else SP_LINE_V)
+				q.set_special(sp)
+				q.kill_anim()
+				q.scale = Vector2(1.4, 1.4)
+				q.glow = 1.0
+				var tw = q.create_tween()
+				tw.tween_property(q, "scale", Vector2.ONE, 0.35).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+				_set_min(clear, c, 0.35 + 0.07 * i)
+				if id == "constelacao":
+					fx.bolt(prev, wpos(c), Color("fff3c4"), 0.6, 6.0)
+					prev = wpos(c)
+				else:
+					fx.streak(po, wpos(c), _kcol(k_alvo).lightened(0.5), cell * 0.25, 0.3)
+			fx.glow_flash(po, Color(1, 0.95, 0.8), cell * 3.0, 0.4)
+			fx.sparkles(po, Color(1, 1, 0.85), 20, cell * 1.4, 0.9)
+			Sfx.play("special", 0.9)
+			_after(0.3, Sfx.play.bind("zap", 1.1))
+		"furia":
+			# Fúria do Vigia: cada especial do grupo vira uma tempestade de três linhas e três colunas
+			for i in _cluster.size():
+				var c: Vector2i = _cluster[i]
+				var t0 := 0.1 + 0.09 * i
+				fired.append({"cell": c, "sp": SP_CROSS3, "delay": t0, "kind": grid[c.x][c.y].kind})
+				for a2 in _area(SP_CROSS3, c):
+					_set_min(clear, a2, t0 + 0.03 * _dist(a2, c))
+			fx.glow_flash(po, Color(1, 0.85, 0.4), cell * 5.0, 0.5)
+			_after(0.1, shake.emit.bind(24.0))
+	fired.append_array(_expand_chain(clear, {}))
+	_parts = 2.4
+	juice.emit("mega", combo, po, Vector2.ZERO)
+	await _execute(clear, fired, [], [], [], {}, "combo", 0.0)
+
+
+## Prelúdio das combinações raras: as peças do grupo tremem, brilham e se puxam para o centro.
+func _segredo_prelude(cells: Array, ctr: Vector2i) -> void:
+	var alvo := cpos(ctr)
+	for c in cells:
+		var p = grid[c.x][c.y]
+		if p == null:
+			continue
+		p.kill_anim()
+		p.z_index = 3
+		var tw = p.create_tween().set_parallel(true)
+		p.anim = tw
+		tw.tween_property(p, "scale", Vector2(1.45, 1.45), 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		tw.tween_property(p, "glow", 1.0, 0.4)
+		tw.tween_property(p, "position", p.position.lerp(alvo, 0.35), SEGREDO_PAUSA * 0.9).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(p, "rotation", TAU * 1.5, SEGREDO_PAUSA * 0.9).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN)
+		tw.tween_property(p, "flash", 0.9, SEGREDO_PAUSA).set_trans(Tween.TRANS_EXPO).set_ease(Tween.EASE_IN)
+	var po := wpos(ctr)
+	fx.converge(po, Color(1, 0.95, 0.75), 30, cell * 3.2, SEGREDO_PAUSA * 0.8, 8.0)
+	_after(SEGREDO_PAUSA * 0.5, fx.converge.bind(po, Color(1, 1, 1), 20, cell * 2.0, SEGREDO_PAUSA * 0.4, 6.0))
+	_after(SEGREDO_PAUSA * 0.85, fx.glow_flash.bind(po, Color(1, 1, 0.9), cell * 3.0, 0.25))
+	Sfx.play("charge", 0.8)
+
+
+# ======================= pedras =======================
+
+## Explosão perto: uma Explosiva ou combo grande racha a pedra duas vezes.
+func _perto_de_bomba(c: Vector2i) -> bool:
+	for f in _fired_now:
+		if int(f["sp"]) in [SP_BOMB, SP_CROSS3, SP_MEGA] and _dist(f["cell"], c) <= 2.5:
+			return true
+	return false
+
+
+func _pedra_fx(p: Node2D, quebrou: bool) -> void:
+	if not is_instance_valid(p):
+		return
+	var pos := fx.to_local(p.global_position)
+	fx.shards(pos, Color("9a9488"), 10 if quebrou else 6, 420, 12, 0.6)
+	fx.dust(pos, 4 if quebrou else 2, cell * 0.4, cell * 0.4, 0.6, Color(0.6, 0.57, 0.52, 0.6), 30)
+	Sfx.play("thud", randf_range(1.1, 1.3), -3.0, 0.03)
+	if quebrou:
+		Sfx.play("ice", 0.6, -6.0)
+		p.kill_anim()
+		var tw = p.create_tween()
+		tw.tween_property(p, "scale", Vector2(0.2, 0.2), 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_callback(p.queue_free)
+		pedra_quebrada.emit(pos, pedras_left())
+	else:
+		p.queue_redraw()
+		var tw = p.create_tween()
+		tw.tween_method(_treme.bind(p, cpos(p.cell)), 1.0, 0.0, 0.22)
+
+
+func pedras_left() -> int:
+	var n := 0
+	for x in W:
+		for y in H:
+			var p = grid[x][y]
+			if p != null and p.kind == PEDRA:
+				n += 1
+	return n
+
+
+func _poe_pedras(livres: Array) -> void:
+	var n := 0
+	for c in livres:
+		if n >= pedras:
+			break
+		var p = grid[c.x][c.y]
+		if c.y < 2 or p.kind >= COLLECT or p.ice > 0:
+			continue
+		p.set_kind(PEDRA)
+		p.set_ice(2)
+		n += 1
+	pedras = n
+
+
+# ======================= escuridão e tinta =======================
+
+func escura(c: Vector2i) -> bool:
+	if tinta.has(c):
+		return true
+	if escuro == 0:
+		return false
+	if escuro == 1 and c.y < H / 2:
+		return false
+	if int(luz.get(c, 0)) > 0:
+		return false
+	for t in casas_tocha():
+		if grid[t.x][t.y].acesa and _dist(t, c) <= 2.2:
+			return false
+	return true
+
+
+## Ilumina em volta da casa por algumas jogadas.
+func ilumina(c: Vector2i, raio: int, jogadas: int) -> void:
+	for dx in range(-raio, raio + 1):
+		for dy in range(-raio, raio + 1):
+			var n := c + Vector2i(dx, dy)
+			if _valid(n):
+				luz[n] = maxi(int(luz.get(n, 0)), jogadas)
+	overlay.queue_redraw()
+
+
+## O faro do lobo: tudo claro por algumas jogadas.
+func clareia_tudo(jogadas: int) -> void:
+	for x in W:
+		for y in H:
+			luz[Vector2i(x, y)] = maxi(int(luz.get(Vector2i(x, y), 0)), jogadas)
+	tinta.clear()
+	overlay.queue_redraw()
+
+
+## Fim de cada jogada: a luz dos conjuntos e a tinta vão acabando.
+func passa_jogada() -> void:
+	for c in luz.keys():
+		luz[c] = int(luz[c]) - 1
+		if int(luz[c]) <= 0:
+			luz.erase(c)
+	for c in tinta.keys():
+		tinta[c] = int(tinta[c]) - 1
+		if int(tinta[c]) <= 0:
+			tinta.erase(c)
+	overlay.queue_redraw()
+
+
+## Tinta do polvo: cobre n casas por duas jogadas.
+func espirra_tinta(n: int) -> void:
+	var cand := []
+	for x in W:
+		for y in H:
+			if not tinta.has(Vector2i(x, y)):
+				cand.append(Vector2i(x, y))
+	cand.shuffle()
+	for i in mini(n, cand.size()):
+		tinta[cand[i]] = 2
+		fx.dust(wpos(cand[i]), 3, cell * 0.4, cell * 0.5, 0.7, Color(0.1, 0.08, 0.2, 0.85), 10)
+	Sfx.play("land", 0.6, -4.0)
+	overlay.queue_redraw()
+
+
+## Nevasca: congela n peças comuns.
+func congela(n: int) -> void:
+	var lista := soltas()
+	for i in mini(n, lista.size()):
+		var c: Vector2i = lista[i]
+		var p = grid[c.x][c.y]
+		p.set_ice(1)
+		ice_total += 1
+		fx.shards(wpos(c), Color("dff4ff"), 6, 260, 9, 0.5)
+		fx.sparkles(wpos(c), Color(0.9, 0.97, 1.0), 4, cell * 0.35)
+	Sfx.play("ice", 1.3, -3.0)

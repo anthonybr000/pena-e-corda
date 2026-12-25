@@ -226,6 +226,7 @@ func _run() -> void:
 	await _test_story()
 	await _test_beta()
 	await _test_011()
+	await _test_012()
 	await _test_unlocks()
 	await _test_chest()
 	await _test_ads()
@@ -288,7 +289,7 @@ func _test_old_saves() -> void:
 		"stars_spent": 70, "seen_story": {"m20": true, "end": true, "m16": true}, "mats": {"presa": 9}, "quests": [{"q": 14, "base": 3}]}))
 	GameData.load_game()
 	_check(GameData.unlocked == 20 and not GameData.act_done and GameData.stage_stars(19) == 3 and GameData.stage_stars(20) == 0, "save da 0.9 terminado volta para a fase 20")
-	_check(GameData.hero_level() == 30 and GameData.upg("arco") == 10 and GameData.upg("vigor") == 7 and GameData.coins > 700 and GameData.bld("torre") == 2 and GameData.mat("presa") == 9, "save da 0.9: nível, peças, obras e itens ficam")
+	_check(GameData.hero_level() == 30 and GameData.upg("arco") == 12 and GameData.upg("vigor") == 7 and GameData.coins >= 700 and GameData.bld("torre") == 2 and GameData.mat("presa") == 9, "save da 0.9: nível, peças, obras e itens ficam")
 	_check(not GameData.seen_story.has("m20") and GameData.seen_story.has("m16"), "save da 0.9: história nova da fase 20 aparece")
 	GameData.save_game()
 	GameData.load_game()
@@ -598,10 +599,19 @@ func _test_beta() -> void:
 	GameData.coins = 99999
 	for k in GameData.MATERIALS:
 		GameData.mats[k] = 99
-	_check(not GameData.buy_upgrade("arco"), "antes de Alcor o nível 6 não abre")
+	_check(GameData.buy_upgrade("arco") and GameData.upg("arco") == 6, "0.12: na Vila o arco passa do 5 (sem espera longa)")
+	GameData.upgrades["arco"] = 7
+	_check(not GameData.buy_upgrade("arco"), "antes de Alcor o arco para no 7")
 	_check(GameData.level_cap() == 30, "antes de Alcor o nível de Arch para no 30")
 	GameData.unlocked = 41
-	_check(GameData.buy_upgrade("arco") and GameData.upg("arco") == 6 and GameData.level_cap() == 50, "Alcor abre o nível 6 e o teto 50")
+	_check(GameData.buy_upgrade("arco") and GameData.upg("arco") == 8 and GameData.level_cap() == 50, "Alcor abre o nível 8 e o teto 50")
+	# nenhuma faixa de fases sem melhoria nova: o teto sobe pelo menos a cada 15 fases
+	var tetos := []
+	for f in [1, 21, 28, 36, 56, 71, 100]:
+		GameData.unlocked = f
+		tetos.append(GameData.upg_cap())
+	_check(tetos == [5, 6, 7, 10, 12, 15, 15], "tetos de melhoria por fase: " + str(tetos))
+	GameData.unlocked = 41
 	main.goto_city()
 	_check(await _wait_screen(City), "Alcor abre")
 	for tb in ["treino", "cura", "forja"]:
@@ -614,7 +624,8 @@ func _test_beta() -> void:
 		GameData.pet_up() if est > 0 else main.current._do_pet()
 		await _wait(0.4)
 	_check(GameData.pet == 3 and GameData.pet_next().is_empty() and not GameData.pet_up(), "lobo cura e evolui até Guardião")
-	_check(GameData.pet_fights(40) and not GameData.pet_fights(41) and not GameData.pet_fights(20), "lobo só entra a cada 10 fases")
+	_check(GameData.pet_fights(40) and GameData.pet_fights(41) and not GameData.pet_fights(20), "0.12: o lobo luta em todas as fases (menos na 20)")
+	_check(GameData.PATA in GameData.stage_kinds(41) and not GameData.PATA in GameData.stage_kinds(20), "0.12: Patas no tabuleiro só com o lobo")
 	var d0 := GameData.special_mult()
 	_check(GameData.forge_gear("arco_longo") and GameData.special_mult() > d0 and not GameData.forge_gear("arco_longo"), "arco forjado uma vez e em uso")
 	GameData.forge_gear("arco_osso")
@@ -683,6 +694,7 @@ func _test_beta() -> void:
 	# a Sombra
 	for k in ["x50", "w50"]:
 		GameData.seen_story.erase(k)
+	GameData.seen_story["op50"] = true      # o convite de opinião do teste não entra aqui
 	GameData.stars.erase("50")
 	GameData.lives = 5
 	main.goto_battle(50)
@@ -693,14 +705,18 @@ func _test_beta() -> void:
 	_check(s._cena50 == 1 and not s.enemy.get("dead", false), "a Sombra não morre: a cena espera")
 	s._on_settled(0)
 	_check(await _passa_dialogos(190) >= 2, "conversas da Sombra e do despertar")
-	_check(GameData.seen_story.has("x50") and GameData.seen_story.has("w50"), "fim do beta marcado como visto")
-	_check(await _espera(func(): return _btn(main.current, "Ir para Alcor", true) != null), "fim do beta conta como vitória")
-	_check(GameData.act_done and GameData.stage_stars(50) > 0 and GameData.hp > 1.0, "fase 50 concluída, Arch de pé")
+	_check(GameData.seen_story.has("x50") and GameData.seen_story.has("w50"), "cenas da fase 50 marcadas como vistas")
+	_check(await _espera(func(): return _btn(main.current, "Continuar", true) != null), "a fase 50 conta como vitória")
+	_check(not GameData.act_done and GameData.stage_stars(50) > 0 and GameData.unlocked >= 51 and GameData.hp > 1.0, "0.12: fase 50 abre a 51 (o Ato 2 continua)")
 	await _wait(2.5)
-	_press(main.current, "Ir para Alcor")
-	_check(await _wait_screen(City), "depois do fim, Alcor")
-	main.goto_map({})
-	_check(await _wait_screen(MapScreen), "mapa abre com o beta terminado")
+	_press(main.current, "Continuar")
+	_check(await _wait_screen(MapScreen), "depois da 50, o mapa")
+	GameData.seen_story.erase("m51")
+	main.goto_battle(51)
+	_check(await _passa_dialogos(120) >= 1 and GameData.seen_story.has("m51"), "0.12: Oren conta a história ao abrir a 51")
+	_check(await _wait_screen(Battle, 8.0), "0.12: a fase 51 abre")
+	main.current._quit_stage()
+	await _wait_screen(MapScreen)
 	GameData.settings.touch_qte = 0
 
 
@@ -786,6 +802,53 @@ func _test_ads() -> void:
 	await _wait(0.4)
 
 
+## 0.12: peça de cores, combos secretos e peças novas no tabuleiro, sem travar.
+func _test_012() -> void:
+	_rich_state()
+	GameData.unlocked = 60
+	GameData.pet = 2
+	GameData.settings.touch_qte = 2
+	for k in GameData.STORY:
+		GameData.seen_story[k] = true
+	for k in ["tut_lobo", "tut_pedra", "tut_escuro"]:
+		GameData.seen_story[k] = true
+	GameData.secrets = {}
+	main.goto_battle(59)
+	await _wait_screen(Battle)
+	await _wait(2.5)
+	var b = main.current
+	var bd = b.board
+	_check(b.lobo_btn != null, "0.12: botão do lobo na luta")
+	_check(bd.escuro > 0 and int(b.st.tochas) > 0, "0.12: escuridão e tochas na 59")
+	var casos := [
+		["cor+normal", [[Vector2i(2, 2), bd.COR, bd.SP_COLOR], [Vector2i(3, 2), 0, bd.SP_NONE]], ""],
+		["aurora", [[Vector2i(2, 2), bd.COR, bd.SP_COLOR], [Vector2i(3, 2), bd.COR, bd.SP_COLOR]], "aurora"],
+		["chuva", [[Vector2i(2, 2), bd.COR, bd.SP_COLOR], [Vector2i(3, 2), 1, bd.SP_LINE_H]], "chuva"],
+		["rosa", [[Vector2i(2, 4), 0, bd.SP_LINE_H], [Vector2i(3, 4), 2, bd.SP_LINE_V], [Vector2i(4, 4), 3, bd.SP_LINE_H]], "rosa"],
+		["terremoto", [[Vector2i(2, 5), 0, bd.SP_BOMB], [Vector2i(3, 5), 1, bd.SP_BOMB], [Vector2i(4, 5), 2, bd.SP_BOMB]], "terremoto"],
+	]
+	for c in casos:
+		await _espera(func(): return not (bd.busy or bd.locked) or b.ended, 20.0)
+		if b.ended:
+			break
+		for q in c[1]:
+			var p = bd.grid[q[0].x][q[0].y]
+			if p == null or p.kind >= bd.COLLECT:
+				continue
+			p.set_ice(0)
+			p.set_kind(q[1])
+			p.set_special(q[2])
+		var a: Vector2i = c[1][0][0]
+		var z: Vector2i = c[1][1][0]
+		b.board.try_swap(a, z)
+		await _wait(0.4)
+		_check(await _espera(func(): return not (bd.busy or bd.locked) or b.ended, 25.0), "0.12: %s não trava" % c[0])
+		if c[2] != "":
+			_check(GameData.secrets.has(c[2]), "0.12: combo secreto %s descoberto" % c[2])
+	b._quit_stage()
+	await _wait_screen(MapScreen)
+
+
 ## 0.11: cópia de segurança, vida só na derrota, medição, opinião e vibração.
 func _test_011() -> void:
 	const Vibra = preload("res://scripts/vibra.gd")
@@ -835,6 +898,26 @@ func _test_011() -> void:
 				await _wait(3.0)
 				_check(Vibra.count > v0, "estrelas da vitória pedem vibração")
 			"derrota":
+				if GameData.args.has("ads") and not GameData.beta():
+					# 0.12: Arch caiu → anúncio para voltar (uma vez por fase)
+					GameData.hp = 0.0
+					b._defeat(false)
+					await _wait(0.5)
+					var vb = b.find_child("VoltarALuta", true, false)
+					_check(vb != null, "derrota: oferece voltar à luta")
+					if vb:
+						vb.pressed.emit()
+					var t0 := Time.get_ticks_msec()
+					while Ads._busy or Time.get_ticks_msec() - t0 < 600:
+						var x := _btn(Ads, "Fechar", true)
+						if x:
+							x.pressed.emit()
+						await _wait(0.2)
+						if Time.get_ticks_msec() - t0 > 20000:
+							break
+					await _wait(0.4)
+					_check(not b.ended and GameData.hp >= GameData.max_hp() * 0.49, "voltou à luta com metade da saúde")
+				b.revived = true
 				b._defeat(false)
 			"desistir":
 				b.moves_used = 3

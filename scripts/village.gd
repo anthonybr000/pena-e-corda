@@ -127,9 +127,9 @@ func _titulo() -> String:
 	return "Pedravale"
 
 
-## Até que nível esta cidade ensina: a Vila para no 5, Alcor segue até o 10.
+## Até que nível esta cidade ensina: a Vila vai até o 7 (o 6 e o 7 pedem ferro), Alcor segue depois.
 func _teto() -> int:
-	return GameData.VILA_MAX
+	return GameData.vila_teto()
 
 
 func _abas() -> Array:

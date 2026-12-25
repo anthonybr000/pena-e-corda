@@ -11,16 +11,28 @@ const LINHA := 900.0          # y da linha do chão nas camadas
 const ALT := 1080.0
 const FROST := Color("cfeaff")
 ## cor do alto do céu e da borda de baixo do chão, por região (continuam a imagem para fora)
-const TOPO := [Color("3190e6"), Color("4b8dd1"), Color("17123d"), Color("3f7051"), Color("2c86e0"), Color("5c79c8"), Color("4b6d69"), Color("248dde")]
-const BASE := [Color("357a33"), Color("6f6429"), Color("1f3d5c"), Color("1d4a2c"), Color("4f8636"), Color("7a5230"), Color("2f4630"), Color("c9a970")]
+const TOPO := [Color("3190e6"), Color("4b8dd1"), Color("17123d"), Color("3f7051"), Color("2c86e0"), Color("5c79c8"), Color("4b6d69"), Color("248dde"),
+	Color("3a8ad8"), Color("1c1612"), Color("120e10"), Color("0c0e1c"), Color("c8704a"), Color("248dde"), Color("5f86b8"), Color("6a9ad8"), Color("6f80a8"), Color("1a2148")]
+const BASE := [Color("357a33"), Color("6f6429"), Color("1f3d5c"), Color("1d4a2c"), Color("4f8636"), Color("7a5230"), Color("2f4630"), Color("c9a970"),
+	Color("8a9a40"), Color("3a3028"), Color("2a2420"), Color("1c2030"), Color("6a5a30"), Color("c9a970"), Color("cfe0ee"), Color("dfe8f2"), Color("b8b4b8"), Color("e8f0fa")]
+## Ato 2: de que cenário cada região empresta a arte (8+ = arte própria, se existir) e o tom por cima
+const ARTE := [0, 1, 2, 3, 4, 5, 6, 7, 4, 8, 8, 8, 4, 7, 0, 0, 5, 2]
+const ARTE_SEM := {8: 2}      # sem a arte da caverna: noite da colina, bem escura
+const TOM := [Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE,
+	Color(1.0, 0.96, 0.84), Color(0.92, 0.84, 0.76), Color(0.62, 0.58, 0.60), Color(0.46, 0.52, 0.70), Color(1.0, 0.80, 0.68), Color(0.94, 0.94, 1.0), Color(0.96, 1.0, 1.04), Color(1.0, 1.0, 1.04), Color(0.86, 0.88, 0.96), Color(0.72, 0.76, 0.98)]
 ## névoa ou nuvens andando: cor e altura acima do chão
-const NEVOA := [Color(1, 1, 1, 0.5), Color(1, 0.90, 0.76, 0.34), Color(0.62, 0.64, 0.92, 0.26), Color(0.78, 1.0, 0.72, 0.26), Color(1, 1, 1, 0.45), Color(1, 0.86, 0.72, 0.30), Color(0.86, 0.95, 0.82, 0.42), Color(1, 1, 1, 0.40)]
-const NEVOA_Y := [560.0, 250.0, 250.0, 210.0, 560.0, 300.0, 190.0, 560.0]
+const NEVOA := [Color(1, 1, 1, 0.5), Color(1, 0.90, 0.76, 0.34), Color(0.62, 0.64, 0.92, 0.26), Color(0.78, 1.0, 0.72, 0.26), Color(1, 1, 1, 0.45), Color(1, 0.86, 0.72, 0.30), Color(0.86, 0.95, 0.82, 0.42), Color(1, 1, 1, 0.40),
+	Color(1, 0.96, 0.86, 0.40), Color(0.7, 0.62, 0.56, 0.22), Color(0.5, 0.48, 0.56, 0.20), Color(0.5, 0.62, 0.9, 0.22), Color(1, 0.8, 0.7, 0.30), Color(1, 1, 1, 0.40), Color(1, 1, 1, 0.45), Color(1, 1, 1, 0.5), Color(0.9, 0.92, 1, 0.42), Color(0.86, 0.9, 1, 0.55)]
+const NEVOA_Y := [560.0, 250.0, 250.0, 210.0, 560.0, 300.0, 190.0, 560.0, 560.0, 180.0, 160.0, 160.0, 520.0, 560.0, 300.0, 520.0, 300.0, 260.0]
 ## partículas: cor da folha e quantos vaga-lumes (0..1)
-const FOLHA := [Color("9ad86a"), Color("f0a93a"), Color("9ad86a"), Color("7fcf6a"), Color("f0d060"), Color("e8963a"), Color("8fae5a"), Color("fff2d0")]
-const VAGA := [0.0, 0.0, 0.35, 0.45, 0.0, 0.0, 0.8, 0.0]
+const FOLHA := [Color("9ad86a"), Color("f0a93a"), Color("9ad86a"), Color("7fcf6a"), Color("f0d060"), Color("e8963a"), Color("8fae5a"), Color("fff2d0"),
+	Color("e0c860"), Color("b0a080"), Color("8a8070"), Color("9ab0d0"), Color("e89a50"), Color("fff2d0"), Color("6a9a5a"), Color("c8d070"), Color("c0b8a8"), Color("ffffff")]
+const VAGA := [0.0, 0.0, 0.35, 0.45, 0.0, 0.0, 0.8, 0.0, 0.0, 0.25, 0.55, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+## neve garantida (cume) e geada base de cada região do Ato 2
+const NEVE := {14: 0.75, 15: 0.85, 16: 0.9, 17: 1.0}
 
 var region := 0
+var arte := 0                 # índice da arte usada (f<arte>_ceu...)
 var t := 0.0
 var frost := -1.0
 var chao_y := 780.0
@@ -37,6 +49,9 @@ func fit(ground: float, _board_center: Vector2) -> void:
 
 func setup(r: int) -> void:
 	region = clampi(r, 0, TOPO.size() - 1)
+	arte = int(ARTE[region])
+	if not Art.tex("f%d_ceu" % arte) and ARTE_SEM.has(arte):
+		arte = int(ARTE_SEM[arte])
 	if frost < 0.0:
 		frost = _auto_frost()
 	fundo = Node2D.new()
@@ -65,8 +80,12 @@ func _auto_frost() -> float:
 			return 0.2 + 0.3 * clampf((stage_n - 10) / 5.0, 0.0, 1.0)
 		2:
 			return 0.55 + 0.45 * clampf((stage_n - 16) / 4.0, 0.0, 1.0)
+	if NEVE.has(region):
+		return float(NEVE[region])
+	if region == 12:
+		return 0.3
 	# o frio só reaparece onde a história pede: a gruta e o farol
-	if stage_n in [39, 49, 50]:
+	if stage_n in [39, 49, 50, 70]:
 		return 0.35
 	return 0.0
 
@@ -76,7 +95,7 @@ func _new_amb(anywhere: bool) -> Dictionary:
 	var k := 0
 	if arng.randf() < float(VAGA[region]):
 		k = 1
-	elif region == 2:
+	elif region == 2 or region == 17:
 		k = 2
 	elif arng.randf() < frost * 0.7:
 		k = 2
@@ -103,9 +122,9 @@ func _process(delta: float) -> void:
 
 
 func _camada(n: String, d: Node2D, tom: Color) -> void:
-	var tx := Art.tex("f%d_%s" % [region, n])
+	var tx := Art.tex("f%d_%s" % [arte, n])
 	if tx:
-		d.draw_texture_rect(tx, Rect2(450.0 - LARG * 0.5, chao_y - LINHA, LARG, ALT), false, tom)
+		d.draw_texture_rect(tx, Rect2(450.0 - LARG * 0.5, chao_y - LINHA, LARG, ALT), false, tom * (TOM[region] as Color))
 
 
 func _draw_fundo() -> void:

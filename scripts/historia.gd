@@ -11,10 +11,15 @@ const STORY := {
 		["Arch", "Meu pai era Vigia. Um dia eu também vou ganhar a minha pena cinzenta!"],
 		["Mestre Oren", "Pena se ganha, não se pede. Junte três flechas em linha. Com quatro ou cinco, o disparo fica mais forte."],
 	],
+	"m3": [
+		["Mestre Oren", "Esse alvo balança e tem uma tábua na frente. Flecha comum só arranha."],
+		["Mestre Oren", "Junte Penas roxas até o arco brilhar e toque nele: o Disparo Certeiro atravessa a tábua."],
+	],
 	"m4": [
 		["Tomé, o pastor", "Arch! Os coelhos estão comendo a horta inteira... e MORDERAM a Dona Lã!"],
 		["Arch", "Coelho mordendo ovelha? Isso não é normal."],
 		["Mestre Oren", "Bicho com fome revida. Junte Escudos para bloquear e Ervas para curar."],
+		["Mestre Oren", "E quando ele saltar, erga o arco na hora certa: um toque quando o anel encostar segura parte do golpe."],
 	],
 	"m10": [
 		["Tomé, o pastor", "É o Rasga-Raiz! O javali mais velho do bosque está revirando a plantação!"],
@@ -125,6 +130,10 @@ const STORY := {
 		["Arch", "Então eu acendo as tochas. Cuida dele até eu voltar?"],
 		["Malva", "Já arrumei a caminha. Oito ervas-lua e quatro potes de mel, menino. Vai!"],
 	],
+	"m37": [
+		["Capitã Íris", "Esse urso investe de longe e derruba quem estiver na frente."],
+		["Capitã Íris", "Lembra do pátio? Uma Flecha de Corda prende as patas dele. Troque o poder no mapa antes de entrar."],
+	],
 	"m38": [
 		["Narrador", "Fogueiras na encosta. Vozes que não são de gente."],
 		["Goblin", "Erva brilha! Erva é NOSSA!"],
@@ -166,17 +175,168 @@ const STORY := {
 		["Arch", "Quem é você?!"],
 	],
 	"x50": [
-		["A Sombra", "...Boa mira. A mesma mão. A mesma teimosia."],
-		["Arch", "Essa voz... Eu conheço você?"],
-		["A Sombra", "Um dia, talvez. Mas você ainda não está pronto, pequeno Vigia."],
+		["A Sombra", "...Boa mira. Pena que nenhuma encostou em mim."],
+		["Arch", "Como assim? Eu vi você cair!"],
+		["A Sombra", "Você viu o que eu quis. A mesma mão, a mesma teimosia... mas você ainda não está pronto, pequeno Vigia."],
 	],
 	"w50": [
 		["Narrador", "Frio. Depois, silêncio."],
 		["Malva", "Ele abriu os olhos! Fique deitado, menino."],
 		["Capitã Íris", "Seu lobo arrastou você por três dias. Não deixou ninguém chegar perto até ver os portões de Alcor."],
-		["Arch", "Tinha asas... e falava como quem me conhece."],
-		["Rei Aldemar", "Então não é o Dente-Frio que devemos temer primeiro. É quem o acordou."],
-		["Narrador", "Fim do beta. Obrigado por jogar até aqui! A história continua na próxima atualização."],
+		["Mestre Oren", "Vim de Pedravale assim que soube. Arch... nenhuma flecha encostou nela, não foi?"],
+		["Arch", "Eu acertei, Mestre! A vida dela caía..."],
+		["Mestre Oren", "Ela fingiu. Fez o mesmo conosco, há doze anos. Descanse. Amanhã eu conto o que nunca contei."],
+	],
+	# ---------------- Ato 2 ----------------
+	"m51": [
+		["Mestre Oren", "No Inverno Sem Fim, seis Vigias subimos a Serra Branca. A Sombra bebia a geada, e nenhuma flecha a tocava."],
+		["Mestre Oren", "Teodor carregava o Amuleto do Sol. Perto dele, a flecha encostava. Foi assim que a vencemos."],
+		["Mestre Oren", "Enterramos o amuleto no fundo da Caverna do Eco, além da Planície dos Ventos. Teodor ficou de guarda."],
+		["Arch", "E o meu pai?"],
+		["Mestre Oren", "Seu pai era meu filho, Arch. Eu sou o pai do seu pai. Devia ter dito antes."],
+		["Arch", "...Vô."],
+		["Arch", "Então eu vou buscar esse amuleto."],
+		["Mestre Oren", "Siga o vento até a boca da caverna. E leve o lobo: no escuro, o faro dele vale mais que os seus olhos."],
+	],
+	"m54": [
+		["Arch", "A terra está tremendo... É uma manada inteira!"],
+	],
+	"m55": [
+		["Narrador", "Na boca da Caverna do Eco, um auroque branco como neve bufa e raspa o chão."],
+		["Arch", "Ele não deixa ninguém passar. Nem bicho, nem gente."],
+	],
+	"m56": [
+		["Arch", "Pedra caída no meio do caminho... Duas jogadas do lado e ela racha."],
+		["Narrador", "Da boca da caverna ainda entra luz. Morcegos dormem pendurados no teto."],
+	],
+	"m60": [
+		["Arch", "Esse ronco... Tem um urso hibernando aqui dentro. E eu acabei de acordá-lo."],
+	],
+	"m61": [
+		["Narrador", "Mais para dentro, a luz quase não chega."],
+		["Arch", "Não enxergo as peças. Um conjunto ao lado ilumina. E o faro do lobo clareia tudo."],
+	],
+	"m65": [
+		["Narrador", "Numa parede lisa, alguém gravou letras com a ponta de uma flecha."],
+		["Arch", "“Brasa, gelo, fungo e cristal. A caverna ensina quem escuta. — T.” É o Teodor!"],
+	],
+	"w65": [
+		["Arch", "Os riscos da parede são um mapa de tiro... Flecha com brasa queima. Com gelo, congela."],
+		["Narrador", "Arch aprendeu as Flechas Elementais. Um ponto de habilidade a cada 10 níveis: escolha bem, refazer custa caro."],
+	],
+	"m66": [
+		["Narrador", "No fundo da caverna, os bichos nunca viram o sol. São cegos e claros como leite."],
+		["Arch", "Esses aqui não gostam de fogo. Hora de testar a parede do Teodor."],
+	],
+	"m70": [
+		["Narrador", "Num salão de gelo, um Vigia de armadura antiga guarda um baú. Os olhos dele brilham azuis."],
+		["Teodor", "Nin... guém... leva... o sol."],
+		["Arch", "Teodor! Meu avô mandou lembranças. O Oren!"],
+		["Teodor", "Oren... morreu... na Serra. Todos... morreram. Vá embora."],
+	],
+	"w70": [
+		["Teodor", "Essa mira... Você tem a mão do menino do Oren."],
+		["Teodor", "Doze anos guardando. O frio entrou em mim e eu esqueci por quê. Leve o amuleto. Eu quero descansar."],
+		["Narrador", "O Amuleto do Sol esquenta na mão de Arch. Poder novo: Flecha Solar. Contra sombras e espectros, ela acerta de verdade."],
+		["Arch", "Descanse, Vigia. Eu termino o que vocês começaram."],
+	],
+	"m71": [
+		["Narrador", "Lá fora, o dia vai embora. E o capim da planície amanheceu com geada."],
+		["Arch", "Eles sabem do amuleto. Estão vindo atrás de mim."],
+	],
+	"m72": [
+		["Arch", "Esse vulto não pisa no chão. Flecha comum passa pela metade... A Flecha Solar, inteira."],
+	],
+	"m75": [
+		["Narrador", "Nos portões de Alcor, um homem de capa cinzenta espera, com um anel de selo no dedo."],
+		["Capa Cinzenta", "Então é você que carrega o sol. Mostre que aguenta o peso."],
+		["Arch", "O anel... O Nico viu esse anel na mata! Foi você que pagou o Cardo!"],
+	],
+	"w75": [
+		["Bram", "Chega. Você aguenta."],
+		["Bram", "Meu nome é Bram. Seu pai era meu irmão. Paguei o Cardo para a carta nunca chegar ao rei."],
+		["Arch", "Por quê?!"],
+		["Bram", "Porque o rei ia mandar um menino atrás da Sombra. Errei o jeito, não o motivo. Agora eu vou junto."],
+	],
+	"m76": [
+		["Bram", "Celeste escondia páginas do diário pelo litoral. Ela sabia que alguém viria."],
+		["Arch", "Então vamos achar todas."],
+	],
+	"m77": [
+		["Diário de Celeste", "“A geada desce da Serra à noite. Ele procura alguma coisa na praia.”"],
+	],
+	"m78": [
+		["Diário de Celeste", "“Ele sobe sempre pelo mesmo caminho: a Trilha dos Vigias, até o Trono de Gelo, no cume.”"],
+	],
+	"m79": [
+		["Diário de Celeste", "“Ontem ele me chamou com a voz da minha mãe. Ela morreu faz vinte anos.”"],
+		["Bram", "“Ele usa a voz de quem perdemos.” Por isso ela escreveu na parede."],
+	],
+	"m80": [
+		["Arch", "A última página está na gruta embaixo do farol. Alagada."],
+		["Bram", "E alguma coisa grande mexe lá dentro. Oito braços, pelo jeito."],
+	],
+	"w80": [
+		["Diário de Celeste", "“Se alguém ler isto: não escute a voz. Mire no frio.”"],
+		["Arch", "Mire no frio... Vamos subir, tio."],
+		["Bram", "Tio. Faz tempo que ninguém me chama assim."],
+	],
+	"m81": [
+		["Bram", "Vinte trilhas até o cume. Os Vigias faziam em três dias."],
+		["Arch", "Os bichos da serra não descem desde o Inverno Sem Fim. Vão estranhar a gente."],
+	],
+	"m86": [
+		["Narrador", "Acima dos pinheiros, só capim baixo, pedra e vento. Lá de cima, águias vigiam tudo."],
+		["Arch", "A neve aqui gruda nas peças. Precisa de duas jogadas para soltar."],
+	],
+	"m90": [
+		["Narrador", "No ninho mais alto da Serra, uma águia enorme abre as asas cobertas de gelo."],
+		["Bram", "A Águia-Real das Neves. Ela mergulha direto no escudo. Cuidado com a guarda."],
+	],
+	"m91": [
+		["Narrador", "Pedra solta, encosta íngreme. Um passo errado e tudo desce."],
+	],
+	"m95": [
+		["Narrador", "Pegadas de gelo do tamanho de rodas de carroça."],
+		["Arch", "“O Dente-Frio acordou.” A carta do rei... é ele!"],
+		["Bram", "Um gato do tamanho de um urso, com presas de gelo. Fogo, Arch. Fogo."],
+	],
+	"w95": [
+		["Bram", "O frio dele era da Sombra. Olha: a geada está subindo de volta para o cume."],
+	],
+	"m96": [
+		["Narrador", "A geleira. O vento corta e a neve congela as peças a cada golpe do inimigo."],
+	],
+	"m97": [
+		["Eco da Sombra", "Arch... filho... vem pra casa..."],
+		["Bram", "Não escuta! É ela. Mire no frio!"],
+	],
+	"m99": [
+		["Narrador", "Diante do Trono de Gelo, o vento para de soprar."],
+	],
+	"w99": [
+		["Narrador", "O Amuleto do Sol brilha mais forte. Arch ganhou mais um ponto de habilidade."],
+		["Bram", "É agora. Juntos."],
+	],
+	"m100": [
+		["A Sombra", "O menino e o irmão covarde. Vieram morrer onde os Vigias morreram."],
+		["Bram", "Os Vigias venceram você aqui. E hoje o menino tem o sol."],
+		["Arch", "Corda tensa, mão calma."],
+	],
+	"x100": [
+		["A Sombra", "Chega de brincar. Ninguém se defende do inverno inteiro."],
+	],
+	"y100": [
+		["Bram", "Arch... corda tensa... mão calma..."],
+		["Arch", "TIO!"],
+	],
+	"w100": [
+		["A Sombra", "Você cresceu, Arch..."],
+		["Arch", "Essa voz... Pai?"],
+		["Narrador", "A Sombra se desfez em neve. O vento voltou a soprar, morno, pela primeira vez em doze anos."],
+		["Narrador", "Em Alcor, uma pena cinzenta foi posta sobre a capa de Bram. E outra, nova, foi presa no capuz de Arch."],
+		["Mestre Oren", "Pena se ganha, não se pede. Você ganhou a sua, Vigia."],
+		["Narrador", "Fim do Ato 2. Obrigado por jogar até aqui! A história continua."],
 	],
 }
 
@@ -193,4 +353,14 @@ const REGION_INTRO := [
 	{"title": "Desfiladeiro da Ponte", "text": "Pedra vermelha, ervas que brilham e goblins. Uma ponte de corda é a única saída do condado."},
 	{"title": "Brejo dos Sussurros", "text": "Água parada, cipós que crescem sozinhos e luzes que chamam pelo nome."},
 	{"title": "Litoral do Farol", "text": "Areia, sal e um farol apagado. Alguém deveria estar lá em cima."},
+	{"title": "Planície dos Ventos", "text": "Capim até o horizonte, lebres, gaviões e manadas de auroques. No fim, a boca da Caverna do Eco."},
+	{"title": "Caverna do Eco", "text": "Ainda entra luz pela boca. Morcegos no teto, pedras caídas no chão."},
+	{"title": "A Penumbra", "text": "A luz quase não chega. Grilos saltam no escuro e o veneno anda em mil pés."},
+	{"title": "Fundo da Caverna", "text": "Escuridão total, água negra e bichos cegos. Em algum lugar, Teodor guarda o sol."},
+	{"title": "O Caminho de Volta", "text": "A planície ao entardecer, com geada no capim. Os servos da Sombra querem o amuleto."},
+	{"title": "De Volta ao Farol", "text": "As páginas do diário de Celeste estão escondidas entre as pedras da maré."},
+	{"title": "Serra Branca: Pinheiros", "text": "A Trilha dos Vigias começa entre pinheiros nevados. Linces e cervos estranham visitas."},
+	{"title": "Campos de Altitude", "text": "Acima das árvores: capim baixo, cabras, marmotas e águias no céu."},
+	{"title": "Encosta de Pedra Solta", "text": "Pedra que rola, abutres e um gato das neves que ninguém vê chegar."},
+	{"title": "Geleira e Cume", "text": "Nevasca, ecos com voz de gente e, no alto, o Trono de Gelo."},
 ]

@@ -1,4 +1,21 @@
-# Pena & Corda — versão Godot 0.11 (primeiro teste na Play Store: fases 1 a 50)
+# Pena & Corda — versão Godot 0.12 (Ato 2: fases 1 a 100)
+
+## O que há de novo na 0.12.0
+- **Fases 51 a 100** (Ato 2): Planície dos Ventos, Caverna do Eco (15 fases, da luz para o escuro), a volta, o Farol e a Serra Branca (20 fases). 30 bichos novos com fraqueza e resistência a elementos. Roteiro e escolhas: documento "plano_ato2_fases_51_100" do projeto. História em `historia.gd` (m51 a w100).
+- **Correções dos testadores:** peça de cores (5 em linha) troca com qualquer peça e apaga a cor; 4 em linha no sentido do Candy Crush (troca na horizontal vira Perfurante vertical e vice-versa); anúncio para voltar à luta uma vez por fase (`_offer_revive`; grátis na versão de teste); a defesa só começa depois que as peças param, com "!" e vibração antes (`_aviso_defesa`); Penas que passam do máximo ficam guardadas (anel interno no botão do arco, até mais uma carga).
+- **Combos secretos** (`board._qual_segredo`/`_segredo`, `SECRETS` em `game_data.gd`): 8 combinações raras com animação própria, câmera lenta e conquista escondida (botão Segredos no mapa, a partir da fase 12).
+- **Lobo em todas as lutas** (menos a 20): peça nova **Pata** (metade da chance das outras), barra e botão próprios; cheio, ele morde, assusta (+1 turno) e clareia o escuro.
+- **Mecânicas:** pedras (quebram com 2 conjuntos ao lado), escuridão (conjunto ao lado ilumina), tinta do polvo, nevasca. Tutoriais curtos na primeira vez.
+- **Árvore de elementos** (aba Elementos em Alcor, a partir da 66): fogo, gelo, veneno e raio; 1 ponto a cada 10 níveis (+1 na 99); refazer custa moedas e os pontos voltam em 1 hora.
+- **Poderes com motivo na história:** treino de Oren nas fases 3 e 4, Íris na 37 (Flecha de Corda), Flecha Solar com o amuleto (71).
+- **Baú surpresa:** sem prévia; ao abrir pode subir de madeira para ferro, ouro ou lendário (`Meta.roll_tier`, garantia aos 9). Artes `chest_f_`, `chest_o_`, `chest_l_` (recoloridas de `chest_`).
+- **Presente do dia:** calendário de 7 dias que não zera; o 7º é um baú.
+- **Economia:** a Vila ensina até o nível 7 (6 e 7 pedem ferro); tetos por fase em `UPG_CAPS` (5, 6, 7, 10, 12, 15). Nível de Arch até 100 depois da 65.
+- **Equipamento visível:** arco e capa da Forja trocam as peças de Arch (`rig.veste`, skins em `art/pers/arch/rig.json`).
+- **Fases 50 e 100 em cena:** na 50 as flechas atravessam a Sombra (ela finge); na 100 Bram luta junto, a Sombra carrega o Golpe do Inverno, Bram se sacrifica e Arch desperta (cada conjunto vira um disparo).
+- Arte nova no Blender: 23 bonecos (`/home/claude/bl/pers_ato2.py`), cenário da caverna (`fundo_caverna.py`), ícones (`itens_ato2.py`), arcos e capas de Arch (`skins_arch.py`). Regiões 9 a 17 reaproveitam cenários com tom próprio (`bg.gd`, `map.gd`).
+- Robô do Ato 2 sem jogar o Ato 1: `-- --autotest --ato2 --stage=51 --to=100 --speed=20`.
+
 
 ## AdMob ligado (25/12/2026)
 - Plugin **AdMob da Poing Studios v5.1.0** em `addons/admob` (sem as pastas de C#, documentação e skills). As bibliotecas Android/iOS não vão para o repositório: o plugin as baixa sozinho quando o Godot abre sem tela (`--headless --import`).
@@ -110,10 +127,10 @@ Para gerar um .exe: menu Projeto → Exportar → Adicionar → Windows Desktop 
 | Conjunto | Efeito |
 |---|---|
 | 3 em linha | efeito básico da peça |
-| 4 em linha | cria a **Perfurante** (limpa a linha ou coluna) |
-| 5 em linha | cria a **Explosiva** (área em losango) |
-| L ou T | **Rajada**: limpa todas as peças daquela cor |
-| Especial + especial | Cruz de Flechas, Tempestade de Flechas ou Mega Explosão |
+| 4 em linha | cria a **Perfurante** (linha ou coluna, no sentido do Candy Crush) |
+| L ou T | cria a **Explosiva** (área em losango) |
+| 5 em linha | cria a **peça de cores**: troque com qualquer peça e todas daquela cor somem |
+| Especial + especial | Cruz de Flechas, Tempestade de Flechas, Mega Explosão ou um combo secreto |
 
 Cascatas: cada combo sobe a nota musical, aumenta o texto (Bom! → Ótimo! → Incrível! → … → LENDÁRIO!) e vale mais.
 Cada peça destruída vira um projétil: Flechas acertam o inimigo, Escudos vão para o escudo de Arch, Ervas para a vida, Penas carregam o Disparo Certeiro e Moedas vão para o contador.

@@ -15,6 +15,7 @@ var b: Node                    # a batalha (battle.gd)
 var booster := ""
 var start_specials := 0
 var _dodge_hits := 0
+var _salto_hits := 0           # Grilo: os 2 primeiros golpes de Flecha de cada jogada causam metade
 
 
 func _ready() -> void:
@@ -149,6 +150,26 @@ func preview() -> Dictionary:
 			warn = float(e.get("guard", 0.0)) > 0.0
 		"lingua":
 			txt = "Engole carga do arco"
+		"mergulho":
+			txt = "Mergulho: ignora metade do escudo"
+		"voo":
+			txt = "Voando: Flechas comuns -25%"
+		"cava":
+			txt = "Na toca! Flechas pela metade" if int(e.get("toca", 0)) > 0 else "Entra na toca ao atacar"
+			warn = int(e.get("toca", 0)) > 0
+		"salto":
+			txt = "Salta: o 1º golpe da jogada pela metade"
+		"veneno":
+			txt = "Envenena ao atacar"
+		"regenera":
+			txt = "Regenera 4% por jogada"
+		"tinta":
+			txt = "Espirra tinta nas peças"
+		"espectral":
+			txt = "Espectral: Flechas comuns pela metade" if GameData.unlocked < GameData.SOLAR_AT else "Espectral: use a Flecha Solar!"
+			warn = true
+		"final":
+			txt = "???"
 		"fases", "furia":
 			txt = "ENFURECIDO" if bool(e.get("phase2", false)) else "Se enfurece com metade da saúde"
 			warn = bool(e.get("phase2", false))
@@ -162,9 +183,19 @@ func _steal_amount() -> int:
 ## Chamado no fim de cada turno do jogador, antes da contagem regressiva.
 func on_turn_end() -> void:
 	var e: Dictionary = b.enemy
+	_salto_hits = 0
 	if int(e.get("dodge", 0)) > 0:
 		e["dodge"] = int(e["dodge"]) - 1
 		_dodge_hits = 0
+	if int(e.get("toca", 0)) > 0:
+		e["toca"] = int(e["toca"]) - 1
+	if ability() == "regenera" and not e.get("dead", false) and float(e.get("hp_cur", 0)) < float(e.get("hp", 0)):
+		var cura := roundf(float(e["hp"]) * 0.04)
+		e["hp_cur"] = minf(float(e["hp"]), float(e["hp_cur"]) + cura)
+		b.enemy_bar.set_value(e["hp_cur"])
+		var p: Vector2 = b._enemy_hit_pos()
+		b.fx.sparkles(p, Color("7dff8f"), 8, 60, 0.7)
+		b.fx.text(p + Vector2(0, -150), "+%d" % int(cura), Color("7dff8f"), 28, 1.0)
 	if int(b.countdown) == 2 and _charge_next():
 		b.fx.text(b._to_fx(b.ENEMY_POS + Vector2(0, -300) * b.ACTOR_S), "Vai investir!", Color("ff8a5a"), 34, 1.3)
 		Sfx.play("roar", 0.7, -6.0)
@@ -204,6 +235,22 @@ func after_attack() -> void:
 				b.meter = maxf(0.0, b.meter - 0.25)
 				b.fx.text(b._ctrl_pos(b.skill_btn) + Vector2(0, -110), "Engoliu a carga!", Color("e0b0ff"), 28, 1.2)
 				Sfx.play("whoosh", 0.7)
+		"cava":
+			e["toca"] = 1
+			b.fx.text(top, "Entrou na toca!", Color("d9b48a"), 30, 1.1)
+			b.fx.dust(b._enemy_hit_pos() + Vector2(0, 80), 8, 90, 34, 0.8)
+		"veneno":
+			b.poison = 3
+			b.fx.text(b._hero_pos() + Vector2(40, -200), "Envenenado!", Color("b8f07a"), 30, 1.2)
+			Sfx.play("whoosh", 1.4, -8.0)
+		"tinta":
+			b.board.espirra_tinta(8 if bool(e.get("boss", false)) else 5)
+			b.fx.text(b._board_top() + Vector2(0, 70), "Tinta!", Color("c8a8ff"), 32, 1.2)
+	if int(b.st.get("nevasca", 0)) > 0 and not e.get("dead", false):
+		b.board.congela(3)
+		b.fx.text(b._board_top() + Vector2(0, 110), "Nevasca! Peças congeladas", Color("dff4ff"), 30, 1.3)
+	if b.venom > 0:
+		b.venom -= 1
 	b._update_ui()
 
 
@@ -214,9 +261,11 @@ func cancela_investida() -> void:
 
 
 ## Dano que realmente entra: esquiva, guarda alta e arco contra chefes.
-func filter_damage(v: float, big: bool) -> float:
+func filter_damage(v: float, big: bool, crit := false) -> float:
 	var e: Dictionary = b.enemy
-	v *= damage_mult(big)
+	v *= damage_mult(big, crit)
+	if b.venom > 0:
+		v *= 1.0 + b.venom * (0.03 + 0.015 * GameData.tree_rank("veneno"))
 	if bool(e.get("boss", false)) and GameData.wears("arco_osso"):
 		v *= 1.25
 	var g := float(e.get("guard", 0.0))
@@ -238,13 +287,31 @@ func filter_damage(v: float, big: bool) -> float:
 
 
 ## Multiplicador do dano causado ao inimigo (esquiva da Raposa).
-func damage_mult(big: bool) -> float:
-	if big or int(b.enemy.get("dodge", 0)) <= 0:
-		return 1.0
+func damage_mult(big: bool, crit := false) -> float:
+	var e: Dictionary = b.enemy
+	var m := 1.0
+	if not big:
+		match ability():
+			"voo":
+				if not crit:
+					m *= 0.75
+			"cava":
+				if int(e.get("toca", 0)) > 0:
+					m *= 0.5
+			"salto":
+				_salto_hits += 1
+				if _salto_hits <= 2:
+					m *= 0.5
+					if _salto_hits == 1:
+						b.fx.text(b._enemy_hit_pos() + Vector2(0, -140), "Saltou!", Color("ffe08a"), 26, 0.8)
+			"espectral":
+				m *= 0.75 if GameData.unlocked >= GameData.SOLAR_AT else 0.5
+	if big or int(e.get("dodge", 0)) <= 0:
+		return m
 	_dodge_hits += 1
 	if _dodge_hits == 1:
 		b.fx.text(b._enemy_hit_pos() + Vector2(0, -140), "Desviou!", Color("ffcf8a"), 26, 0.8)
-	return DODGE_MULT
+	return m * DODGE_MULT
 
 
 ## Depois de o inimigo levar dano (fase do Lobo Alfa).

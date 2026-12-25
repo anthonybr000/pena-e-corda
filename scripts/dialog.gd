@@ -35,6 +35,11 @@ const CAST := {
 	"Grumo": {"img": "goblin_rei", "voice": 0.6, "dir": true},
 	"Pirata": {"img": "pirata", "voice": 0.9, "dir": true},
 	"A Sombra": {"img": "sombra", "voice": 0.45, "dir": true},
+	"Eco da Sombra": {"img": "sombra", "voice": 0.55, "dir": true},
+	"Teodor": {"img": "teodor", "voice": 0.6, "dir": true},
+	"Capa Cinzenta": {"img": "bram", "voice": 0.8, "dir": true},
+	"Bram": {"img": "bram", "voice": 0.8, "dir": true},
+	"Diário de Celeste": {"voice": 1.4},
 	"Narrador": {"voice": 1.0},
 }
 

@@ -178,6 +178,7 @@ class SkillButton extends Control:
 	var press := 0.0
 	var caption := "Disparo Certeiro"
 	var power := "mira"
+	var modo := ""          # "lobo": botão do companheiro (marrom, pata)
 
 	func set_power(id: String) -> void:
 		power = id
@@ -222,6 +223,7 @@ class SkillButton extends Control:
 		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.42
 		var rdy := ready_to_fire() and enabled
+		var lobo := modo == "lobo"
 		var sc := 1.0 - press * 0.08 + (0.05 * sin(t * 6.0) if rdy else 0.0)
 		r *= sc
 		if rdy:
@@ -240,18 +242,27 @@ class SkillButton extends Control:
 		# progresso radial
 		var prog := clampf(shown, 0.0, 1.0)
 		if prog > 0.003:
-			draw_arc(c, r - 2, -PI / 2.0, -PI / 2.0 + TAU * prog, 72, Color("f2c94c") if rdy else Color("b98af7"), 11.0, true)
+			draw_arc(c, r - 2, -PI / 2.0, -PI / 2.0 + TAU * prog, 72, Color("f2c94c") if rdy else (Color("d9955a") if lobo else Color("b98af7")), 11.0, true)
+		# reserva: a sobra das Penas fica guardada para a próxima carga (anel interno)
+		var res := clampf(shown - 1.0, 0.0, 1.0)
+		if res > 0.003:
+			draw_arc(c, r + 6, -PI / 2.0, -PI / 2.0 + TAU * res, 72, Color("c9a6ff"), 5.0, true)
 		# marcas de 25%
 		for i in 4:
 			var d := Vector2.from_angle(-PI / 2.0 + TAU * i / 4.0)
 			draw_line(c + d * (r - 8), c + d * (r + 4), Color(0, 0, 0, 0.5), 2.0, true)
-		var inner := Color("7c52c9") if rdy else Color("34264f")
+		var inner := (Color("b0703a") if rdy else Color("4a3020")) if lobo else (Color("7c52c9") if rdy else Color("34264f"))
 		draw_circle(c, r - 9, inner.darkened(0.25))
 		draw_circle(c + Vector2(0, -2), r - 12, inner)
 		draw_circle(c + Vector2(-r * 0.25, -r * 0.3), r * 0.25, Color(1, 1, 1, 0.12))
-		Art.draw(self, "ui_corda" if power == "corda" else "eq_" + (str(GameData.gear_on["arco"]) if str(GameData.gear_on["arco"]) != "" else "arco"), c, r * 1.75, Color.WHITE if rdy else Color(0.72, 0.68, 0.82, 0.9))
+		if lobo:
+			Art.draw(self, "ui_pata", c, r * 1.35, Color.WHITE if rdy else Color(0.8, 0.72, 0.62, 0.9))
+		else:
+			Art.draw(self, "ui_solar" if power == "solar" else "ui_corda" if power == "corda" else "eq_" + (str(GameData.gear_on["arco"]) if str(GameData.gear_on["arco"]) != "" else "arco"), c, r * 1.75, Color.WHITE if rdy else Color(0.72, 0.68, 0.82, 0.9))
 		# selo de estado
-		var txt := tr("PRONTO!") if rdy else "%d%%" % int(round(prog * 100))
+		var txt := (tr("MORDER!") if lobo else tr("PRONTO!")) if rdy else "%d%%" % int(round(prog * 100))
+		if rdy and res > 0.003:
+			txt += " +%d%%" % int(round(res * 100))
 		var fsz := 27 if rdy else 26
 		var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
 		var pill := Rect2(c.x - w * 0.5 - 14, c.y + r + 2, w + 28, fsz + 14)

@@ -15,9 +15,14 @@ const Lives = preload("res://scripts/lives.gd")
 const Art = preload("res://scripts/art.gd")
 
 ## Marcos desenhados ao lado da trilha: fase -> [desenho, altura]
-const MARCOS := {35: ["m_castelo", 262.0], 40: ["m_ponte", 118.0], 47: ["m_barco", 130.0], 50: ["m_farol", 330.0]}
+const MARCOS := {35: ["m_castelo", 262.0], 40: ["m_ponte", 118.0], 47: ["m_barco", 130.0], 50: ["m_farol", 330.0], 75: ["m_castelo", 230.0], 80: ["m_farol", 300.0]}
+## Ato 2: chão emprestado de uma região do Ato 1 e o tom por cima (caverna escura, serra nevada)
+const CHAO := [0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 5, 5, 4, 7, 2, 0, 2, 2]
+const CHAO_TOM := [Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE,
+	Color(1.0, 0.94, 0.78), Color(0.62, 0.56, 0.52), Color(0.48, 0.44, 0.46), Color(0.40, 0.44, 0.58), Color(1.0, 0.82, 0.70), Color.WHITE,
+	Color(1.08, 1.08, 1.08), Color(0.96, 1.0, 1.06), Color(1.0, 1.0, 1.0), Color(0.86, 0.9, 1.06)]
 const Lay = preload("res://scripts/lay.gd")
-const N_REG := 8
+const N_REG := 18
 const STEP := 172.0        # distância vertical entre fases
 const NODE_S := 1.45       # escala do desenho dos nós
 const HEAD_H := 104.0
@@ -138,9 +143,11 @@ func _ready() -> void:
 	_arrive(unl, cur)
 
 
-## Chegada ao mapa, em ordem: bandeira da região, novidades e, se for o caso, a janela da próxima fase.
+## Chegada ao mapa, em ordem: bandeira da região, novidades, presente do dia e, se for o caso, a janela da próxima fase.
 func _arrive(unl: int, cur: int) -> void:
 	await _check_region_intro(unl if unl > 0 else cur)
+	if GameData.daily_ready() and not GameData.autotest and not GameData.args.has("qa") and popup == null and is_inside_tree():
+		await _open_diario()
 	if unl > 0:
 		await get_tree().create_timer(1.5).timeout
 		if popup == null and is_inside_tree():
@@ -310,7 +317,7 @@ func _draw_ground() -> void:
 		var y1: float = map_h + 40.0 if r == 0 else _region_top(r - 1) + 60.0
 		if r < N_REG - 1:
 			_band_poly(y0 - 12.0, y1, r * 1.7, Color(0, 0, 0, 0.16), null)
-		_band_poly(y0, y1, r * 1.7, Color.WHITE, Art.tex("chao%d" % r))
+		_band_poly(y0, y1, r * 1.7, CHAO_TOM[r], Art.tex("chao%d" % CHAO[r]))
 
 
 ## Árvores, moitas, pedras e placas, de trás para a frente.
@@ -327,7 +334,17 @@ func _draw_trees() -> void:
 		[["v_moita", 74.0], ["v_flores", 58.0], ["v_arvore", 146.0], ["v_flores", 64.0], ["v_betula", 150.0]],
 		[["m_rocha", 74.0], ["m_rocha", 100.0], ["m_seca", 140.0], ["v_pinheiro", 150.0], ["m_rocha", 58.0]],
 		[["m_junco", 92.0], ["m_junco", 110.0], ["m_seca", 156.0], ["v_moita", 74.0], ["m_junco", 84.0]],
-		[["m_palmeira", 170.0], ["m_palmeira", 200.0], ["v_pedra", 54.0], ["m_junco", 70.0]]]
+		[["m_palmeira", 170.0], ["m_palmeira", 200.0], ["v_pedra", 54.0], ["m_junco", 70.0]],
+		[["v_moita", 70.0], ["v_flores", 58.0], ["m_seca", 120.0], ["v_pedra", 50.0], ["v_flores", 52.0]],
+		[["m_rocha", 80.0], ["m_rocha", 110.0], ["m_cogu", 62.0], ["v_pedra", 56.0]],
+		[["m_rocha", 90.0], ["m_cogu", 70.0], ["m_rocha", 120.0], ["m_cogu", 54.0]],
+		[["m_rocha", 100.0], ["m_cogu", 66.0], ["m_rocha", 70.0]],
+		[["v_moita", 74.0], ["m_seca", 140.0], ["v_flores", 58.0], ["v_arvore", 150.0]],
+		[["m_palmeira", 170.0], ["v_pedra", 54.0], ["m_junco", 70.0], ["m_rocha", 70.0]],
+		[["v_pinheiro", 170.0], ["v_pinheiro", 200.0], ["v_pinheiro", 140.0], ["v_pedra", 56.0]],
+		[["v_moita", 70.0], ["v_pedra", 56.0], ["v_pedra", 70.0], ["v_flores", 54.0]],
+		[["v_pedra", 80.0], ["v_pedra", 64.0], ["v_pinheiro", 140.0], ["v_pinheiro", 170.0]],
+		[["v_pedra", 70.0], ["v_pinheiro", 130.0], ["v_pedra", 90.0]]]
 	for i in int(420 * map_h / 5600.0):
 		var p := Vector2(rng.randf_range(-10, 910), rng.randf_range(60, map_h))
 		var row := _region_at(p.y - 20.0)
@@ -354,7 +371,9 @@ func _draw_trees() -> void:
 		var mk: Array = MARCOS[k]
 		itens.append([_marco_pos(k), mk[0], mk[1], false])
 	itens.sort_custom(func(a, b): return a[0].y < b[0].y)
-	var tons := [Color.WHITE, Color.WHITE, Color(0.62, 0.66, 0.92), Color(0.66, 0.84, 0.72), Color(1.0, 0.98, 0.9), Color.WHITE, Color(0.78, 0.86, 0.74), Color.WHITE]
+	var tons := [Color.WHITE, Color.WHITE, Color(0.62, 0.66, 0.92), Color(0.66, 0.84, 0.72), Color(1.0, 0.98, 0.9), Color.WHITE, Color(0.78, 0.86, 0.74), Color.WHITE,
+		Color(1.0, 0.96, 0.82), Color(0.62, 0.56, 0.54), Color(0.5, 0.46, 0.5), Color(0.44, 0.48, 0.64), Color(1.0, 0.84, 0.74), Color.WHITE,
+		Color(0.62, 0.66, 0.92), Color(1.02, 1.04, 1.1), Color(0.62, 0.66, 0.92), Color(0.62, 0.66, 0.92)]
 	for o in itens:
 		var tx := Art.tex(o[1])
 		if tx == null:
@@ -596,6 +615,11 @@ func _build_ui() -> void:
 		vila_btn.pressed.connect(func(): main.goto_village())
 		root.add_child(vila_btn)
 		vila_btn.get_meta("dot").set_text("!" if Meta.village_alert() != "" else "")
+	if Unlocks.has("missoes"):
+		var sb := _corner_button("star1", "Segredos", Vector2(14, by - 164))
+		sb.pressed.connect(_open_segredos)
+		root.add_child(sb)
+		sb.get_meta("dot").set_text("")
 	if Unlocks.has("alcor"):
 		var cb := _corner_button("c_quartel", "Alcor", Vector2(716, by - 164))
 		cb.pressed.connect(func(): main.goto_city())
@@ -667,11 +691,16 @@ func _open_bau() -> void:
 	v.add_child(bar)
 	if n_ready <= 0:
 		v.add_child(UiKit.ink(tr("Faltam %d estrelas") % (Meta.CHEST_STEP - have), 21, UiKit.INK_SOFT))
-	var row := UiKit.hbox(12)
+	# sem prévia: o que vem é surpresa, e o baú pode virar de ferro, ouro ou lendário ao abrir
+	var row := UiKit.hbox(14)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(row)
-	var cont := Meta.chest_content(k)
-	for ck in cont:
-		row.add_child(Widgets.tile(ck, "x%d" % int(cont[ck]), 0, 112.0, Callable(), true))
+	for i in 4:
+		var chip := UiKit.label(tr(Meta.CHEST_TIERS[i]), 20, Meta.CHEST_COLORS[i], 6, HORIZONTAL_ALIGNMENT_CENTER)
+		row.add_child(chip)
+		if i < 3:
+			row.add_child(UiKit.label("›", 22, UiKit.INK_SOFT, 0))
+	v.add_child(UiKit.ink(tr("Surpresa! Ao abrir, o baú pode subir de raridade. Quanto mais raro, melhor o que vem dentro."), 20, UiKit.INK_SOFT))
 	var ob := UiKit.button("Abrir!" if n_ready > 0 else "Fechar", Vector2(440, 78), n_ready > 0, 32)
 	ob.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	ob.pressed.connect(_do_open_bau if n_ready > 0 else _close_popup)
@@ -698,6 +727,107 @@ func _do_open_bau() -> void:
 	r.closed.connect(func(): main.goto_map({}))
 
 
+# ---------------- conquistas secretas ----------------
+
+## As combinações raras: as que faltam aparecem como "???" e só uma dica vaga.
+func _open_segredos() -> void:
+	if popup:
+		return
+	popup = _popup_layer()
+	var win := UiKit.window("Conquistas secretas", 820, "gold", 32)
+	UiKit.center_in(popup, win)
+	var v := UiKit.body(win)
+	v.add_theme_constant_override("separation", 10)
+	var achadas := 0
+	for id in GameData.SECRET_ORDER:
+		if GameData.secrets.has(id):
+			achadas += 1
+	v.add_child(UiKit.wrap(UiKit.ink(tr("%d de %d descobertas. Elas aparecem quando você junta peças especiais raras.") % [achadas, GameData.SECRET_ORDER.size()], 20, UiKit.INK_SOFT), 720.0))
+	for id in GameData.SECRET_ORDER:
+		var d: Dictionary = GameData.SECRETS[id]
+		var tem := GameData.secrets.has(id)
+		var h := UiKit.hbox(14, false)
+		v.add_child(h)
+		var ic := Art.rect("star1" if tem else "star0", Vector2(64, 64))
+		h.add_child(ic)
+		var t := VBoxContainer.new()
+		t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(t)
+		t.add_child(UiKit.ink(str(d["name"]) if tem else "???", 24, UiKit.INK if tem else UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT, true))
+		var how := tr(str(d["how"])) if tem else tr("Uma combinação que ninguém viu ainda...")
+		if tem:
+			how += "  " + tr("(%dx)") % int(GameData.secrets[id])
+		t.add_child(UiKit.wrap(UiKit.ink(how, 18, UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT), 600.0))
+	var ob := UiKit.button("Fechar", Vector2(360, 70), true, 26)
+	ob.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	ob.pressed.connect(_close_popup)
+	v.add_child(ob)
+	UiKit.pop_in(win)
+
+
+# ---------------- presente do dia ----------------
+
+## Calendário de 7 dias: avança a cada dia em que o jogador entra (não zera se faltar). O 7º é um baú.
+func _open_diario() -> void:
+	if popup:
+		return
+	popup = _popup_layer()
+	var win := UiKit.window("Presente do dia", 820, "gold", 32)
+	UiKit.center_in(popup, win)
+	var v := UiKit.body(win)
+	v.add_theme_constant_override("separation", 12)
+	var semana := GameData.daily_i / 7
+	var hoje := GameData.daily_i % 7
+	var grade := GridContainer.new()
+	grade.columns = 4
+	grade.add_theme_constant_override("h_separation", 10)
+	grade.add_theme_constant_override("v_separation", 10)
+	grade.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(grade)
+	for i in 7:
+		var rew := GameData.daily_reward(semana * 7 + i)
+		var c := PanelContainer.new()
+		c.theme_type_variation = "ChipDone" if i < hoje else ("Chip" if i > hoje else "ChipAlert")
+		c.custom_minimum_size = Vector2(170, 150)
+		grade.add_child(c)
+		var cv := VBoxContainer.new()
+		cv.alignment = BoxContainer.ALIGNMENT_CENTER
+		c.add_child(cv)
+		cv.add_child(UiKit.label(tr("Dia %d") % (i + 1), 18, UiKit.CREAM, 4, HORIZONTAL_ALIGNMENT_CENTER))
+		var k: String = rew.keys()[0]
+		var art := "chest_00" if k == "bau" else ("coin00" if k == "coins" else "it_" + k)
+		var ic := Art.rect(art, Vector2(64, 64))
+		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		if i < hoje:
+			ic.modulate = Color(1, 1, 1, 0.45)
+		cv.add_child(ic)
+		cv.add_child(UiKit.label("Baú" if k == "bau" else "x%d" % int(rew[k]), 18, Color.WHITE, 5, HORIZONTAL_ALIGNMENT_CENTER))
+	v.add_child(UiKit.wrap(UiKit.ink("Volte amanhã para o próximo. Se faltar um dia, o calendário espera por você.", 18, UiKit.INK_SOFT), 720.0))
+	var pronto := GameData.daily_ready()
+	var ob := UiKit.button("Pegar!" if pronto else "Fechar", Vector2(380, 76), true, 30)
+	ob.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(ob)
+	UiKit.pop_in(win)
+	var fim := [false]
+	ob.pressed.connect(func(): fim[0] = true)
+	UiKit.keys(win, {KEY_ESCAPE: ob, KEY_ENTER: ob})
+	while not fim[0] and is_instance_valid(win):
+		await get_tree().process_frame
+	_close_popup()
+	if not pronto:
+		return
+	var got := GameData.daily_take()
+	if got.has("bau"):
+		var c := Meta.open_daily_chest()
+		var r = RewardShow.open(self, c, true, tr("Baú do 7º dia"))
+		await r.closed
+	elif not got.is_empty():
+		var r = RewardShow.open(self, got, false, tr("Presente do dia"))
+		await r.closed
+	if is_inside_tree():
+		main.goto_map({})
+
+
 # ---------------- novidades ----------------
 
 ## Um cartão por novidade, na hora em que ela aparece; o botão leva direto a ela.
@@ -717,7 +847,7 @@ func _show_news(n: int) -> void:
 			main.goto_village()
 			return
 		if c["go"] == "cidade":
-			main.goto_city("forja" if key == "forja" else "treino")
+			main.goto_city({"forja": "forja", "arvore": "arvore"}.get(key, "treino"))
 			return
 		if c["go"] == "bau" and Meta.chests_ready() > 0:
 			_open_bau()
@@ -875,15 +1005,17 @@ func _open_stage(n: int) -> void:
 ## Poder do arco: Disparo Certeiro ou Flecha de Corda.
 func _power_row() -> Control:
 	var row := UiKit.hbox(12)
-	for id: String in GameData.POWERS:
+	var ids: Array = GameData.powers_open()
+	var bw := 318.0 if ids.size() <= 2 else 226.0
+	for id: String in ids:
 		var d: Dictionary = GameData.POWERS[id]
-		var b := UiKit.button("", Vector2(318, 84), GameData.power_id() == id, 18)
+		var b := UiKit.button("", Vector2(bw, 84), GameData.power_id() == id, 18)
 		var ic := Art.rect("eq_arco" if id == "mira" else str(d["icon"]), Vector2(70, 70))
 		b.add_child(ic)
-		ic.position = Vector2(10, 5)
-		var l := UiKit.label(str(d["name"]), 19, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true)
-		l.position = Vector2(80, 0)
-		l.size = Vector2(230, 78)
+		ic.position = Vector2(8, 5)
+		var l := UiKit.label(str(d["name"]), 18 if ids.size() > 2 else 19, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true)
+		l.position = Vector2(76, 0)
+		l.size = Vector2(bw - 84.0, 78)
 		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		b.add_child(l)

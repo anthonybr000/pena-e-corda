@@ -89,6 +89,15 @@ var sq := 0.0
 var sq_v := 0.0
 var tilt := 0.0
 var tilt_v := 0.0
+## raridade final do baú (0 madeira, 1 ferro, 2 ouro, 3 lendário) e a que está aparecendo agora:
+## ele começa de madeira e sobe um nível a cada tranco, até a final
+var tier := 0
+var tier_shown := 0
+var tier_lbl: Label
+const TIER_ART := ["chest_", "chest_f_", "chest_o_", "chest_l_"]
+const TIER_NAMES := ["Baú de Madeira", "Baú de Ferro", "Baú de Ouro", "Baú Lendário"]
+const TIER_COLORS := [Color("ffcc66"), Color("cfe3ff"), Color("ffd23a"), Color("d38bff")]
+const TIER_TINT := [Color(1, 1, 1), Color(0.80, 0.88, 1.08), Color(1.12, 0.98, 0.55), Color(1.0, 0.72, 1.15)]
 
 
 static func open(parent: Node, content: Dictionary, with_chest: bool, head: String, subtitle := "") -> CanvasLayer:
@@ -96,9 +105,12 @@ static func open(parent: Node, content: Dictionary, with_chest: bool, head: Stri
 	r.chest = with_chest
 	r.title = head
 	r.sub = subtitle
+	r.tier = int(content.get("_tier", 0))
 	# moedas primeiro, o mais especial por último
 	var rank := {"coins": 0, "raw": 1, "craft": 2, "booster": 3}
 	for k in content:
+		if k == "_tier":
+			continue
 		r.items.append([k, int(content[k])])
 	r.items.sort_custom(func(a, b): return rank[_cat(a[0])] < rank[_cat(b[0])])
 	parent.add_child(r)
@@ -190,7 +202,13 @@ func _ready() -> void:
 func _set_frame(f: float) -> void:
 	frame = f
 	var i := clampi(int(f), 0, FRAMES - 1)
-	spr.texture = Art.tex("chest_%02d" % i)
+	var nome: String = str(TIER_ART[tier_shown]) + "%02d" % i
+	if Art.has(nome):
+		spr.texture = Art.tex(nome)
+		spr.modulate = Color.WHITE
+	else:
+		spr.texture = Art.tex("chest_%02d" % i)
+		spr.modulate = TIER_TINT[tier_shown]
 	var s := lerpf(430.0, 560.0, clampf((Lay.h() - 1600.0) / 320.0, 0.0, 1.0)) / spr.texture.get_width()
 	spr.scale = Vector2(s, s)
 	# os pés do baú ficam na origem do corpo, para amassar contra o chão
@@ -293,6 +311,8 @@ func _open_lid() -> void:
 		Sfx.play("coin", 0.7 + i * 0.2, -8.0)
 		fx.sparks(Vector2(450, _floor() - 260), Color("ffe08a"), 6 + 5 * i, 520 + 140 * i, 0.35, Vector2(0, -1), 1.3)
 		await get_tree().create_timer(0.24 - i * 0.05).timeout
+		if tier_shown < tier:
+			await _sobe_raridade()
 	# encolhe e segura: o silêncio antes do estouro
 	_set_frame(4.0)
 	Sfx.play("charge", 1.5, -4.0)
@@ -304,8 +324,47 @@ func _open_lid() -> void:
 	_burst()
 
 
+## O baú brilha, treme e troca de material: madeira → ferro → ouro → lendário.
+func _sobe_raridade() -> void:
+	tier_shown += 1
+	var col: Color = TIER_COLORS[tier_shown]
+	var c := Vector2(450, _floor() - 230)
+	tint_to = col
+	shake = maxf(shake, 1.0 + 0.3 * tier_shown)
+	sq = 0.3
+	_set_frame(frame)
+	var fl := ColorRect.new()
+	fl.color = Color(col, 0.5 if GameData.settings.flashes else 0.15)
+	fl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	fl.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	root.add_child(fl)
+	var tf := create_tween()
+	tf.tween_property(fl, "color:a", 0.0, 0.25)
+	tf.tween_callback(fl.queue_free)
+	fx.glow_flash(c, col, 380, 0.35)
+	fx.ring(c, col.lightened(0.3), 420, 22, 0.45)
+	fx.sparkles(c, col.lightened(0.4), 24, 220, 0.9)
+	fx.sparks(c, col, 22, 1100, 0.45, Vector2(0, -1), 1.4)
+	Vibra.ev("chest")
+	Sfx.play("upgrade", 0.9 + 0.15 * tier_shown)
+	Sfx.play("star", 1.0 + 0.2 * tier_shown, -2.0)
+	if tier_lbl == null:
+		tier_lbl = UiKit.label("", 52, col, 10, HORIZONTAL_ALIGNMENT_CENTER, true)
+		tier_lbl.position = Vector2(0, _floor() - 620)
+		tier_lbl.size = Vector2(900, 80)
+		root.add_child(tier_lbl)
+	tier_lbl.text = tr(TIER_NAMES[tier_shown]) + "!"
+	tier_lbl.add_theme_color_override("font_color", col)
+	tier_lbl.pivot_offset = tier_lbl.size * 0.5
+	tier_lbl.scale = Vector2(1.6, 1.6)
+	var tw := tier_lbl.create_tween()
+	tw.tween_property(tier_lbl, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	await get_tree().create_timer(0.55).timeout
+
+
 func _burst() -> void:
 	var c := Vector2(450, _floor() - 270)
+	tint_to = TIER_COLORS[tier]
 	shake = 1.7
 	sq = 0.36
 	sq_v = 0.0

@@ -5,8 +5,9 @@ const UiKit = preload("res://scripts/ui_kit.gd")
 
 signal data_changed
 
-const KIND_COLORS := [Color("e5484d"), Color("3b8cf2"), Color("43c159"), Color("a56ef0"), Color("f2c037")]
-const KIND_NAMES := ["Flecha", "Escudo", "Erva", "Pena", "Moeda"]
+const KIND_COLORS := [Color("e5484d"), Color("3b8cf2"), Color("43c159"), Color("a56ef0"), Color("f2c037"), Color("cf8a45")]
+const KIND_NAMES := ["Flecha", "Escudo", "Erva", "Pena", "Moeda", "Pata"]
+const PATA := 5
 const COLLECT := 9
 
 # cat: "raw" (cai de inimigos/fases), "craft" (feito na Oficina), "booster" (consumível de começo de fase)
@@ -22,6 +23,14 @@ const MATERIALS := {
 	"mel": {"name": "Mel de Barranco", "color": Color("ffb21a"), "cat": "raw"},
 	"erva_lua": {"name": "Erva-lua", "color": Color("bcd8ff"), "cat": "raw"},
 	"concha": {"name": "Concha", "color": Color("ff9fa8"), "cat": "raw"},
+	# Ato 2
+	"chifre": {"name": "Chifre", "color": Color("e8d6b0"), "cat": "raw"},
+	"seda": {"name": "Seda de Aranha", "color": Color("eef3ff"), "cat": "raw"},
+	"fungo": {"name": "Fungo Brilhante", "color": Color("9be36a"), "cat": "raw"},
+	"brasa": {"name": "Brasa Viva", "color": Color("ff7a2a"), "cat": "raw"},
+	"cristal": {"name": "Cristal do Eco", "color": Color("7fe0ff"), "cat": "raw"},
+	"gelo_eterno": {"name": "Gelo Eterno", "color": Color("bfe8ff"), "cat": "raw"},
+	"pena_aguia": {"name": "Pena de Águia", "color": Color("c8a070"), "cat": "raw"},
 	"corda": {"name": "Corda Trançada", "color": Color("c8a064"), "cat": "craft"},
 	"corda_ref": {"name": "Corda Reforçada", "color": Color("a8794a"), "cat": "craft"},
 	"couro_cur": {"name": "Couro Curtido", "color": Color("7a4526"), "cat": "craft"},
@@ -32,7 +41,9 @@ const MATERIALS := {
 	"b_capa": {"name": "Capa de Lã", "color": Color("8fc0ff"), "cat": "booster", "desc": "Começa a fase com 30 de escudo."},
 	"b_isca": {"name": "Isca de Fumaça", "color": Color("b9b2c8"), "cat": "booster", "desc": "O 1º inimigo ataca 2 turnos mais tarde."},
 }
-const MATERIAL_ORDER := ["palha", "pelagem", "penas", "couro", "bolota", "presa", "la", "ferro", "mel", "erva_lua", "concha"]
+const MATERIAL_ORDER := ["palha", "pelagem", "penas", "couro", "bolota", "presa", "la", "ferro", "mel", "erva_lua", "concha", "chifre", "seda", "fungo", "brasa", "cristal", "gelo_eterno", "pena_aguia"]
+## Essência de cada elemento da árvore de habilidades.
+const ESSENCIA := {"fogo": "brasa", "gelo": "gelo_eterno", "veneno": "fungo", "raio": "cristal"}
 const CRAFT_ORDER := ["corda", "corda_ref", "couro_cur", "manta", "corda_arq"]
 const BOOSTER_ORDER := ["b_perf", "b_cha", "b_capa", "b_isca"]
 
@@ -41,7 +52,7 @@ const BOOSTER_ORDER := ["b_perf", "b_cha", "b_capa", "b_isca"]
 # ability: "" (nenhuma), "esquiva", "rouba", "investida", "uivo", "fases" — ver scripts/battle_hooks.gd.
 const ENEMIES := {
 	"alvo": {"name": "Alvo de Palha", "hp": 90, "atk": 0, "every": 0, "drop": "palha", "drop_n": 1, "look": "alvo", "ability": ""},
-	"alvo_movel": {"name": "Alvo de Balanço", "hp": 125, "atk": 0, "every": 0, "drop": "palha", "drop_n": 2, "look": "alvo2", "ability": ""},
+	"alvo_movel": {"name": "Alvo de Balanço", "hp": 125, "atk": 0, "every": 0, "drop": "palha", "drop_n": 2, "look": "alvo2", "ability": "guarda"},
 	"coelho": {"name": "Coelho Arisco", "hp": 144, "atk": 11, "every": 3, "drop": "pelagem", "drop_n": 2, "look": "coelho", "ability": ""},
 	"raposa": {"name": "Raposa Ladina", "hp": 180, "atk": 14, "every": 3, "drop": "pelagem", "drop_n": 3, "look": "raposa", "ability": "esquiva"},
 	"corvo": {"name": "Corvo Ladrão", "hp": 150, "atk": 10, "every": 2, "drop": "penas", "drop_n": 2, "look": "corvo", "ability": "rouba"},
@@ -69,6 +80,46 @@ const ENEMIES := {
 	"caranguejo": {"name": "Caranguejo", "hp": 350, "atk": 25, "every": 3, "drop": "concha", "drop_n": 3, "look": "caranguejo", "ability": "guarda"},
 	"pirata": {"name": "Pirata", "hp": 375, "atk": 28, "every": 3, "drop": "concha", "drop_n": 4, "look": "pirata", "ability": "perfura"},
 	"sombra": {"name": "A Sombra", "hp": 730, "atk": 12, "every": 3, "drop": "concha", "drop_n": 6, "look": "sombra", "boss": true, "ability": ""},
+	# ---- Ato 2. fraco/resiste: elemento da árvore que causa +25% / -25%
+	# Planície dos Ventos
+	"lebre": {"name": "Lebre-do-Campo", "hp": 290, "atk": 20, "every": 2, "drop": "pelagem", "drop_n": 3, "look": "lebre", "ability": "esquiva", "fraco": "gelo"},
+	"gaviao": {"name": "Gavião", "hp": 330, "atk": 30, "every": 3, "drop": "pena_aguia", "drop_n": 2, "look": "gaviao", "ability": "mergulho", "fraco": "raio"},
+	"auroque": {"name": "Auroque", "hp": 460, "atk": 40, "every": 4, "drop": "chifre", "drop_n": 2, "look": "auroque", "ability": "investida", "fraco": "veneno", "resiste": "fogo"},
+	"auroque_branco": {"name": "Auroque Branco", "hp": 1000, "atk": 31, "every": 3, "drop": "chifre", "drop_n": 8, "look": "auroque_branco", "boss": true, "ability": "fases", "fraco": "veneno", "resiste": "gelo"},
+	# Caverna do Eco: boca
+	"morcego": {"name": "Morcego", "hp": 270, "atk": 20, "every": 2, "drop": "couro", "drop_n": 3, "look": "morcego", "ability": "voo", "fraco": "raio"},
+	"texugo": {"name": "Texugo", "hp": 380, "atk": 31, "every": 3, "drop": "pelagem", "drop_n": 4, "look": "texugo", "ability": "cava", "fraco": "veneno"},
+	"aranha": {"name": "Aranha-Tecelã", "hp": 320, "atk": 31, "every": 3, "drop": "seda", "drop_n": 3, "look": "aranha", "ability": "rede", "fraco": "fogo", "resiste": "veneno"},
+	"urso_caverna": {"name": "Urso-das-Cavernas", "hp": 900, "atk": 38, "every": 4, "drop": "pelagem", "drop_n": 8, "look": "urso_caverna", "boss": true, "ability": "furia", "fraco": "veneno", "resiste": "gelo"},
+	# Caverna: penumbra
+	"grilo": {"name": "Grilo-Cavernícola", "hp": 280, "atk": 19, "every": 2, "drop": "fungo", "drop_n": 2, "look": "grilo", "ability": "salto", "fraco": "veneno"},
+	"centopeia": {"name": "Centopeia", "hp": 380, "atk": 31, "every": 3, "drop": "fungo", "drop_n": 3, "look": "centopeia", "ability": "veneno", "fraco": "raio", "resiste": "veneno"},
+	# Caverna: zona escura
+	"salamandra": {"name": "Salamandra-Cega", "hp": 360, "atk": 31, "every": 3, "drop": "brasa", "drop_n": 3, "look": "salamandra", "ability": "regenera", "fraco": "gelo", "resiste": "fogo"},
+	"aranha_albina": {"name": "Aranha-Albina", "hp": 350, "atk": 32, "every": 3, "drop": "seda", "drop_n": 4, "look": "aranha_albina", "ability": "rede", "fraco": "fogo", "resiste": "veneno"},
+	"escorpiao": {"name": "Escorpião-das-Cavernas", "hp": 400, "atk": 32, "every": 3, "drop": "cristal", "drop_n": 3, "look": "escorpiao", "ability": "veneno", "fraco": "gelo", "resiste": "veneno"},
+	"teodor": {"name": "Teodor, o Vigia Esquecido", "hp": 1000, "atk": 33, "every": 3, "drop": "cristal", "drop_n": 10, "look": "teodor", "boss": true, "ability": "guarda", "fraco": "fogo", "resiste": "gelo"},
+	# O caminho de volta: servos da Sombra
+	"lobo_geada": {"name": "Lobo de Geada", "hp": 330, "atk": 32, "every": 3, "drop": "gelo_eterno", "drop_n": 2, "look": "lobo_geada", "ability": "uivo", "fraco": "fogo", "resiste": "gelo"},
+	"corvo_geada": {"name": "Corvo de Geada", "hp": 280, "atk": 21, "every": 2, "drop": "gelo_eterno", "drop_n": 2, "look": "corvo_geada", "ability": "rouba", "fraco": "fogo", "resiste": "gelo"},
+	"espectro": {"name": "Espectro de Geada", "hp": 380, "atk": 32, "every": 3, "drop": "gelo_eterno", "drop_n": 3, "look": "espectro", "ability": "espectral", "fraco": "fogo", "resiste": "gelo"},
+	"bram": {"name": "O Capa Cinzenta", "hp": 1100, "atk": 32, "every": 3, "drop": "ferro", "drop_n": 10, "look": "bram", "boss": true, "ability": "esquiva", "fraco": "raio"},
+	# Litoral do Farol
+	"moreia": {"name": "Moreia", "hp": 360, "atk": 32, "every": 3, "drop": "concha", "drop_n": 4, "look": "moreia", "ability": "perfura", "fraco": "raio"},
+	"polvo": {"name": "Polvo", "hp": 400, "atk": 32, "every": 3, "drop": "concha", "drop_n": 4, "look": "polvo", "ability": "tinta", "fraco": "raio", "resiste": "gelo"},
+	"polvo_gigante": {"name": "Polvo Gigante", "hp": 1150, "atk": 33, "every": 3, "drop": "concha", "drop_n": 12, "look": "polvo_gigante", "boss": true, "ability": "tinta", "fraco": "raio", "resiste": "gelo"},
+	# Serra Branca
+	"lince": {"name": "Lince", "hp": 400, "atk": 33, "every": 3, "drop": "pelagem", "drop_n": 4, "look": "lince", "ability": "esquiva", "fraco": "veneno"},
+	"cervo": {"name": "Cervo", "hp": 420, "atk": 42, "every": 4, "drop": "chifre", "drop_n": 3, "look": "cervo", "ability": "investida", "fraco": "raio"},
+	"cabra": {"name": "Cabra-Montesa", "hp": 400, "atk": 33, "every": 3, "drop": "chifre", "drop_n": 3, "look": "cabra", "ability": "investida", "fraco": "veneno"},
+	"marmota": {"name": "Marmota", "hp": 320, "atk": 22, "every": 2, "drop": "pelagem", "drop_n": 4, "look": "marmota", "ability": "cava", "fraco": "gelo"},
+	"aguia": {"name": "Águia", "hp": 400, "atk": 33, "every": 3, "drop": "pena_aguia", "drop_n": 3, "look": "aguia", "ability": "mergulho", "fraco": "raio", "resiste": "veneno"},
+	"aguia_real": {"name": "Águia-Real das Neves", "hp": 1200, "atk": 34, "every": 3, "drop": "pena_aguia", "drop_n": 12, "look": "aguia_real", "boss": true, "ability": "fases", "fraco": "raio", "resiste": "gelo"},
+	"abutre": {"name": "Abutre-Barbudo", "hp": 330, "atk": 22, "every": 2, "drop": "pena_aguia", "drop_n": 3, "look": "abutre", "ability": "rouba", "fraco": "fogo"},
+	"leopardo": {"name": "Leopardo-das-Neves", "hp": 400, "atk": 33, "every": 3, "drop": "pelagem", "drop_n": 5, "look": "leopardo", "ability": "esquiva", "fraco": "fogo", "resiste": "gelo"},
+	"dente_frio": {"name": "O Dente-Frio", "hp": 1250, "atk": 35, "every": 3, "drop": "gelo_eterno", "drop_n": 12, "look": "dente_frio", "boss": true, "ability": "fases", "fraco": "fogo", "resiste": "gelo"},
+	"eco_sombra": {"name": "Eco da Sombra", "hp": 420, "atk": 33, "every": 3, "drop": "gelo_eterno", "drop_n": 4, "look": "eco_sombra", "ability": "espectral", "fraco": "fogo", "resiste": "gelo"},
+	"sombra_final": {"name": "A Sombra", "hp": 1450, "atk": 33, "every": 3, "drop": "gelo_eterno", "drop_n": 15, "look": "sombra_alada", "boss": true, "ability": "final"},
 }
 
 # Textos curtos das habilidades (painel da fase e vila).
@@ -83,19 +134,39 @@ const ABILITY_INFO := {
 	"lingua": {"name": "Linguada", "desc": "Cada ataque engole parte da carga do arco."},
 	"furia": {"name": "Fúria", "desc": "Com menos da metade da saúde, ataca mais rápido e mais forte."},
 	"fases": {"name": "Olho-de-Brasa", "desc": "Com menos da metade da saúde, se enfurece: ataca mais rápido e mais forte."},
+	"mergulho": {"name": "Mergulho", "desc": "Desce do céu: o golpe ignora metade do seu escudo."},
+	"voo": {"name": "Voo", "desc": "Voa em zigue-zague: Flechas comuns causam 25% menos. Especiais e poderes, não."},
+	"cava": {"name": "Toca", "desc": "Depois de atacar, se enfia na toca: no turno seguinte as Flechas causam metade."},
+	"salto": {"name": "Salto", "desc": "Pula para longe: o primeiro conjunto de Flechas de cada jogada causa metade."},
+	"veneno": {"name": "Veneno", "desc": "Cada ataque envenena Arch: perde um pouco de saúde a cada jogada, por 3 jogadas."},
+	"regenera": {"name": "Regenera", "desc": "Recupera 4% da saúde a cada jogada sua."},
+	"tinta": {"name": "Tinta", "desc": "Cada ataque espirra tinta: algumas peças ficam escondidas por 2 jogadas."},
+	"espectral": {"name": "Espectral", "desc": "Feito de geada: Flechas comuns causam metade. A Flecha Solar acerta em cheio."},
+	"nevasca": {"name": "Nevasca", "desc": "Cada ataque congela algumas peças."},
+	"final": {"name": "???", "desc": "Ninguém sabe o que ela é."},
 }
 
+## Elementos da árvore de habilidades (fraqueza = +25%, resistência = -25%).
+const ELEMENT_NAMES := {"fogo": "Fogo", "gelo": "Gelo", "veneno": "Veneno", "raio": "Raio"}
+
 # Curva "serrote": por bloco de 10 fases, 7 fáceis, 2 médias e 1 difícil (a única com jogadas máximas).
-const MEDIUM_STAGES := [6, 9, 15, 18, 25, 28, 33, 39, 44, 48]
+const MEDIUM_STAGES := [6, 9, 15, 18, 25, 28, 33, 39, 44, 48, 54, 58, 63, 67, 73, 78, 83, 88, 93, 98]
 const MEDIUM_HP := 1.18
 
 # itens garantidos da fase, além do que os inimigos soltam (100%, com qualquer número de estrelas)
 const STAGE_BONUS := {
 	36: {"erva_lua": 2}, 37: {"mel": 1}, 38: {"erva_lua": 3}, 39: {"erva_lua": 3}, 43: {"mel": 2}, 45: {"erva_lua": 2},
+	# Ato 2: essências dos quatro elementos, garantidas nos lugares de cada uma
+	59: {"cristal": 1}, 62: {"fungo": 2}, 64: {"cristal": 2}, 66: {"brasa": 2}, 68: {"brasa": 1}, 69: {"gelo_eterno": 2},
+	74: {"gelo_eterno": 2}, 84: {"gelo_eterno": 2}, 89: {"pena_aguia": 2}, 94: {"brasa": 2}, 96: {"gelo_eterno": 3},
 }
 
 # Regiões do mapa: última fase de cada uma.
-const REGION_END := [9, 15, 20, 30, 35, 40, 45, 50]
+const REGION_END := [9, 15, 20, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100]
+## Fase liberada a partir da qual cada coisa do Ato 2 existe.
+const ARVORE_AT := 66        # parede de Teodor vencida (65): árvore de habilidades
+const SOLAR_AT := 71         # amuleto (Teodor vencido na 70): Flecha Solar
+const PONTO_99 := 100        # ponto extra da árvore quando a 99 é vencida
 const ALCOR_AT := 36          # fase liberada que abre a cidade
 
 # [inimigos, tamanho do tabuleiro, nº de tipos, gelo, bolotas, jogadas máximas (0 = sem limite), nome,
@@ -156,27 +227,92 @@ const STAGE_TABLE := [
 	[["pirata", "pirata"], 8, 5, 0, 0, 0, "Naufrágio"],
 	[["caranguejo", "pirata"], 8, 5, 6, 0, 0, "O Farol Apagado", {"tochas": 4}],
 	[["sombra"], 8, 5, 0, 0, 40, "A Sombra"],
+	# ======== Ato 2 ========
+	# Planície dos Ventos
+	[["lebre", "lebre"], 8, 5, 0, 0, 0, "Planície dos Ventos"],
+	[["gaviao"], 8, 5, 0, 4, 0, "Sombra no Capim"],
+	[["lebre", "gaviao"], 8, 5, 0, 0, 0, "Vento Contra"],
+	[["auroque"], 8, 5, 0, 0, 0, "A Manada"],
+	[["auroque_branco"], 8, 5, 0, 0, 38, "O Auroque Branco"],
+	# Caverna do Eco: boca
+	[["morcego", "morcego"], 8, 5, 0, 0, 0, "Boca da Caverna", {"pedras": 4}],
+	[["texugo"], 8, 5, 0, 0, 0, "Toca do Texugo", {"pedras": 5}],
+	[["aranha", "morcego"], 8, 5, 0, 0, 0, "Teias", {"pedras": 4}],
+	[["texugo", "aranha"], 8, 5, 0, 0, 0, "Eco", {"tochas": 3, "escuro": 1}],
+	[["urso_caverna"], 8, 5, 0, 0, 38, "O Urso-das-Cavernas", {"pedras": 4}],
+	# Caverna: penumbra
+	[["grilo", "grilo"], 8, 5, 0, 0, 0, "Penumbra", {"escuro": 1}],
+	[["centopeia"], 8, 5, 0, 0, 0, "Mil Pés", {"escuro": 1, "pedras": 4}],
+	[["grilo", "morcego"], 8, 5, 0, 0, 0, "Colônia", {"escuro": 1}],
+	[["centopeia", "grilo"], 8, 5, 0, 0, 0, "Cristais", {"escuro": 1, "tochas": 3}],
+	[["aranha", "centopeia"], 8, 5, 0, 0, 0, "A Parede de Teodor", {"escuro": 1, "pedras": 3}],
+	# Caverna: zona escura
+	[["salamandra"], 8, 5, 0, 0, 0, "Águas Negras", {"escuro": 2, "tochas": 4}],
+	[["aranha_albina", "salamandra"], 8, 5, 0, 0, 0, "Sem Olhos", {"escuro": 2, "tochas": 4}],
+	[["escorpiao"], 8, 5, 0, 0, 0, "Ferrão no Escuro", {"escuro": 2, "tochas": 3, "pedras": 3}],
+	[["escorpiao", "aranha_albina"], 8, 5, 6, 0, 0, "O Salão Gelado", {"escuro": 2, "tochas": 4}],
+	[["teodor"], 8, 5, 6, 0, 40, "Teodor, o Vigia Esquecido", {"tochas": 4}],
+	# O caminho de volta
+	[["lobo_geada", "corvo_geada"], 8, 5, 5, 0, 0, "A Volta"],
+	[["espectro"], 8, 5, 0, 0, 0, "Vultos no Trigo"],
+	[["corvo_geada", "lobo_geada"], 8, 5, 6, 0, 0, "Caçadores de Geada"],
+	[["espectro", "lobo_geada"], 8, 5, 7, 0, 0, "Estrada Fria"],
+	[["bram"], 8, 5, 0, 0, 38, "O Capa Cinzenta"],
+	# De volta ao Farol
+	[["gaivota", "moreia"], 8, 5, 0, 0, 0, "De Volta ao Mar"],
+	[["polvo"], 8, 5, 0, 0, 0, "Poças da Maré"],
+	[["caranguejo", "polvo"], 8, 5, 0, 5, 0, "Rochas do Farol"],
+	[["pirata", "moreia"], 8, 5, 0, 0, 0, "O Porão", {"tochas": 4}],
+	[["polvo_gigante"], 8, 5, 0, 0, 40, "A Gruta Alagada"],
+	# Serra Branca: bosque de pinheiros
+	[["lince"], 8, 5, 0, 0, 0, "Pé da Serra", {"pedras": 3}],
+	[["cervo", "lobo_geada"], 8, 5, 0, 0, 0, "Pinheiros"],
+	[["lince", "cervo"], 8, 5, 0, 0, 0, "Trilha dos Vigias", {"pedras": 4}],
+	[["lobo_geada", "lince"], 8, 5, 6, 0, 0, "Uivos na Neve"],
+	[["cervo", "lince"], 8, 5, 6, 0, 0, "Clareira Branca", {"pedras": 3}],
+	# Serra: campos de altitude
+	[["marmota", "cabra"], 8, 5, 0, 0, 0, "Campos de Altitude"],
+	[["aguia"], 8, 5, 0, 0, 0, "Céu Aberto"],
+	[["cabra", "marmota"], 8, 5, 0, 0, 0, "Pastagem Alta", {"pedras": 4}],
+	[["aguia", "cabra"], 8, 5, 0, 5, 0, "O Ninho"],
+	[["aguia_real"], 8, 5, 4, 0, 40, "A Águia-Real das Neves"],
+	# Serra: encosta de pedra solta
+	[["abutre", "leopardo"], 8, 5, 0, 0, 0, "Pedra Solta", {"pedras": 5}],
+	[["leopardo"], 8, 5, 6, 0, 0, "Pegadas de Gato"],
+	[["abutre", "cabra"], 8, 5, 0, 0, 0, "Desfiladeiro do Vento", {"pedras": 5}],
+	[["leopardo", "espectro"], 8, 5, 7, 0, 0, "Garras e Gelo", {"pedras": 3}],
+	[["dente_frio"], 8, 5, 8, 0, 42, "O Dente-Frio"],
+	# Serra: geleira e cume
+	[["espectro", "lobo_geada"], 8, 5, 8, 0, 0, "Geleira", {"nevasca": 1}],
+	[["eco_sombra"], 8, 5, 6, 0, 0, "O Eco"],
+	[["espectro", "eco_sombra"], 8, 5, 8, 0, 0, "Vozes no Gelo", {"nevasca": 1}],
+	[["eco_sombra", "espectro"], 8, 5, 8, 0, 0, "O Trono de Gelo", {"nevasca": 1}],
+	[["sombra_final"], 8, 5, 0, 0, 0, "A Sombra"],
 ]
 
 # tiers: material pedido a cada faixa de 3 níveis. Os itens feitos na Oficina (cat "craft")
 # reaproveitam materiais antigos: palha → corda → corda reforçada → corda de arqueiro.
 const UPGRADES := [
-	{"id": "arco", "name": "Arco de Teixo", "desc": "Cada Flecha causa +15% de dano.", "icon": 0, "max": 10, "base": 30, "tiers": ["palha", "corda", "corda_ref", "corda_arq"]},
-	{"id": "escudo", "name": "Escudo de Couro", "desc": "Cada Escudo bloqueia +20%.", "icon": 1, "max": 10, "base": 28, "tiers": ["palha", "pelagem", "couro_cur", "presa"]},
-	{"id": "ervas", "name": "Bolsa de Ervas", "desc": "Cada Erva cura +20%.", "icon": 2, "max": 10, "base": 26, "tiers": ["palha", "pelagem", "bolota", "manta"]},
-	{"id": "vigor", "name": "Gibão de Vigia", "desc": "+12 de saúde máxima.", "icon": 5, "max": 10, "base": 45, "tiers": ["pelagem", "couro", "manta", "presa"]},
-	{"id": "aljava", "name": "Aljava Encantada", "desc": "Disparo Certeiro: carga +6% e dano +12%.", "icon": 3, "max": 10, "base": 40, "tiers": ["palha", "penas", "couro_cur", "corda_arq"]},
-	{"id": "pontas", "name": "Pontas Afiadas", "desc": "Peças de especiais e combos valem +12%.", "icon": 6, "max": 10, "base": 50, "tiers": ["pelagem", "bolota", "penas", "presa"]},
+	{"id": "arco", "name": "Arco de Teixo", "desc": "Cada Flecha causa +15% de dano.", "icon": 0, "max": 15, "base": 30, "tiers": ["palha", "corda", "corda_ref", "corda_arq"]},
+	{"id": "escudo", "name": "Escudo de Couro", "desc": "Cada Escudo bloqueia +20%.", "icon": 1, "max": 15, "base": 28, "tiers": ["palha", "pelagem", "couro_cur", "presa"]},
+	{"id": "ervas", "name": "Bolsa de Ervas", "desc": "Cada Erva cura +20%.", "icon": 2, "max": 15, "base": 26, "tiers": ["palha", "pelagem", "bolota", "manta"]},
+	{"id": "vigor", "name": "Gibão de Vigia", "desc": "+12 de saúde máxima.", "icon": 5, "max": 15, "base": 45, "tiers": ["pelagem", "couro", "manta", "presa"]},
+	{"id": "aljava", "name": "Aljava Encantada", "desc": "Disparo Certeiro: carga +6% e dano +12%.", "icon": 3, "max": 15, "base": 40, "tiers": ["palha", "penas", "couro_cur", "corda_arq"]},
+	{"id": "pontas", "name": "Pontas Afiadas", "desc": "Peças de especiais e combos valem +12%.", "icon": 6, "max": 15, "base": 50, "tiers": ["pelagem", "bolota", "penas", "presa"]},
 ]
 
 # A Vila ensina cada peça até o nível 5; os treinadores de Alcor levam até o 10.
 const VILA_MAX := 5
+const VILA_TETO := 7        # 0.12: Pedravale ensina até o 7 (com ferro), Alcor segue depois
+## Quanto cada lugar ensina, pela fase liberada (a espera entre a Vila e Alcor ficou curta).
+const UPG_CAPS := [[1, 5], [21, 6], [28, 7], [36, 10], [56, 12], [71, 15]]
 # Nível de Arch: 100 de experiência por nível. A Vila forma até o 30; Alcor, até o 50.
 const XP_LEVEL := 100
 const XP_WIN := 100          # primeira vitória na fase
 const XP_AGAIN := 25         # fase repetida
 const LEVEL_CAP_VILA := 30
 const LEVEL_CAP := 50
+const LEVEL_CAP_ATO2 := 100   # a parede de Teodor abre a árvore e o teto vai a 100
 
 # Forja de Brígida (Alcor): arcos e capas. Só um de cada fica em uso.
 const GEAR := [
@@ -186,23 +322,56 @@ const GEAR := [
 	{"id": "capa_musgo", "slot": "capa", "name": "Capa de Musgo", "desc": "Acertar o toque de defesa cura 5% da saúde.", "cost": {"coins": 600, "couro_cur": 2, "erva_lua": 2}},
 	{"id": "capa_cinza", "slot": "capa", "name": "Capa Cinzenta", "desc": "Começa toda fase com 20 de escudo.", "cost": {"coins": 600, "couro_cur": 2, "manta": 2}},
 	{"id": "capa_mar", "slot": "capa", "name": "Capa do Mar", "desc": "Recebe 10% menos de dano.", "cost": {"coins": 1000, "manta": 2, "concha": 8}},
+	{"id": "arco_cristal", "slot": "arco", "name": "Arco de Cristal", "desc": "Efeitos dos elementos +30%.", "cost": {"coins": 2400, "cristal": 10, "seda": 8, "chifre": 6}, "req": 66},
+	{"id": "capa_neve", "slot": "capa", "name": "Capa de Neve", "desc": "Recebe 15% menos de dano de bichos de geada e espectros.", "cost": {"coins": 2600, "gelo_eterno": 12, "pena_aguia": 8, "manta": 3}, "req": 76},
 ]
 
 # O segundo poder, ensinado por Íris em Alcor.
 const POWERS := {
 	"mira": {"name": "Disparo Certeiro", "desc": "Uma flecha de dano máximo.", "icon": "it_b_perf"},
 	"corda": {"name": "Flecha de Corda", "desc": "60% do dano, mas prende o inimigo: ele ataca 2 turnos depois e perde a investida.", "icon": "ui_corda"},
+	"solar": {"name": "Flecha Solar", "desc": "A luz do amuleto: 80% do dano, triplo contra espectros e a Sombra. Quebra a guarda e clareia o escuro.", "icon": "ui_solar"},
 }
 
 # O filhote do Lobo Alfa. Cada estágio pede itens e muda o que ele faz nas batalhas difíceis (a cada 10 fases).
+## O lobo entra em todas as lutas depois de curado. Juntar Patas enche a barra dele; cheia, toque no botão
+## do lobo e ele morde (dano = dmg x Disparo Certeiro).
 const PET := [
-	{"name": "Filhote", "look": "filhote", "scale": 0.92, "every": 3, "dmg": 0.35, "desc": "Morde o inimigo a cada 3 turnos.",
+	{"name": "Filhote", "look": "filhote", "scale": 0.92, "every": 3, "dmg": 0.55, "desc": "Junte Patas e ele morde o inimigo.",
 		"cost": {"coins": 500, "erva_lua": 8, "mel": 4}},
-	{"name": "Lobo Jovem", "look": "lobinho", "scale": 0.86, "every": 3, "dmg": 0.55, "desc": "Morde mais forte e assusta: o inimigo ataca 1 turno depois.",
+	{"name": "Lobo Jovem", "look": "lobinho", "scale": 0.86, "every": 3, "dmg": 0.8, "desc": "Morde mais forte e assusta: o inimigo ataca 1 turno depois.",
 		"cost": {"coins": 900, "presa": 10, "mel": 5, "ferro": 6}},
-	{"name": "Lobo Guardião", "look": "lobinho", "scale": 1.06, "every": 2, "dmg": 0.6, "desc": "Morde a cada 2 turnos e, uma vez por fase, salva Arch do golpe final.",
+	{"name": "Lobo Guardião", "look": "lobinho", "scale": 1.06, "every": 2, "dmg": 1.0, "desc": "Morde forte, assusta e, uma vez por fase, salva Arch do golpe final.",
 		"cost": {"coins": 1600, "presa": 16, "erva_lua": 6, "concha": 10}},
 ]
+
+## Árvore de habilidades (Flechas Elementais): 1 ponto a cada 10 níveis de Arch, +1 na fase 99.
+## Cada grau: 1 ponto + moedas + essência do elemento.
+const TREE_MAX := 4
+const TREE := {
+	"fogo": {"name": "Fogo", "desc": "Conjuntos de Flechas queimam o inimigo: dano a cada jogada.", "cor": Color("ff7a2a")},
+	"gelo": {"name": "Gelo", "desc": "Conjuntos de Flechas acumulam geada; cheia, o inimigo ataca 1 turno depois.", "cor": Color("8fd8ff")},
+	"veneno": {"name": "Veneno", "desc": "Cada jogada com Flechas enfraquece o inimigo: ele recebe mais dano de tudo.", "cor": Color("9be36a")},
+	"raio": {"name": "Raio", "desc": "Combos de x3 ou mais soltam raios; especiais ficam mais fortes.", "cor": Color("ffe85a")},
+}
+const TREE_ORDER := ["fogo", "gelo", "veneno", "raio"]
+const TREE_RESPEC_SECS := 3600
+
+## Combinações raras: o nome só aparece depois de descoberta.
+const SECRETS := {
+	"rosa": {"name": "Rosa dos Ventos", "how": "3 flechas especiais encostadas", "rew": {"coins": 300, "pena_aguia": 2}},
+	"tempestade": {"name": "Tempestade Celeste", "how": "4 ou mais flechas especiais encostadas", "rew": {"coins": 600, "cristal": 3}},
+	"terremoto": {"name": "Terremoto", "how": "3 Explosivas encostadas", "rew": {"coins": 400, "ferro": 4}},
+	"erupcao": {"name": "Erupção", "how": "4 ou mais Explosivas encostadas", "rew": {"coins": 700, "brasa": 3}},
+	"aurora": {"name": "Aurora", "how": "Duas peças de cores juntas", "rew": {"coins": 800, "gelo_eterno": 3}},
+	"chuva": {"name": "Chuva de Flechas", "how": "Peça de cores com uma flecha especial", "rew": {"coins": 350, "b_perf": 2}},
+	"constelacao": {"name": "Constelação", "how": "Peça de cores com uma Explosiva", "rew": {"coins": 450, "b_capa": 2}},
+	"furia": {"name": "Fúria do Vigia", "how": "Flechas especiais e Explosivas, 3 ou mais, encostadas", "rew": {"coins": 500, "presa": 4}},
+}
+const SECRET_ORDER := ["rosa", "tempestade", "terremoto", "erupcao", "chuva", "constelacao", "furia", "aurora"]
+
+## Recompensa diária: um calendário de 7 dias que avança a cada dia em que o jogador entra (não zera).
+const DAILY_AT := 4          # aparece a partir da fase liberada 4
 
 const Historia = preload("res://scripts/historia.gd")
 const STORY := Historia.STORY
@@ -247,6 +416,12 @@ var pet := 0                  # 0 = ainda ferido; 1..3 = estágio do lobo
 var gear := {}                # peças feitas na Forja: id -> 1
 var gear_on := {"arco": "", "capa": ""}
 var power := "mira"           # poder escolhido para o arco
+var secrets := {}             # combinações raras descobertas: id -> vezes
+var tree := {}                # árvore de habilidades: elemento -> grau (0..4)
+var tree_lock := 0            # hora (unix) em que os pontos voltam depois de refazer a árvore
+var daily_i := 0              # dias de recompensa já pegos (o calendário mostra daily_i % 7)
+var daily_last := ""          # data da última recompensa diária
+var chest_pity := 0           # baús seguidos sem ouro (o 10º é ouro garantido)
 # medição da dificuldade: só neste aparelho; o jogador manda junto com a opinião, se quiser
 var tally := {}               # fase -> [vitórias, derrotas, desistências, segundos jogados]
 var days := 0                 # dias diferentes em que jogou
@@ -300,6 +475,7 @@ func _build_stages() -> void:
 		var extra: Dictionary = r[7] if r.size() > 7 else {}
 		stages.append({
 			"tochas": int(extra.get("tochas", 0)), "cipos": int(extra.get("cipos", 0)),
+			"pedras": int(extra.get("pedras", 0)), "escuro": int(extra.get("escuro", 0)), "nevasca": int(extra.get("nevasca", 0)),
 			"n": i + 1, "enemies": r[0], "size": r[1], "kinds": kinds, "ice": r[3],
 			"collect": r[4], "moves": r[5], "hard": int(r[5]) > 0, "title": r[6],
 			"medium": MEDIUM_STAGES.has(i + 1),
@@ -308,6 +484,14 @@ func _build_stages() -> void:
 
 func stage(n: int) -> Dictionary:
 	return stages[clampi(n, 1, stages.size()) - 1]
+
+
+## Tipos de peça da luta: com o lobo junto, entra a Pata.
+func stage_kinds(n: int) -> Array:
+	var k: Array = (stage(n)["kinds"] as Array).duplicate()
+	if pet_fights(n) and not k.has(PATA):
+		k.append(PATA)
+	return k
 
 
 ## Falas de uma chave da história (com a troca de quem ainda não curou o lobo).
@@ -328,7 +512,7 @@ func region_of(n: int) -> int:
 ## Vida dos inimigos ao longo da campanha. Na estrada (21 a 35) a curva quase para, porque as peças
 ## só voltam a melhorar em Alcor; depois ela retoma.
 func hp_curve(n: int) -> float:
-	var k := 0.03 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 15) + 0.045 * maxi(0, n - 35)
+	var k := 0.03 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 15) + 0.045 * clampi(n - 35, 0, 15) + 0.035 * clampi(n - 50, 0, 20) + 0.05 * maxi(0, n - 70)
 	return 1.0 + k
 
 
@@ -337,7 +521,7 @@ func enemy_stats(id: String, n: int) -> Dictionary:
 	e["id"] = id
 	var hp_mult := MEDIUM_HP if MEDIUM_STAGES.has(n) else 1.0
 	e["hp"] = roundf(float(e.hp) * hp_curve(n) * hp_mult)
-	e["atk"] = roundf(float(e.atk) * (1.0 + 0.02 * (mini(n, 20) - 1) + 0.012 * maxi(0, n - 20)))
+	e["atk"] = roundf(float(e.atk) * (1.0 + 0.02 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 30) + 0.005 * maxi(0, n - 50)) * (1.0 if n <= 50 else (0.86 if n <= 70 else 0.93)))
 	e["hp_cur"] = e.hp
 	# estado da habilidade (por inimigo, zera a cada novo inimigo)
 	e["ab_n"] = 0
@@ -507,12 +691,26 @@ func upgrade_cost(u: Dictionary) -> Dictionary:
 		if lvl >= 8:
 			c["concha"] = 2 + (lvl - 8) * 2
 			c.erase(tiers[t - 1])
+		if lvl >= 10:
+			c.erase("concha")
+			c["ferro"] = 4 + (lvl - 10) * 2
+			# do 11 em diante, materiais do Ato 2 na ordem em que aparecem (caverna, volta, serra)
+			c[["seda", "fungo", "gelo_eterno", "chifre", "pena_aguia"][mini(lvl - 10, 4)]] = 3 + (lvl - 10) * 2
 	return c
 
 
 ## Até que nível a peça pode subir agora (a Vila para no 5; em Alcor vai até o 10).
 func upg_cap() -> int:
-	return 10 if alcor() else VILA_MAX
+	var cap := VILA_MAX
+	for r in UPG_CAPS:
+		if unlocked >= int(r[0]) or act_done:
+			cap = int(r[1])
+	return cap
+
+
+## Até onde a Vila ensina agora (nunca acima do teto das fases).
+func vila_teto() -> int:
+	return mini(upg_cap(), VILA_TETO)
 
 
 func alcor() -> bool:
@@ -585,6 +783,8 @@ func build_stars() -> int:
 # ---------- nível de Arch ----------
 
 func level_cap() -> int:
+	if unlocked >= ARVORE_AT:
+		return LEVEL_CAP_ATO2
 	return LEVEL_CAP if alcor() else LEVEL_CAP_VILA
 
 
@@ -637,7 +837,18 @@ func wear(id: String) -> void:
 
 
 func power_id() -> String:
+	if power == "solar" and unlocked < SOLAR_AT:
+		return "mira"
 	return power if unlocked >= 37 and POWERS.has(power) else "mira"
+
+
+func powers_open() -> Array:
+	var out := ["mira"]
+	if unlocked >= 37:
+		out.append("corda")
+	if unlocked >= SOLAR_AT:
+		out.append("solar")
+	return out
 
 
 ## Próximo estágio do lobo (vazio = já é Guardião).
@@ -656,9 +867,9 @@ func pet_up() -> bool:
 	return true
 
 
-## O lobo só entra nas batalhas difíceis, a cada 10 fases (menos contra o próprio pai).
+## Curado, o lobo entra em todas as lutas (menos contra o próprio pai, na 20).
 func pet_fights(n: int) -> bool:
-	return pet > 0 and n % 10 == 0 and n != 20
+	return pet > 0 and n != 20
 
 
 func _pay(cost: Dictionary) -> void:
@@ -691,7 +902,142 @@ func start_meter() -> float:
 	return 0.3 if bld("torre") >= 1 else 0.0
 
 func special_mult() -> float:
-	return 1.0 + 0.12 * upg("pontas") + (0.2 if wears("arco_longo") else 0.0)
+	return 1.0 + 0.12 * upg("pontas") + (0.2 if wears("arco_longo") else 0.0) + 0.05 * tree_rank("raio")
+
+
+## Carga da barra do lobo por Pata (a barra enche em ~16 Patas).
+func paw_charge() -> float:
+	return 0.11 * (1.0 + 0.15 * maxi(0, pet - 1))
+
+
+# ---------- árvore de habilidades ----------
+
+func tree_open() -> bool:
+	return unlocked >= ARVORE_AT or act_done
+
+
+func tree_rank(el: String) -> int:
+	return int(tree.get(el, 0))
+
+
+func tree_points() -> int:
+	if not tree_open():
+		return 0
+	return hero_level() / 10 + (1 if (unlocked >= PONTO_99 or stage_stars(99) > 0) else 0)
+
+
+func tree_spent() -> int:
+	var n := 0
+	for el in TREE_ORDER:
+		n += tree_rank(el)
+	return n
+
+
+func tree_free() -> int:
+	if tree_lock > _now():
+		return 0
+	return maxi(0, tree_points() - tree_spent())
+
+
+func tree_cost(el: String) -> Dictionary:
+	var r := tree_rank(el)
+	return {"coins": 600 + 450 * r, ESSENCIA[el]: 3 + 3 * r}
+
+
+func tree_up(el: String) -> bool:
+	if not TREE.has(el) or tree_rank(el) >= TREE_MAX or tree_free() <= 0 or not can_afford(tree_cost(el)):
+		return false
+	_pay(tree_cost(el))
+	tree[el] = tree_rank(el) + 1
+	save_game()
+	data_changed.emit()
+	return true
+
+
+func tree_respec_cost() -> int:
+	return 800 + 250 * tree_spent()
+
+
+## Refazer: devolve os pontos (não as moedas nem as essências), que só voltam depois de 1 hora.
+func tree_respec() -> bool:
+	if tree_spent() == 0 or coins < tree_respec_cost():
+		return false
+	coins -= tree_respec_cost()
+	tree = {}
+	tree_lock = _now() + TREE_RESPEC_SECS
+	save_game()
+	data_changed.emit()
+	return true
+
+
+## Fraqueza (+25%) ou resistência (-25%) do inimigo ao elemento.
+static func elem_mult(e: Dictionary, el: String) -> float:
+	if str(e.get("fraco", "")) == el:
+		return 1.25
+	if str(e.get("resiste", "")) == el:
+		return 0.75
+	return 1.0
+
+
+# ---------- combinações raras ----------
+
+## Registra a combinação; devolve a recompensa se for a primeira vez (senão, vazio).
+func secret_found(id: String) -> Dictionary:
+	var first := not secrets.has(id)
+	secrets[id] = int(secrets.get(id, 0)) + 1
+	var rew: Dictionary = {}
+	if first and SECRETS.has(id):
+		rew = SECRETS[id]["rew"]
+		for k in rew:
+			if k == "coins":
+				coins += int(rew[k])
+			else:
+				add_mat(k, int(rew[k]))
+	save_game()
+	return rew
+
+
+# ---------- recompensa diária ----------
+
+func daily_ready() -> bool:
+	return unlocked >= DAILY_AT and daily_last != Time.get_date_string_from_system()
+
+
+## O que o dia i do calendário dá (cresce com o progresso).
+func daily_reward(i: int) -> Dictionary:
+	var dia := i % 7
+	var g := 1.0 + unlocked / 20.0
+	var mat_r := "palha"
+	for m in ["pelagem", "couro", "presa", "ferro", "concha", "chifre", "seda", "gelo_eterno", "pena_aguia"]:
+		for n in range(1, unlocked + 1):
+			if stage_loot(n, 1).has(m):
+				mat_r = m
+				break
+	match dia:
+		0: return {"coins": int(60 * g)}
+		1: return {"b_cha": 1, "coins": int(30 * g)}
+		2: return {mat_r: 3 + unlocked / 15, "coins": int(40 * g)}
+		3: return {"b_perf": 1, "coins": int(50 * g)}
+		4: return {"coins": int(120 * g)}
+		5: return {"b_capa": 1, "b_isca": 1}
+	return {"bau": 1}
+
+
+## Pega a recompensa do dia. "bau" = abre um Baú do Dia (com chance maior de raro).
+func daily_take() -> Dictionary:
+	if not daily_ready():
+		return {}
+	var rew := daily_reward(daily_i)
+	daily_i += 1
+	daily_last = Time.get_date_string_from_system()
+	for k in rew:
+		if k == "coins":
+			coins += int(rew[k])
+		elif k != "bau":
+			add_mat(k, int(rew[k]))
+	save_game()
+	data_changed.emit()
+	return rew
 
 func fx_mult() -> float:
 	return FX_MULT[clampi(int(settings.fx_quality), 0, 3)]
@@ -752,6 +1098,12 @@ func reset_progress(save := true) -> void:
 	tally = {}
 	days = 0
 	day_last = ""
+	secrets = {}
+	tree = {}
+	tree_lock = 0
+	daily_i = 0
+	daily_last = ""
+	chest_pity = 0
 	hp = max_hp()
 	if save:
 		# apagar é apagar: a cópia de segurança vai junto
@@ -808,13 +1160,15 @@ func _read_save(path: String) -> Variant:
 
 func save_game() -> void:
 	var d := {
-		"v": 3, "unlocked": unlocked, "stars": stars, "coins": coins, "mats": mats,
+		"v": 4, "unlocked": unlocked, "stars": stars, "coins": coins, "mats": mats,
 		"upgrades": upgrades, "hp": hp, "seen_story": seen_story, "best_combo": best_combo, "act_done": act_done,
 		"stars_spent": stars_spent, "buildings": buildings, "counters": counters, "quests": quests,
 		"quest_next": quest_next, "chests_opened": chests_opened, "streak": streak, "next_booster": next_booster,
 		"wool": wool, "lives": lives, "lives_t": lives_t, "life_ads": life_ads,
 		"xp": xp, "pet": pet, "gear": gear, "gear_on": gear_on, "power": power,
 		"tally": tally, "days": days, "day_last": day_last,
+		"secrets": secrets, "tree": tree, "tree_lock": tree_lock, "daily_i": daily_i, "daily_last": daily_last,
+		"chest_pity": chest_pity,
 	}
 	_write_safe(JSON.stringify(d))
 
@@ -884,8 +1238,20 @@ func load_game() -> void:
 	power = str(d.get("power", "mira"))
 	if not POWERS.has(power):
 		power = "mira"
+	secrets = _dict(d, "secrets")
+	tree = {}
+	var tr_ = _dict(d, "tree")
+	for el in TREE_ORDER:
+		if tr_.has(el):
+			tree[el] = clampi(int(tr_[el]), 0, TREE_MAX)
+	tree_lock = maxi(0, _num(d, "tree_lock", 0))
+	daily_i = maxi(0, _num(d, "daily_i", 0))
+	daily_last = str(d.get("daily_last", ""))
+	chest_pity = clampi(_num(d, "chest_pity", 0), 0, 99)
 	if _num(d, "v", 1) < 3:
 		_migra_v3()
+	if _num(d, "v", 1) < 4:
+		_migra_v4()
 	hp = clampf(float(d["hp"]) if _is_num(d.get("hp")) else max_hp(), 1.0, max_hp())
 
 
@@ -908,6 +1274,14 @@ func _migra_v3() -> void:
 		while upg(u.id) > int(u.max):
 			upgrades[u.id] = upg(u.id) - 1
 			coins += int(round(float(u.base) * pow(1.42, upg(u.id))))
+
+
+## Saves de antes da 0.12: quem terminou o beta (fase 50) segue para a 51.
+func _migra_v4() -> void:
+	if act_done or stage_stars(50) > 0:
+		act_done = false
+		unlocked = maxi(unlocked, 51)
+		seen_story.erase("w50")
 
 
 func _is_num(v) -> bool:

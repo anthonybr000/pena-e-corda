@@ -2,7 +2,7 @@ extends "res://scripts/village.gd"
 ## Alcor, a segunda cidade: treinadores (peças do nível 5 ao 10), a curandeira Malva (o lobo) e a Forja
 ## de Brígida (arcos e capas). Usa a mesma tela da Vila; a Vila continua com tudo o que tinha.
 
-const ABAS := [["treino", "Treinadores", "c_quartel"], ["cura", "Curandeira", "c_cura"], ["forja", "Forja", "c_forja"]]
+const ABAS := [["treino", "Treinadores", "c_quartel"], ["cura", "Curandeira", "c_cura"], ["forja", "Forja", "c_forja"], ["arvore", "Elementos", "retrato_oren"]]
 const PREDIOS := {"treino": ["c_quartel", 158.0, "Quartel"], "cura": ["c_cura", 450.0, "Casa da Malva"], "forja": ["c_forja", 742.0, "Forja de Brígida"]}
 
 var pet_actor: Node2D
@@ -25,7 +25,12 @@ func _abas() -> Array:
 
 
 func _tab_open(id: String) -> bool:
-	return id != "forja" or Unlocks.has("forja")
+	match id:
+		"forja":
+			return Unlocks.has("forja")
+		"arvore":
+			return GameData.tree_open()
+	return true
 
 
 func _tab_badge(id: String) -> int:
@@ -40,8 +45,13 @@ func _tab_badge(id: String) -> int:
 			c = 1 if not d.is_empty() and GameData.can_afford(d["cost"]) else 0
 		"forja":
 			for g in GameData.GEAR:
-				if not GameData.gear.has(g["id"]) and GameData.can_afford(g["cost"]):
+				if not GameData.gear.has(g["id"]) and GameData.can_afford(g["cost"]) and GameData.unlocked >= int(g.get("req", 0)):
 					c += 1
+		"arvore":
+			if GameData.tree_free() > 0:
+				for el in GameData.TREE_ORDER:
+					if GameData.tree_rank(el) < GameData.TREE_MAX and GameData.can_afford(GameData.tree_cost(el)):
+						c = 1
 	return c
 
 
@@ -63,6 +73,7 @@ func _build_tab(first: bool) -> void:
 				content.add_child(_poderes())
 		"cura": _build_cura(first)
 		"forja": _build_forja(first)
+		"arvore": _build_arvore(first)
 
 
 ## Quem atende no prédio: retrato e uma frase.
@@ -87,7 +98,7 @@ func _poderes() -> Control:
 	v.add_theme_constant_override("separation", 8)
 	p.add_child(v)
 	v.add_child(UiKit.label("Poder do arco", 24, UiKit.GOLD, 4))
-	for id: String in GameData.POWERS:
+	for id: String in GameData.powers_open():
 		var d: Dictionary = GameData.POWERS[id]
 		var on := GameData.power_id() == id
 		var h := HBoxContainer.new()
@@ -146,9 +157,9 @@ func _build_cura(first: bool) -> void:
 	info.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(info)
 	info.add_child(UiKit.label("Filhote ferido" if lv == 0 else str(atual["name"]), 28, UiKit.GOLD, 5))
-	info.add_child(UiKit.wrap(UiKit.label("A geada tomou a pata. Curado, ele luta ao seu lado nas batalhas difíceis." if lv == 0 else str(atual["desc"]), 18, UiKit.CREAM, 3), 500.0))
+	info.add_child(UiKit.wrap(UiKit.label("A geada tomou a pata. Curado, ele luta ao seu lado em todas as fases." if lv == 0 else str(atual["desc"]), 18, UiKit.CREAM, 3), 500.0))
 	if lv > 0:
-		info.add_child(UiKit.wrap(UiKit.label("Ele entra nas batalhas difíceis, a cada 10 fases.", 16, Color("bfe9a0"), 3), 500.0))
+		info.add_child(UiKit.wrap(UiKit.label("Ele luta em todas as fases. Junte Patas e toque no botão dele para morder.", 16, Color("bfe9a0"), 3), 500.0))
 	var nx := GameData.pet_next()
 	if nx.is_empty():
 		v.add_child(UiKit.label("O lobo chegou ao último estágio!", 20, Color("9be3a0"), 3))
@@ -211,7 +222,7 @@ func _build_forja(first: bool) -> void:
 	for s in [["arco", "Arcos"], ["capa", "Capas"]]:
 		content.add_child(UiKit.label("  " + tr(str(s[1])), 24, UiKit.GOLD, 4))
 		for g in GameData.GEAR:
-			if g["slot"] == s[0]:
+			if g["slot"] == s[0] and GameData.unlocked >= int(g.get("req", 0)):
 				var c := _gear_card(g)
 				content.add_child(c)
 				if first:
@@ -257,6 +268,81 @@ func _gear_card(g: Dictionary) -> Control:
 		_refresh())
 	h.add_child(b)
 	return p
+
+
+# ======================= árvore de elementos (Oren) =======================
+
+func _build_arvore(first: bool) -> void:
+	var livre := GameData.tree_free()
+	var trava := GameData.tree_lock - int(Time.get_unix_time_from_system())
+	var fala := "A parede do Teodor ensina quatro flechas. Um ponto a cada 10 níveis: escolha com calma."
+	if trava > 0:
+		fala = tr("Os pontos voltam em %d min. Mão calma.") % int(ceil(trava / 60.0))
+	content.add_child(_fala("retrato_oren", "Mestre Oren", fala))
+	var topo := UiKit.panel(Vector2(CARD_W, 0))
+	content.add_child(topo)
+	var th := HBoxContainer.new()
+	th.add_theme_constant_override("separation", 14)
+	topo.add_child(th)
+	var info := UiKit.label(tr("Pontos: %d livres de %d  (nível %d)") % [livre, GameData.tree_points(), GameData.hero_level()], 22, UiKit.GOLD, 4)
+	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	th.add_child(info)
+	var i := 0
+	for el in GameData.TREE_ORDER:
+		var d: Dictionary = GameData.TREE[el]
+		var r := GameData.tree_rank(el)
+		var p := UiKit.panel(Vector2(CARD_W, 0))
+		content.add_child(p)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 14)
+		p.add_child(h)
+		h.add_child(Art.rect("it_" + str(GameData.ESSENCIA[el]), Vector2(100, 100)))
+		var v := VBoxContainer.new()
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(v)
+		var nome := UiKit.label(tr(str(d["name"])) + "  " + "●".repeat(r) + "○".repeat(GameData.TREE_MAX - r), 23, d["cor"], 4)
+		v.add_child(nome)
+		v.add_child(UiKit.wrap(UiKit.label(str(d["desc"]), 17, UiKit.CREAM, 3), 470.0))
+		if r < GameData.TREE_MAX:
+			v.add_child(_cost_row(GameData.tree_cost(el)))
+		var ok := r < GameData.TREE_MAX and livre > 0 and GameData.can_afford(GameData.tree_cost(el))
+		var b := UiKit.button("Completo" if r >= GameData.TREE_MAX else "Aprender", Vector2(190, 66), ok, 22)
+		b.disabled = not ok
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.pressed.connect(func():
+			if GameData.tree_up(el):
+				Sfx.play("upgrade")
+				var c := p.get_global_rect().get_center()
+				fx.sparks(c, d["cor"], 26, 700, 0.5)
+				fx.ring(c, d["cor"], 220, 12, 0.5)
+			_refresh())
+		h.add_child(b)
+		if first:
+			UiKit.pop_in(p, i * 0.04)
+		i += 1
+	# refazer: caro e demorado
+	var rp := UiKit.panel(Vector2(CARD_W, 0))
+	content.add_child(rp)
+	var rh := HBoxContainer.new()
+	rh.add_theme_constant_override("separation", 14)
+	rp.add_child(rh)
+	var rt := UiKit.wrap(UiKit.label(tr("Refazer a árvore: %d moedas. Os pontos só voltam depois de 1 hora; moedas e essências gastas não voltam.") % GameData.tree_respec_cost(), 17, UiKit.CREAM, 3), 520.0)
+	rt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rh.add_child(rt)
+	var pode := GameData.tree_spent() > 0 and GameData.coins >= GameData.tree_respec_cost()
+	var rb := UiKit.button("Refazer", Vector2(190, 66), false, 22)
+	rb.disabled = not pode
+	# dois toques: o primeiro só pergunta
+	rb.pressed.connect(func():
+		if not rb.has_meta("certeza"):
+			rb.set_meta("certeza", true)
+			rb.text = tr("Confirmar?")
+			UiKit.toast(self, tr("Toque de novo para refazer. Os pontos voltam daqui a 1 hora."), rb.get_global_rect().get_center() + Vector2(0, -80))
+			return
+		if GameData.tree_respec():
+			Sfx.play("thud")
+		_refresh())
+	rh.add_child(rb)
 
 
 # ======================= cena =======================

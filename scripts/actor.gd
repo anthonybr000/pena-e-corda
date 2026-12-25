@@ -27,7 +27,36 @@ const Mola = preload("res://scripts/mola.gd")
 const Cadeia = preload("res://scripts/cadeia.gd")
 const Rig = preload("res://scripts/rig.gd")
 
-var look := "arch"
+## Bichos e gente do Ato 2 usam o esqueleto e os gestos de um parente do Ato 1 (ARQ); as peças vêm da
+## própria pasta (art/pers/<peca>) ou, sem pasta, da do parente (ARTE_DE) com um tom por cima (TOM).
+const ARQ := {
+	"lebre": "coelho", "marmota": "raposa", "texugo": "raposa", "lince": "raposa", "leopardo": "lobo",
+	"dente_frio": "lobo_alfa", "lobo_geada": "lobo", "gaviao": "corvo", "aguia": "corvo", "aguia_real": "corvo",
+	"abutre": "corvo", "morcego": "corvo", "corvo_geada": "corvo", "auroque": "javali_rei", "auroque_branco": "javali_rei",
+	"cervo": "javali", "cabra": "javali", "urso_caverna": "urso", "aranha": "caranguejo", "aranha_albina": "caranguejo",
+	"escorpiao": "caranguejo", "centopeia": "caranguejo", "moreia": "caranguejo", "polvo": "caranguejo",
+	"polvo_gigante": "caranguejo", "grilo": "sapo", "salamandra": "sapo", "espectro": "sombra", "eco_sombra": "sombra",
+	"teodor": "guarda", "bram": "arqueiro",
+}
+const ARTE_DE := {
+	"lobo_geada": "lobo", "corvo_geada": "corvo", "urso_caverna": "urso", "aguia_real": "aguia", "auroque": "auroque_branco",
+	"aranha": "aranha_albina", "polvo_gigante": "polvo", "eco_sombra": "espectro",
+}
+const TOM := {
+	"lobo_geada": Color(0.86, 0.96, 1.12), "corvo_geada": Color(0.82, 0.95, 1.15), "urso_caverna": Color(0.66, 0.62, 0.68),
+	"aguia_real": Color(1.08, 0.9, 0.62), "auroque": Color(0.66, 0.46, 0.34), "aranha": Color(0.5, 0.42, 0.56),
+	"polvo_gigante": Color(0.9, 0.62, 0.78), "eco_sombra": Color(0.5, 0.36, 0.82),
+}
+var peca := "arch"          # pasta das peças em art/pers
+var tom := Color.WHITE
+var look := "arch":
+	set(v):
+		peca = v
+		tom = TOM.get(v, Color.WHITE)
+		look = ARQ.get(v, v)
+		if not Rig.existe(peca):
+			var outra: String = ARTE_DE.get(v, look)
+			peca = outra if Rig.existe(outra) else look
 var t := 0.0
 var pull := 0.0
 var bob_amp := 1.0
@@ -224,9 +253,9 @@ func _ready() -> void:
 
 ## Cadeias de cada personagem (refeitas se alguém trocar `look` depois).
 func _monta() -> void:
-	if _montado == look:
+	if _montado == peca:
 		return
-	_montado = look
+	_montado = peca
 	_c1 = null
 	_c2 = null
 	_c3 = null
@@ -1288,6 +1317,10 @@ func _draw() -> void:
 const ALTURA := {
 	"arch": 213.0, "oren": 240.0, "coelho": 128.0, "raposa": 134.0, "corvo": 176.0, "javali": 126.0,
 	"javali_rei": 136.0, "lobo": 144.0, "lobo_alfa": 158.0, "filhote": 116.0, "alvo": 235.0, "alvo2": 246.0,
+	"lebre": 138.0, "marmota": 108.0, "texugo": 104.0, "lince": 132.0, "leopardo": 138.0, "dente_frio": 176.0,
+	"gaviao": 168.0, "aguia": 184.0, "abutre": 180.0, "morcego": 150.0, "auroque_branco": 150.0, "cervo": 150.0,
+	"cabra": 132.0, "aranha_albina": 110.0, "escorpiao": 116.0, "centopeia": 96.0, "moreia": 150.0, "polvo": 140.0,
+	"grilo": 104.0, "salamandra": 92.0,
 }
 const K_PADRAO := 0.395     # px do desenho por px do quadro mestre nos personagens sem altura própria
 
@@ -1300,14 +1333,21 @@ var _ar := 0.0              # 0 no chão, 1 no ar
 ## Cadeias no compasso das peças: ângulo de repouso = o do desenho neutro.
 func _monta_rig() -> void:
 	_rig = null
-	if not Rig.existe(look):
-		push_warning("sem peças para " + look + " em art/pers")
+	if not Rig.existe(peca):
+		push_warning("sem peças para " + peca + " em art/pers")
 		return
 	_rig = Rig.new()
-	if not _rig.abre(look):
+	if not _rig.abre(peca):
 		_rig = null
 		return
-	_k = float(ALTURA[look]) / _rig.altura if ALTURA.has(look) else K_PADRAO
+	if ALTURA.has(peca):
+		_k = float(ALTURA[peca]) / _rig.altura
+	elif ALTURA.has(look):
+		_k = float(ALTURA[look]) / _rig.altura
+	else:
+		_k = K_PADRAO
+	if look == "arch":
+		veste_equipamento()
 	match look:
 		"arch":
 			_c1 = _cadeia_de(["capa1", "capa2", "capa3"], 2.9, 0.27, 0.32)
@@ -1319,8 +1359,9 @@ func _monta_rig() -> void:
 			_c1 = _cadeia_de(["orelha_f1", "orelha_f2"], 4.6, 0.2, 0.9)
 			_c2 = _cadeia_de(["orelha_t1", "orelha_t2"], 3.9, 0.2, 0.9)
 			_c3 = _cadeia_de(["rabo"], 5.0, 0.22, 0.5)
-		"cardo", "iris", "sombra", "sombra_alada":
-			_c1 = _cadeia_de(["capa1", "capa2"], 2.6, 0.27, 0.34)
+		"cardo", "iris", "sombra", "sombra_alada", "guarda", "arqueiro":
+			if _rig.tem("capa1") and _rig.tem("capa2"):
+				_c1 = _cadeia_de(["capa1", "capa2"], 2.6, 0.27, 0.34)
 		"raposa", "lobo", "lobo_alfa", "mastim", "lobinho":
 			_c1 = _cadeia_de(["orelha_f"], 5.6, 0.24, 0.7)
 			_c2 = _cadeia_de(["orelha_t"], 4.9, 0.24, 0.7)
@@ -1381,7 +1422,7 @@ func _draw_rig(base: Transform2D, sombra: Vector2, alt: float) -> void:
 	var fr := maxf(frost, 0.5) if look == "lobo_alfa" else frost
 	# pelo quente (laranja, castanho) precisa de azul acima de 1 para esfriar; o cinza só clareia
 	var frio := Color(0.70, 1.05, 1.95) if look in ["raposa", "coelho", "javali", "javali_rei"] else Color(0.86, 1.02, 1.12)
-	var cor := Color.WHITE.lerp(frio, 0.45 * fr)
+	var cor := Color.WHITE.lerp(frio, 0.45 * fr) * tom
 	var m := base * Transform2D(0.0, Vector2(_k, _k), 0.0, Vector2.ZERO)
 	r.desenha(self, m, cor, _antes(m))
 	if fr > 0.05:
@@ -1395,6 +1436,14 @@ func _draw_rig(base: Transform2D, sombra: Vector2, alt: float) -> void:
 		for i in 3:
 			var a := t * 6.0 + TAU * i / 3.0
 			r.apoio(self, "estrela", m * Transform2D(t * 3.0, topo + Vector2(cos(a) * 76.0, sin(a) * 22.0 - 26.0)), Vector2(1, 1) * 40.0 * a_dizzy * (0.8 + 0.2 * sin(a)))
+
+
+## Arch com o arco e a capa da Forja (peças trocadas no próprio atlas).
+func veste_equipamento() -> void:
+	if _rig == null or look != "arch":
+		return
+	_rig.veste(str(GameData.gear_on.get("arco", "")), ["arco_sup", "arco_inf"])
+	_rig.veste(str(GameData.gear_on.get("capa", "")), ["capa1", "capa2", "capa3"])
 
 
 func _familia() -> String:

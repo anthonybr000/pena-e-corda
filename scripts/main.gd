@@ -43,6 +43,8 @@ func _ready() -> void:
 	elif GameData.args.has("shots"):
 		_shots_run()
 	elif GameData.autotest:
+		if GameData.args.has("ato2"):
+			_estado_ato2(int(GameData.args.get("stage", "51")))
 		_auto_buy(int(GameData.args.get("stage", "1")))
 		goto_battle(int(GameData.args.get("stage", "1")))
 	else:
@@ -281,7 +283,7 @@ func show_story(key: String) -> void:
 	add_child(layer)
 	var dlg = Dialog.new()
 	dlg.setup(GameData.story(key))
-	if key in ["w35", "m36", "w50"]:
+	if key in ["w35", "m36", "w50", "m51", "w75", "w100"]:
 		dlg.fundo = "alcor_ceu"
 	layer.add_child(dlg)
 	await dlg.finished
@@ -319,8 +321,48 @@ func _auto_buy(next_stage := 0) -> void:
 		if best != "":
 			GameData.buy_upgrade(best)
 			bought = true
+	# 0.12: o robô também usa a árvore (um ramo de cada vez), a forja do Ato 2 e a Flecha Solar
+	var giro := 0
+	while GameData.tree_free() > 0 and giro < 8:
+		var el: String = GameData.TREE_ORDER[(GameData.tree_spent() + giro) % 4]
+		if not GameData.tree_up(el):
+			giro += 1
+	for g in ["arco_cristal", "capa_neve", "arco_longo", "capa_mar"]:
+		var d: Dictionary = {}
+		for x in GameData.GEAR:
+			if x["id"] == g:
+				d = x
+		if not GameData.gear.has(g) and GameData.unlocked >= int(d.get("req", 0)) and GameData.can_afford(d["cost"]):
+			GameData.forge_gear(g)
+	if GameData.unlocked >= GameData.SOLAR_AT:
+		GameData.power = "solar"
 	if GameData.hp < GameData.max_hp() * 0.45:
 		GameData.rest()
+
+
+## Autoteste do Ato 2 sem jogar as 50 primeiras: um fim de Ato 1 plausível (peças no 10, lobo Guardião).
+func _estado_ato2(n: int) -> void:
+	GameData.reset_progress(false)
+	GameData.autotest = true
+	GameData.unlocked = n
+	for i in range(1, n):
+		GameData.stars[str(i)] = 2
+	GameData.coins = 2500
+	GameData.xp = 49 * GameData.XP_LEVEL + (n - 51) * GameData.XP_WIN
+	GameData.mats = {"palha": 30, "pelagem": 20, "penas": 30, "couro": 16, "presa": 14, "ferro": 20 + (n - 51), "concha": 10, "manta": 3, "couro_cur": 3, "corda_ref": 3, "erva_lua": 8, "mel": 6}
+	# o que as fases do Ato 2 já teriam dado até aqui
+	for par in [["chifre", 53], ["seda", 57], ["fungo", 61], ["brasa", 65], ["cristal", 67], ["gelo_eterno", 71], ["pena_aguia", 51]]:
+		GameData.mats[par[0]] = clampi((n - int(par[1])) * 3, 0, 40)
+	GameData.coins = 2500 + (n - 51) * 160
+	for u in GameData.UPGRADES:
+		GameData.upgrades[u.id] = 10
+	GameData.pet = 3
+	GameData.gear = {"arco_longo": 1, "capa_mar": 1}
+	GameData.gear_on = {"arco": "arco_longo", "capa": "capa_mar"}
+	GameData.buildings = {"estalagem": 3, "oficina": 3, "horta": 3, "curral": 3, "campo": 3, "torre": 3}
+	GameData.hp = GameData.max_hp()
+	for k in GameData.STORY:
+		GameData.seen_story[k] = true
 
 
 func autotest_next(n: int, win: bool) -> void:
@@ -476,6 +518,96 @@ func _shots_010(o: String) -> void:
 				a.defeat(false)
 			await _wait_real(0.3)
 			await _snap("d4_fuga")
+		"desfile2":
+			var Actor = load("res://scripts/actor.gd")
+			current = Node2D.new()
+			add_child(current)
+			fade.color.a = 0.0
+			var fundo := ColorRect.new()
+			fundo.color = Color("7fae72")
+			fundo.size = Vector2(900, 2600)
+			current.add_child(fundo)
+			var lista: Array = Actor.ARQ.keys()
+			var pag := int(q[1]) if q.size() > 1 else 0
+			lista = lista.slice(pag * 16, pag * 16 + 16)
+			var atores := []
+			for i in lista.size():
+				var a = Actor.new()
+				a.look = lista[i]
+				a.position = Vector2(140 + (i % 4) * 205, 250 + (i / 4) * 280)
+				a.scale = Vector2(0.9, 0.9)
+				a.attack_reach = 40.0
+				current.add_child(a)
+				atores.append(a)
+				var l := Label.new()
+				l.text = lista[i]
+				l.position = a.position + Vector2(-80, 10)
+				current.add_child(l)
+			await _wait_real(0.8)
+			await _snap("e%d_parado" % pag)
+			for a in atores:
+				a.play_attack()
+			await _wait_real(0.25)
+			await _snap("e%d_golpe" % pag)
+		"arch":
+			var Actor = load("res://scripts/actor.gd")
+			current = Node2D.new()
+			add_child(current)
+			fade.color.a = 0.0
+			var fundo := ColorRect.new()
+			fundo.color = Color("7fae72")
+			fundo.size = Vector2(900, 2600)
+			current.add_child(fundo)
+			var kits := [["", ""], ["arco_longo", "capa_musgo"], ["arco_leve", "capa_cinza"], ["arco_osso", "capa_mar"], ["arco_cristal", "capa_neve"]]
+			for i in kits.size():
+				GameData.gear_on = {"arco": kits[i][0], "capa": kits[i][1]}
+				var a = Actor.new()
+				a.look = "arch"
+				a.position = Vector2(150 + (i % 3) * 300, 420 + (i / 3) * 460)
+				current.add_child(a)
+			await _wait_real(0.8)
+			await _snap("arch_equip")
+		"fim100":
+			_state_010(100)
+			GameData.pet = 3
+			GameData.power = "solar"
+			GameData.settings.touch_qte = 2
+			goto_battle(100)
+			await _wait_real(3.8)
+			var b = current
+			b.enemy.hp_cur = b.enemy.hp * 0.52
+			b.enemy_bar.set_value(b.enemy.hp_cur, true)
+			GameData.autotest = true
+			for k in 26:
+				await _wait_real(0.9)
+				await _snap("f100_%02d" % k)
+		"mapa2":
+			_state_010(100)
+			GameData.unlocked = 100
+			goto_map({})
+			await _wait_real(1.8)
+			for k in [100, 92, 84, 76, 68, 60, 52]:
+				current._focus(k)
+				await _wait_real(0.3)
+				await _snap("n%03d" % k)
+			current._open_segredos()
+			await _wait_real(0.6)
+			await _snap("n_segredos")
+			current._close_popup()
+			GameData.daily_last = ""
+			current._open_diario()
+			await _wait_real(0.7)
+			await _snap("n_diario")
+		"arvore":
+			_state_010(80)
+			GameData.xp = 79 * GameData.XP_LEVEL
+			GameData.mats["brasa"] = 20
+			GameData.mats["gelo_eterno"] = 20
+			GameData.coins = 9000
+			GameData.tree = {"fogo": 2, "raio": 1}
+			goto_city("arvore")
+			await _wait_real(1.6)
+			await _snap("c_arvore")
 		"mapa":
 			_state_010(int(q[1]) if q.size() > 1 else 41)
 			goto_map({})
