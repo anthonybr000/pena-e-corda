@@ -1,5 +1,12 @@
 # Pena & Corda — versão Godot 0.11 (primeiro teste na Play Store: fases 1 a 50)
 
+## 0.11.1: os primeiros 5 minutos
+- **Mão que ensina** (`battle.gd`, `_mao_demo`; arte `art/mao.png`): nas fases 1 e 2, uma mão arrasta uma flecha vermelha até a vizinha, em loop, até a primeira jogada. `board.demo_move(0)` escolhe a troca que forma a maior linha vermelha.
+- A frase da fase 1 diz como jogar ("Arraste uma peça para a vizinha e junte 3 flechas vermelhas!") e, nas fases 1 e 2, fica na tela até a primeira jogada.
+- Dica automática depois de 3,5 s parado até a fase 5 (antes, 7 s sempre).
+- Corrigido: nas fases 1 e 2 o medidor do arco enchia e aparecia "Disparo Certeiro pronto!" sem o arco estar na tela. Agora o arco só carrega depois de liberado (fase 3).
+- Capturas de um jogador novo do zero: `-- --shots=/pasta --nv=4 --robo` (`shots_nv.gd`; o robô joga devagar e espera a mão).
+
 ## O que há de novo na 0.11.0: preparação para o teste fechado
 - **Vidas:** vencer não gasta; perder ou desistir gasta 1. Na versão de teste (features `teste` e `testefechado`, ou `--beta` no PC) jogar não gasta vida; os corações valem só para a colheita rápida. Regra em `game_data.gd` (`beta`, `can_play`, `pay_loss`).
 - **Progresso protegido:** `_write_safe` grava em `.tmp`, confere e troca; o anterior vira `.bak` depois de 45 s. Se o principal falhar, o jogo abre pela cópia e avisa no mapa. "Apagar progresso" apaga as cópias.

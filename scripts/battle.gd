@@ -233,7 +233,7 @@ func _intro() -> void:
 
 ## Uma frase por fase, só na primeira vez: o jogo ensina uma coisa de cada vez.
 const COACH := {
-	1: "Junte 3 flechas para acertar o alvo!",
+	1: "Arraste uma peça para a vizinha e junte 3 flechas vermelhas!",
 	2: "Junte 4 em linha e veja o que acontece!",
 	3: "Penas roxas carregam o arco. Cheio, toque nele!",
 	4: "O bicho ataca! Escudos bloqueiam e ervas curam.",
@@ -256,10 +256,57 @@ func _coach() -> void:
 	p.position = Vector2(78, board.position.y + board.board_size().y + 34.0 if sem_barra else board.position.y - 128.0)
 	UiKit.pop_in(p)
 	Sfx.play("sparkle", 1.2, -5.0)
+	# nas duas primeiras fases, a frase fica até a primeira jogada e uma mão mostra o movimento
+	var ensina := n <= 2
+	if ensina:
+		_mao_demo()
+		await board.move_done
+		if not is_instance_valid(p):
+			return
 	var tw := p.create_tween()
-	tw.tween_interval(6.0)
+	tw.tween_interval(2.5 if ensina else 6.0)
 	tw.tween_property(p, "modulate:a", 0.0, 0.4)
 	tw.tween_callback(p.queue_free)
+
+
+## Mão que arrasta uma peça até a vizinha, em loop, até a primeira jogada (fases 1 e 2).
+func _mao_demo() -> void:
+	var m: Array = board.demo_move(0)
+	if m.size() < 2:
+		return
+	var a: Vector2 = board.cpos(m[0])
+	var b: Vector2 = board.cpos(m[1])
+	var mao := Sprite2D.new()
+	mao.texture = Art.tex("mao")
+	if mao.texture == null:
+		return
+	mao.centered = false
+	mao.offset = -Vector2(93, 14)   # a ponta do dedo fica no ponto
+	mao.z_index = 60
+	mao.modulate.a = 0.0
+	board.add_child(mao)
+	board.demo_on = true
+	var base := Vector2(0.62, 0.62)
+	var dentro := a + Vector2(6, 10)
+	var tw := mao.create_tween().set_loops()
+	tw.tween_callback(func():
+		mao.position = dentro + Vector2(40, 60)
+		mao.scale = base)
+	tw.tween_property(mao, "modulate:a", 1.0, 0.25)
+	tw.parallel().tween_property(mao, "position", dentro, 0.35).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+	tw.tween_property(mao, "scale", base * 0.88, 0.12)
+	tw.tween_property(mao, "position", b + Vector2(6, 10), 0.55).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	tw.tween_property(mao, "scale", base, 0.12)
+	tw.tween_interval(0.25)
+	tw.tween_property(mao, "modulate:a", 0.0, 0.25)
+	tw.tween_interval(0.5)
+	await board.move_done
+	board.demo_on = false
+	if is_instance_valid(mao):
+		tw.kill()
+		var tf := mao.create_tween()
+		tf.tween_property(mao, "modulate:a", 0.0, 0.15)
+		tf.tween_callback(mao.queue_free)
 
 
 # ---------------- interface ----------------
@@ -666,9 +713,10 @@ func _on_juice(ev: String, level: int, pos: Vector2, dir: Vector2) -> void:
 func _process(delta: float) -> void:
 	if intro_done and not ended:
 		game_time += delta
-	if GameData.autotest and not _demo and intro_done and not ended and not board.busy and not board.locked:
+	var robo := GameData.args.has("robo") and get_tree().root.find_children("*", "CanvasLayer", true, false).filter(func(c): return c.layer >= 30 and c.layer < 100 and c.visible).is_empty()
+	if (GameData.autotest or robo) and not _demo and intro_done and not ended and not board.busy and not board.locked:
 		auto_t += delta
-		if auto_t > 0.2:
+		if auto_t > (1.3 if robo else 0.2) + (3.5 if robo and board.demo_on else 0.0):
 			auto_t = 0.0
 			if skill_btn.ready_to_fire():
 				_on_skill()
@@ -808,6 +856,9 @@ func _land(kind: int, v: float, crit := false) -> void:
 				_agg_text("heal", p + Vector2(0, -34), GameData.hp - before, Color("7dff8f"), 26)
 			Sfx.play("heal", randf_range(0.95, 1.1), -8.0, 0.08)
 		3:
+			if not Unlocks.has("disparo"):
+				_update_ui()
+				return
 			var was_ready: bool = meter >= 0.999
 			meter = minf(1.0, meter + v)
 			fx.sparkles(_ctrl_pos(skill_btn), Color("c9a6ff"), 3, 40)
@@ -1517,7 +1568,7 @@ func _qte_block() -> float:
 # ---------------- habilidade ----------------
 
 func _on_skill() -> void:
-	if ended or board.busy or board.locked or meter < 0.999 or enemy.get("dead", false):
+	if ended or board.busy or board.locked or meter < 0.999 or enemy.get("dead", false) or not Unlocks.has("disparo"):
 		return
 	board.locked = true
 	meter = 0.0

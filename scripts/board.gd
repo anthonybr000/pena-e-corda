@@ -46,6 +46,7 @@ var locked := false
 var combo := 0
 var idle_t := 0.0
 var hint_cells: Array = []
+var demo_on := false   # a mão do tutorial está na tela (a dica automática espera)
 var sel := NONE
 var drag_start := Vector2.ZERO
 var dragging := false
@@ -214,7 +215,8 @@ func _process(delta: float) -> void:
 		idle_t = 0.0
 		return
 	idle_t += delta
-	if bool(GameData.settings.hint) and idle_t > 7.0 and hint_cells.is_empty():
+	# nas primeiras fases a dica vem mais cedo: quem está começando não fica parado sem saber o que fazer
+	if bool(GameData.settings.hint) and idle_t > (3.5 if GameData.unlocked <= 5 else 7.0) and hint_cells.is_empty() and not demo_on:
 		_show_hint()
 
 
@@ -512,6 +514,31 @@ func find_moves() -> Array:
 						score += 6
 					moves.append([a, b, score])
 	return moves
+
+
+## Para a mão do tutorial: a troca que forma a maior linha da peça `kind` (a mais longa primeiro).
+## Sem nenhuma dessas, a melhor troca qualquer.
+func demo_move(kind: int) -> Array:
+	var best := []
+	var best_len := 0
+	for m in find_moves():
+		var a: Vector2i = m[0]
+		var b: Vector2i = m[1]
+		var pa = grid[a.x][a.y]
+		var pb = grid[b.x][b.y]
+		if pa.special != SP_NONE or pb.special != SP_NONE:
+			continue
+		_swap_grid(a, b)
+		for c in [a, b]:
+			var q = grid[c.x][c.y]
+			if q != null and q.kind == kind:
+				var r := _run_len(c.x, c.y)
+				var l := maxi(r.x if r.x >= 3 else 0, r.y if r.y >= 3 else 0)
+				if l > best_len:
+					best_len = l
+					best = [a, b] if c == b else [b, a]
+		_swap_grid(a, b)
+	return best if not best.is_empty() else best_move()
 
 
 func best_move() -> Array:

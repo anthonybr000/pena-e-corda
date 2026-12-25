@@ -792,6 +792,10 @@ func _shots_run() -> void:
 	if GameData.args.has("novo"):
 		await _shots_novo()
 		return
+	if GameData.args.has("nv"):
+		await load("res://scripts/shots_nv.gd").new().run(self)
+		get_tree().quit()
+		return
 	GameData.unlocked = 12
 	for i in range(1, 12):
 		GameData.stars[str(i)] = 1 + (i % 3)

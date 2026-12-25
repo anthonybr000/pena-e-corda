@@ -246,6 +246,10 @@ func _test_old_saves() -> void:
 	var v1 := {"v": 1, "unlocked": 12, "stars": {"1": 3, "2": 2, "3": 3, "4": 1, "5": 3, "6": 2, "7": 3, "8": 3, "9": 2, "10": 1, "11": 2},
 		"coins": 420, "mats": {"palha": 12, "pelagem": 6, "penas": 3, "couro": 2}, "upgrades": {"arco": 2, "vigor": 1},
 		"hp": 61.5, "seen_story": {"m1": true, "m4": true, "m10": true}, "best_combo": 6, "act_done": false}
+	# começa sem cópia nem temporário de rodadas anteriores
+	for p in [".bak", ".tmp"]:
+		if FileAccess.file_exists(GameData.save_path + p):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(GameData.save_path + p))
 	_write_save(JSON.stringify(v1))
 	GameData.load_game()
 	_check(GameData.unlocked == 12 and GameData.coins == 420 and GameData.buildings.is_empty() and GameData.quests.is_empty(), "save v1 carregado (campos novos com padrão)")
