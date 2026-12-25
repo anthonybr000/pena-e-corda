@@ -1,54 +1,74 @@
 # Novidades da 0.13 para a Play Store
 
+Escritas para quem está na **0.11**, a versão que está na loja: juntam a 0.12 e a 0.13. Só citam correções de problemas que a 0.11 já tinha.
+
 Cole tudo no campo **Notas da versão** (o Play Console separa os idiomas pelas marcas). Cada idioma tem menos de 500 caracteres. Se o Console reclamar de um idioma, apague o bloco dele: ele só aceita os idiomas que já estão na sua ficha.
 
 ```text
 <pt-BR>
-• Despertar: vença a fase 100 e libere uma nova forma, com o dobro de dano por 3 jogadas.
-• Cada chefe agora tem um truque só dele, e a Serra Branca ganhou cenários novos.
-• Lobo com mais duas evoluções e árvore de elementos redesenhada.
+De 50 para 100 fases!
+• Explore uma caverna escura, volte ao farol e suba a Serra Branca.
+• 38 inimigos novos. Cada chefe tem um truque só dele.
+• Flecha Solar, árvore de elementos e o Despertar, liberado na fase 100.
+• O lobo ganhou ataque próprio e novas evoluções.
+• Peça de cores, combos secretos, baú surpresa e presente do dia.
 • Loja da Vó Ilda e botão Melhorar tudo.
-• Os 3 poderes têm cenas próprias.
-• Correções: baú, poder em 100% e defesa com 3 e 4 toques.
+• Corrigido: poder em 100% que não disparava e defesa com 3 toques.
+Obrigado por testar!
 </pt-BR>
 <en-US>
-• Awakening: beat level 100 to unlock a new form with double damage for 3 moves.
-• Every boss now has its own trick, and the White Range has new scenery.
-• Two more wolf evolutions and a redrawn element tree.
+From 50 to 100 levels!
+• Explore a dark cave, return to the lighthouse and climb the White Range.
+• 38 new enemies. Every boss has its own trick.
+• Sun Arrow, an element tree and the Awakening, unlocked at level 100.
+• The wolf has his own attack and new evolutions.
+• Color piece, secret combos, surprise chest and daily gift.
 • Granny Ilda's Shop and an Upgrade all button.
-• All 3 powers have their own scenes.
-• Fixes: chest, power at 100%, and 3- and 4-tap defenses.
+• Fixed: power stuck at 100% and 3-tap defense.
+Thank you for testing!
 </en-US>
 <es-419>
-• Despertar: vence el nivel 100 y desbloquea una nueva forma, con el doble de daño por 3 jugadas.
-• Cada jefe tiene ahora un truco propio, y la Sierra Blanca estrena escenarios.
-• Dos evoluciones más del lobo y árbol de elementos rediseñado.
+¡De 50 a 100 niveles!
+• Explora una cueva oscura, vuelve al faro y sube la Sierra Blanca.
+• 38 enemigos nuevos. Cada jefe tiene su propio truco.
+• Flecha Solar, árbol de elementos y el Despertar, que se libera en el nivel 100.
+• El lobo tiene ataque propio y nuevas evoluciones.
+• Pieza de colores, combos secretos, cofre sorpresa y regalo del día.
 • Tienda de la Abuela Ilda y botón Mejorar todo.
-• Los 3 poderes tienen escenas propias.
-• Correcciones: cofre, poder al 100% y defensa de 3 y 4 toques.
+• Corregido: poder al 100% que no salía y defensa de 3 toques.
+¡Gracias por probarlo!
 </es-419>
 <zh-CN>
-• 觉醒：通过第 100 关解锁新形态，3 步内伤害翻倍。
-• 每个首领都有独特的花招，白色山脉换上了新场景。
-• 狼新增两次进化，元素树重新绘制。
+关卡从 50 关增加到 100 关！
+• 探索黑暗的洞穴，重返灯塔，登上白色山脉。
+• 38 种新敌人，每个首领都有独特的花招。
+• 太阳之箭、元素树，以及第 100 关解锁的觉醒。
+• 狼有了自己的攻击和新的进化。
+• 彩色棋子、秘密连击、惊喜宝箱和每日礼物。
 • 伊尔达奶奶的商店和“全部升级”按钮。
-• 3 个绝招各有专属画面。
-• 修复：宝箱、绝招 100% 无法使用、3 和 4 次点击的防御。
+• 修复：绝招 100% 却放不出来，以及 3 次点击的防御。
+感谢参与测试！
 </zh-CN>
 <ja-JP>
-• 覚醒：ステージ100をクリアすると新しい姿を解放。3手の間ダメージ2倍。
-• ボスごとに専用の技を追加。白の山脈に新しい背景。
-• オオカミの進化が2段階増え、エレメントツリーを描き直し。
+ステージが50から100に！
+• 暗い洞窟を探検し、ふたたび灯台へ、そして白の山脈へ。
+• 新しい敵が38種類。ボスごとに専用の技があります。
+• 太陽の矢、エレメントツリー、ステージ100で解放される覚醒。
+• オオカミに専用の攻撃と新しい進化を追加。
+• カラーピース、ひみつのコンボ、サプライズ宝箱、今日のプレゼント。
 • イルダばあちゃんの店と「まとめて強化」ボタン。
-• 3つの必殺技にそれぞれの演出。
-• 修正：宝箱、100%で使えない必殺技、3回と4回タップの防御。
+• 修正：100%でも出ない必殺技、3回タップの防御。
+テストへのご協力ありがとうございます！
 </ja-JP>
 <ko-KR>
-• 각성: 스테이지 100을 클리어하면 새로운 모습 해금. 3번 움직이는 동안 피해 2배.
-• 보스마다 고유한 재주가 생겼고, 하얀 산맥에 새 배경이 추가됐어요.
-• 늑대 진화 2단계 추가, 원소 나무를 새로 그렸어요.
+스테이지가 50개에서 100개로!
+• 어두운 동굴을 탐험하고, 다시 등대로, 그리고 하얀 산맥으로.
+• 새로운 적 38종. 보스마다 고유한 재주가 있어요.
+• 태양 화살, 원소 나무, 스테이지 100에서 열리는 각성.
+• 늑대에게 고유 공격과 새로운 진화가 생겼어요.
+• 색깔 조각, 비밀 콤보, 깜짝 상자, 오늘의 선물.
 • 일다 할머니의 가게와 '모두 강화' 버튼.
-• 필살기 3개에 각각의 연출.
-• 수정: 상자, 100%에서 안 나가던 필살기, 3번과 4번 터치 방어.
+• 수정: 100%인데 안 나가던 필살기, 3번 터치 방어.
+테스트해 주셔서 감사합니다!
 </ko-KR>
 ```
