@@ -2683,8 +2683,26 @@ func toggle_pause() -> void:
 	var b3 := UiKit.button("Desistir da fase", Vector2(540, 66), false, 24)
 	Hud.arm_confirm(b3, "Toque de novo para desistir", _quit_stage)
 	v.add_child(b3)
+	if load("res://scripts/dev_panel.gd").on():
+		var bd := UiKit.button("DEV: vencer agora", Vector2(540, 62), false, 22, "danger")
+		bd.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+		bd.pressed.connect(_dev_vencer)
+		v.add_child(bd)
 	UiKit.keys(pause_layer, {KEY_ESCAPE: b1, KEY_ENTER: b1, KEY_P: b1})
 	UiKit.pop_in(panel)
+
+
+## Modo desenvolvedor: fecha a fase como vencida, com as estrelas que a vida de agora der.
+func _dev_vencer() -> void:
+	get_tree().paused = false
+	if pause_layer:
+		pause_layer.get_parent().queue_free()
+		pause_layer = null
+	if ended:
+		return
+	ended = true
+	board.locked = true
+	_fecha_fase()
 
 
 func _quit_stage() -> void:

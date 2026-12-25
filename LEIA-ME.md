@@ -1,5 +1,10 @@
 # Pena & Corda — versão Godot 0.12 (Ato 2: fases 1 a 100)
 
+## 0.12.1: modo desenvolvedor
+- Só no APK do preset **"Android dev (APK)"** (feature `dev`) ou com `--dev` no PC. Nunca nos AAB da loja.
+- Opções → **Modo desenvolvedor** (`scripts/dev_panel.gd`): ir para qualquer fase com o progresso de quem jogou até lá (estrelas, obras, melhorias no nível típico, lobo, forja, materiais), só liberar até uma fase, mexer nas melhorias e no nível de Arch, lobo, forja, moedas e itens, segredos, presente do dia, rever tutoriais e reler qualquer conversa da história.
+- Na pausa da batalha: **DEV: vencer agora**.
+
 ## O que há de novo na 0.12.0
 - **Fases 51 a 100** (Ato 2): Planície dos Ventos, Caverna do Eco (15 fases, da luz para o escuro), a volta, o Farol e a Serra Branca (20 fases). 30 bichos novos com fraqueza e resistência a elementos. Roteiro e escolhas: documento "plano_ato2_fases_51_100" do projeto. História em `historia.gd` (m51 a w100).
 - **Correções dos testadores:** peça de cores (5 em linha) troca com qualquer peça e apaga a cor; 4 em linha no sentido do Candy Crush (troca na horizontal vira Perfurante vertical e vice-versa); anúncio para voltar à luta uma vez por fase (`_offer_revive`; grátis na versão de teste); a defesa só começa depois que as peças param, com "!" e vibração antes (`_aviso_defesa`); Penas que passam do máximo ficam guardadas (anel interno no botão do arco, até mais uma carga).

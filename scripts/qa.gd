@@ -227,6 +227,7 @@ func _run() -> void:
 	await _test_beta()
 	await _test_011()
 	await _test_012()
+	await _test_dev()
 	await _test_unlocks()
 	await _test_chest()
 	await _test_ads()
@@ -800,6 +801,25 @@ func _test_ads() -> void:
 	if is_instance_valid(lv):
 		lv._close()
 	await _wait(0.4)
+
+
+## Modo desenvolvedor: pular para a fase 50 e para a 100 com progresso de quem jogou.
+func _test_dev() -> void:
+	var D = load("res://scripts/dev_panel.gd")
+	D.estado(50, true)
+	_check(GameData.unlocked == 50 and GameData.upg("arco") >= 9 and GameData.pet >= 2 and GameData.gear.size() >= 4, "dev: fase 50 com melhorias, lobo e forja")
+	_check(GameData.seen_story.has("m49") and not GameData.seen_story.has("m50") and GameData.bld("oficina") == 3, "dev: história vista até a 49, a da 50 fica")
+	main.goto_map({})
+	_check(await _wait_screen(MapScreen), "dev: mapa abre depois do salto")
+	main.open_dev()
+	await _wait(0.6)
+	_check(_layer_with(load("res://scripts/dev_panel.gd")) != null, "dev: painel abre")
+	D.estado(100, true)
+	_check(GameData.unlocked == 100 and GameData.level_cap() == 100 and GameData.power_id() == "solar" and GameData.tree_points() > 0, "dev: fase 100 com Flecha Solar e árvore")
+	D.libera(30, true)
+	_check(GameData.unlocked == 30 and GameData.stage_stars(31) == 0, "dev: só liberar até a 30")
+	main.goto_map({})
+	await _wait_screen(MapScreen)
 
 
 ## 0.12: peça de cores, combos secretos e peças novas no tabuleiro, sem travar.

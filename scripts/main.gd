@@ -292,6 +292,18 @@ func show_story(key: String) -> void:
 	GameData.save_game()
 
 
+## Modo desenvolvedor (APK "Android dev" ou --dev): abaixo das conversas, para poder reler a história.
+func open_dev() -> void:
+	get_tree().paused = false
+	var layer := CanvasLayer.new()
+	layer.layer = 85
+	layer.process_mode = Node.PROCESS_MODE_ALWAYS
+	add_child(layer)
+	var p = load("res://scripts/dev_panel.gd").new()
+	p.setup(self)
+	layer.add_child(p)
+
+
 func open_settings() -> void:
 	var layer := CanvasLayer.new()
 	layer.layer = 95
@@ -567,6 +579,20 @@ func _shots_010(o: String) -> void:
 				current.add_child(a)
 			await _wait_real(0.8)
 			await _snap("arch_equip")
+		"dev":
+			_state_010(30)
+			goto_map({})
+			await _wait_real(1.6)
+			open_dev()
+			await _wait_real(0.8)
+			await _snap("dev_a")
+			var dp = get_tree().root.find_children("*", "Control", true, false).filter(func(c): return c.get_script() == load("res://scripts/dev_panel.gd"))[0]
+			dp.rolagem.scroll_vertical = 900
+			await _wait_real(0.5)
+			await _snap("dev_b")
+			dp.rolagem.scroll_vertical = 2000
+			await _wait_real(0.5)
+			await _snap("dev_c")
 		"fim100":
 			_state_010(100)
 			GameData.pet = 3

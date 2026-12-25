@@ -61,6 +61,15 @@ func _ready() -> void:
 	var cr := UiKit.button("Créditos", Vector2(220, 60), false, 20)
 	cr.pressed.connect(func(): Legal.open(get_parent(), "credits"))
 	links.add_child(cr)
+	if load("res://scripts/dev_panel.gd").on():
+		var dv := UiKit.button("Modo desenvolvedor", Vector2(734, 62), false, 24, "danger")
+		dv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		dv.pressed.connect(func():
+			var m = get_tree().root.get_node_or_null("Main")
+			if m:
+				m.open_dev()
+			_close())
+		v.add_child(dv)
 	var btns := UiKit.hbox(14)
 	v.add_child(btns)
 	reset_btn = UiKit.button("Apagar progresso", Vector2(380, 64), false, 20)
