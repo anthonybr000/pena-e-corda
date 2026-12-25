@@ -55,7 +55,7 @@ CUIDE DA VILA
 • Use estrelas e materiais para restaurar a estalagem, a oficina, a horta e outras construções.
 • Fabrique itens na oficina e melhore o arco, o escudo e as ervas.
 • Mais adiante, chegue a Alcor, a cidade onde você treina, forja arcos e capas e cura o lobo.
-• O jogo mostra o que cada fase pode dar e o que há em cada baú. Você escolhe onde vale a pena jogar.
+• O jogo mostra o que cada fase pode dar. Você escolhe onde vale a pena jogar.
 
 NESTA VERSÃO
 • 100 fases: do campo ao litoral do farol, uma caverna inteira e a subida da Serra Branca.
@@ -109,7 +109,7 @@ LOOK AFTER THE VILLAGE
 • Use stars and materials to restore the inn, the workshop, the garden and more.
 • Craft items in the workshop and upgrade your bow, shield and herbs.
 • Later on, reach Alcor, the city where you train, forge bows and cloaks and heal the wolf.
-• The game shows what each stage can give you and what’s inside every chest, so you decide where to play next.
+• The game shows what each stage can give you, so you decide where to play next.
 
 IN THIS VERSION
 • 50 stages across 8 regions, from the fields to the lighthouse coast.
@@ -163,7 +163,7 @@ CUIDA LA ALDEA
 • Usa estrellas y materiales para restaurar la posada, el taller, la huerta y más.
 • Fabrica objetos en el taller y mejora el arco, el escudo y las hierbas.
 • Más adelante, llega a Alcor, la ciudad donde entrenas, forjas arcos y capas y curas al lobo.
-• El juego muestra qué puede dar cada nivel y qué hay en cada cofre. Tú eliges dónde jugar.
+• El juego muestra qué puede dar cada nivel. Tú eliges dónde jugar.
 
 EN ESTA VERSIÓN
 • 50 niveles en 8 regiones, del campo a la costa del faro.
@@ -217,7 +217,7 @@ Pena & Corda：三消弓箭手冒险
 • 用星星和材料修复旅店、工坊、菜园等建筑。
 • 在工坊制作物品，升级弓、盾牌和草药。
 • 继续前进，抵达城市 Alcor，在那里训练、锻造弓与披风，并治好小狼。
-• 每一关能获得什么、每个宝箱里有什么，游戏都会事先告诉你，由你决定去哪里挑战。
+• 每一关能获得什么，游戏都会事先告诉你，由你决定去哪里挑战。
 
 当前版本内容
 • 8 个区域，共 50 关，从田野一直到灯塔海岸。
@@ -271,7 +271,7 @@ Pena & Corda 弓使いのマッチ3 RPG
 • 星と素材を使って、宿屋、工房、畑などを修復します。
 • 工房でアイテムを作り、弓や盾、薬草を強化しましょう。
 • 旅を進めると、街「Alcor」へ。訓練を受け、弓やマントを鍛え、オオカミを治療できます。
-• ステージで手に入るものも、宝箱の中身も事前にわかるので、どこで遊ぶかを自分で決められます。
+• ステージで手に入るものは事前にわかるので、どこで遊ぶかを自分で決められます。
 
 このバージョンの内容
 • 草原から灯台の海岸まで、8つの地域に全50ステージ
@@ -325,7 +325,7 @@ Pena & Corda: 궁수의 매치3 RPG
 • 별과 재료로 여관, 공방, 텃밭 등 여러 건물을 복구하세요.
 • 공방에서 아이템을 만들고 활, 방패, 약초를 강화하세요.
 • 더 나아가면 도시 Alcor에 도착합니다. 훈련하고, 활과 망토를 만들고, 늑대를 치료하세요.
-• 스테이지에서 얻을 수 있는 것과 상자에 든 것을 미리 보여 주므로, 어디에서 플레이할지 직접 정할 수 있습니다.
+• 스테이지에서 얻을 수 있는 것을 미리 보여 주므로, 어디에서 플레이할지 직접 정할 수 있습니다.
 
 이번 버전의 내용
 • 들판부터 등대 해안까지 8개 지역의 50개 스테이지

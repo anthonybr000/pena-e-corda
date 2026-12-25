@@ -16,6 +16,8 @@ class Intent extends Control:
 	var font: Font
 	var last := -1
 	var bump := 0.0
+	var oculto := false      # à espreita: não mostra a contagem
+	var dorme := false       # hibernando
 
 	func _ready() -> void:
 		font = UiKit.bold_font()
@@ -40,7 +42,7 @@ class Intent extends Control:
 	func _draw() -> void:
 		var c := size * 0.5
 		var r := minf(size.x, size.y) * 0.5 - 4.0
-		var urgent := not passive and not dead and countdown <= 1
+		var urgent := not passive and not dead and countdown <= 1 and not oculto and not dorme
 		var s := r * (1.0 + 0.18 * bump + (0.06 * sin(t * 9.0) if urgent else 0.0))
 		if urgent:
 			var p := 0.5 + 0.5 * sin(t * 9.0)
@@ -50,14 +52,14 @@ class Intent extends Control:
 		draw_circle(c, s, Color("2a0f08"))
 		draw_circle(c, s - 3, face.darkened(0.2))
 		draw_circle(c + Vector2(0, -2), s - 6, face)
-		if not passive and not dead and every > 0:
+		if not passive and not dead and every > 0 and not oculto and not dorme:
 			# anel de progresso até o ataque
 			var frac := 1.0 - float(countdown - 1) / float(maxi(every, 1))
 			draw_arc(c, s - 3, -PI / 2.0, -PI / 2.0 + TAU * clampf(frac, 0.0, 1.0), 40, Color("ffd27a"), 4.0, true)
 		# espada ao fundo
 		var sw := s * 0.62
 		draw_line(c + Vector2(-sw, sw), c + Vector2(sw, -sw), Color(1, 1, 1, 0.22), s * 0.2, true)
-		var txt := "—" if dead else ("Zz" if passive else str(maxi(countdown, 0)))
+		var txt := "—" if dead else ("Zz" if passive or dorme else ("?" if oculto else str(maxi(countdown, 0))))
 		var fsz := int(s * (1.05 if txt.length() == 1 else 0.8))
 		var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
 		var pos := Vector2(c.x - w * 0.5, c.y + fsz * 0.35)

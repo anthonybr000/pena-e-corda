@@ -1,4 +1,18 @@
-# Pena & Corda — versão Godot 0.12 (Ato 2: fases 1 a 100)
+# Pena & Corda — versão Godot 0.13 (fases 1 a 100)
+
+## O que há de novo na 0.13.0
+- **Despertar** (`GameData.AWAKE`, `battle.gd`, `widgets.DespBar`): aprendido em Alcor com o ponto da fase 100 (1 ponto a cada 100 fases). Um fio dourado enche com a saúde perdida (70% da saúde máxima enche tudo; escudo não conta; cura não esvazia). Cheio, vira botão: 3 jogadas com o dobro de dano causado e recebido, sem gastar jogada. Sinergias: Certeiro devolve 40% da carga, Corda prende +1 turno, Solar cura 15%, barra do lobo em dobro.
+- **Árvore desenhada** (`arvore_ui.gd`): abas Elementos e Despertar, com ícones trancados (200, 300, 400 e 500).
+- **Lobo até a fase 86:** Lobo do Eco (66, marca: +15% de dano por 2 jogadas) e Lobo da Serra (86, quebra defesas). O Guardião perdeu força (`PET`).
+- **Inimigos com truques próprios** (`battle_hooks.gd`, `ABILITY_INFO`): cada chefe tem uma virada única na metade da saúde (`VIRADAS`); só o Lobo Alfa se enfurece. Inimigos novos: Urso-Branco, Guarda Congelado, Guardião de Gelo (98) e os três Ecos (99). Vento em 86, 87, 89 e 93.
+- **Cenários novos** (Blender, `fundo_neve.py`): Serra Branca (`f9_`, fases 81 a 95) e Trono de Gelo (`f10_`, 96 a 100). No mapa, chão, pinheiros e pedras com neve (`chao8.jpg`, `m_pinheiro_neve.png`, `m_pedra_neve.png`).
+- **Três poderes com cenas diferentes** (`poderes.gd`), **reação do inimigo** a fogo, gelo, veneno e raio (`reacoes.gd`), **escuridão e tinta** num shader só (`veu.gd`). Sem `instance uniform`.
+- **Dano por turno à vista:** chips e faixas nas barras (`widgets.Estados`, `Bar.previsto`).
+- **Correções:** janela do baú, poder em 100% (fila de toque `_fila`; 99,5% já é pronto), QTE de 3 e 4 toques, dica nunca aponta peça escondida, fase 100 sem comemoração, nenhuma jogada possível nunca trava (`board.garante_jogada`).
+- **Economia:** Melhorar tudo, Loja da Vó Ilda (fase 21, só moedas do jogo, comprar = 4x vender, estoque diário), até 3 materiais em destaque por região, presente depois de 2 derrotas seguidas, Forja na 42, mais presa, ferro e palha, baú com moedas e no máximo 2 itens.
+- **Dificuldade:** fases 36 a 50 mais suaves (`hp_curve`, `enemy_stats`), porque a Forja abre depois.
+- **Painel do desenvolvedor** fica fora dos três presets da loja e de teste (`exclude_filter`).
+- Testes: `-- --qa --so013` (só a 0.13), `-- --qa --conta` (materiais que o jogo dá e pede), `-- --autotest --tipico --stage=N --to=N` (progresso típico), `--insiste` (o robô segue depois de 6 derrotas).
 
 ## 0.12.1: modo desenvolvedor
 - Só no APK do preset **"Android dev (APK)"** (feature `dev`) ou com `--dev` no PC. Nunca nos AAB da loja.

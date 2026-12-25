@@ -37,15 +37,21 @@ const ARQ := {
 	"escorpiao": "caranguejo", "centopeia": "caranguejo", "moreia": "caranguejo", "polvo": "caranguejo",
 	"polvo_gigante": "caranguejo", "grilo": "sapo", "salamandra": "sapo", "espectro": "sombra", "eco_sombra": "sombra",
 	"teodor": "guarda", "bram": "arqueiro",
+	# 0.13
+	"urso_branco": "urso", "guarda_geada": "guarda", "guardiao_gelo": "goblin_rei",
+	"eco_cardo": "cardo", "eco_grumo": "goblin_rei", "eco_teodor": "guarda",
 }
 const ARTE_DE := {
 	"lobo_geada": "lobo", "corvo_geada": "corvo", "urso_caverna": "urso", "aguia_real": "aguia", "auroque": "auroque_branco",
 	"aranha": "aranha_albina", "polvo_gigante": "polvo", "eco_sombra": "espectro",
+	"eco_cardo": "cardo", "eco_grumo": "goblin_rei", "eco_teodor": "teodor",
 }
 const TOM := {
 	"lobo_geada": Color(0.86, 0.96, 1.12), "corvo_geada": Color(0.82, 0.95, 1.15), "urso_caverna": Color(0.66, 0.62, 0.68),
 	"aguia_real": Color(1.08, 0.9, 0.62), "auroque": Color(0.66, 0.46, 0.34), "aranha": Color(0.5, 0.42, 0.56),
 	"polvo_gigante": Color(0.9, 0.62, 0.78), "eco_sombra": Color(0.5, 0.36, 0.82),
+	"eco_cardo": Color(0.66, 0.80, 1.35), "eco_grumo": Color(0.64, 0.84, 1.40), "eco_teodor": Color(0.70, 0.84, 1.40),
+	"urso_branco": Color(1.0, 0.94, 0.84),
 }
 var peca := "arch"          # pasta das peças em art/pers
 var tom := Color.WHITE

@@ -25,6 +25,7 @@ const Juice = preload("res://scripts/juice.gd")
 const Queda = preload("res://scripts/queda.gd")
 const Art = preload("res://scripts/art.gd")
 const UiKit = preload("res://scripts/ui_kit.gd")
+const Veu = preload("res://scripts/veu.gd")
 const COMBO_COLS := [Color.WHITE, Color.WHITE, Color("bff0ff"), Color("ffe58a"), Color("ffb347"), Color("ff7ad9"), Color("c08cff"), Color("ff5a5a")]
 const COLLECT := 9
 const TOCHA := 10
@@ -68,6 +69,8 @@ var pedras := 0             # pedras no começo (0 = a fase não tem)
 var escuro := 0             # 0 = claro; 1 = metade de baixo escura; 2 = tudo escuro (só a luz dos conjuntos e das tochas)
 var luz := {}               # casa -> jogadas que ainda fica iluminada (escuridão)
 var tinta := {}             # casa -> jogadas que a tinta do polvo ainda cobre
+var tinta_cor := Color(0.17, 0.08, 0.33)   # tinta do polvo; a lama dos goblins é marrom
+var veu: ColorRect          # escuridão e tinta (scripts/veu.gd)
 var cortou := false         # algum cipó foi cortado nesta jogada
 var rng := RandomNumberGenerator.new()
 var _pop_seq := 0
@@ -104,6 +107,9 @@ func setup(w: int, h: int, cell_size: float, kinds_list: Array, ice_count: int, 
 	add_child(clip)
 	layer = Node2D.new()
 	clip.add_child(layer)
+	veu = Veu.new()
+	veu.setup(self)
+	add_child(veu)
 	overlay = Node2D.new()
 	add_child(overlay)
 	overlay.draw.connect(_draw_overlay)
@@ -151,8 +157,6 @@ func _draw() -> void:
 
 
 func _draw_overlay() -> void:
-	if escuro > 0 or not tinta.is_empty():
-		_draw_escuro()
 	if sel != NONE and _valid(sel) and grid[sel.x][sel.y] != null:
 		var p := cpos(sel)
 		var pulse := 0.5 + 0.5 * sin(_time * 8.0)
@@ -169,26 +173,6 @@ func _draw_overlay() -> void:
 		var col := Color(1, 0.95, 0.5, 0.6 + 0.4 * pulse)
 		overlay.draw_colored_polygon(PackedVector2Array([mid + d * 14, mid - d * 8 + n * 11, mid - d * 8 - n * 11]), col)
 	_draw_combo_aura()
-
-
-## Casas no escuro: um véu quase preto com borda macia; a tinta do polvo são manchas arroxeadas.
-func _draw_escuro() -> void:
-	for x in W:
-		for y in H:
-			var c := Vector2i(x, y)
-			if not escura(c):
-				continue
-			var o := Vector2(x * cell, y * cell)
-			if tinta.has(c):
-				var m := cpos(c)
-				var wob := 0.06 * sin(_time * 3.0 + x * 1.7 + y)
-				overlay.draw_circle(m, cell * (0.56 + wob), Color(0.10, 0.06, 0.18, 0.93))
-				overlay.draw_circle(m + Vector2(cell * 0.22, -cell * 0.18), cell * 0.26, Color(0.10, 0.06, 0.18, 0.9))
-				overlay.draw_circle(m + Vector2(-cell * 0.2, cell * 0.24), cell * 0.22, Color(0.10, 0.06, 0.18, 0.9))
-				overlay.draw_circle(m + Vector2(-cell * 0.12, -cell * 0.14), cell * 0.07, Color(0.6, 0.5, 0.8, 0.35))
-			else:
-				overlay.draw_rect(Rect2(o, Vector2(cell, cell)), Color(0.03, 0.03, 0.07, 0.94))
-				overlay.draw_rect(Rect2(o + Vector2(cell * 0.3, cell * 0.3), Vector2(cell * 0.4, cell * 0.4)), Color(0.22, 0.24, 0.35, 0.18 + 0.06 * sin(_time * 2.0 + x + y * 0.7)))
 
 
 func _marca(c: Vector2, r: float, col: Color, w: int) -> void:
@@ -318,6 +302,10 @@ func _fill_initial(ice_count: int) -> void:
 			p.set_kind(COLLECT)
 			collect_to_spawn -= 1
 			collect_on_board += 1
+	if escuro == 2:
+		# o lampião da entrada: um clarão no meio do tabuleiro nas primeiras jogadas
+		ilumina(Vector2i(W / 2, H / 2), 1, 5)
+		ilumina(Vector2i(W / 2 - 1, H / 2 - 1), 1, 5)
 	_intro_drop()
 
 
@@ -588,8 +576,11 @@ func demo_move(kind: int) -> Array:
 	return best if not best.is_empty() else best_move()
 
 
-func best_move() -> Array:
+## visivel = só as jogadas em que dá para ver as peças que trocam e as que formam o conjunto.
+func best_move(visivel := false) -> Array:
 	var moves := find_moves()
+	if visivel and (escuro > 0 or not tinta.is_empty()):
+		moves = moves.filter(func(m): return _jogada_visivel(m[0], m[1]))
 	if moves.is_empty():
 		return []
 	moves.sort_custom(func(m1, m2): return m1[2] > m2[2])
@@ -598,6 +589,24 @@ func best_move() -> Array:
 		if m[2] >= moves[0][2] - 1:
 			top.append(m)
 	return top[rng.randi() % top.size()]
+
+
+func _jogada_visivel(a: Vector2i, b: Vector2i) -> bool:
+	if escura(a) or escura(b):
+		return false
+	var pa = grid[a.x][a.y]
+	var pb = grid[b.x][b.y]
+	if pa.kind == COR or pb.kind == COR or (pa.special != SP_NONE and pb.special != SP_NONE):
+		return true
+	_swap_grid(a, b)
+	var ok := false
+	for g in find_groups():
+		if g["cs"].has(a) or g["cs"].has(b):
+			ok = g["cs"].keys().all(func(c): return not escura(c))
+			if ok:
+				break
+	_swap_grid(a, b)
+	return ok
 
 
 func find_groups() -> Array:
@@ -806,9 +815,17 @@ func _unhandled_input(event: InputEvent) -> void:
 
 # ---------------- dica ----------------
 
+## A dica nunca mostra peça escondida no escuro, na tinta ou na lama. Se só houver jogada assim, ela aponta
+## para a borda da luz, sem dizer qual é a peça.
 func _show_hint() -> void:
-	var m := best_move()
+	var m := best_move(true)
 	if m.is_empty():
+		idle_t = -4.0
+		if escuro > 0 or not tinta.is_empty():
+			fx.text(fx.to_local(to_global(Vector2(W * cell * 0.5, cell * 1.2))), "Junte peças perto da luz para enxergar mais", Color("ffe7b0"), 28, 2.0, Vector2(0, -8), 0.6)
+			for c in casas_tocha():
+				if not grid[c.x][c.y].acesa:
+					fx.ring(wpos(c), Color("ffc070"), cell * 0.8, 8, 0.8)
 		return
 	hint_cells = [m[0], m[1]]
 	for c in hint_cells:
@@ -1619,6 +1636,42 @@ func _shuffle() -> void:
 	await get_tree().create_timer((W + H) * 0.02 + 0.35).timeout
 
 
+## Peças que não trocam de lugar agora (gelo, cipó e corda).
+func presas() -> int:
+	var n := 0
+	for x in W:
+		for y in H:
+			var p = grid[x][y]
+			if p != null and p.ice > 0 and p.kind < COLLECT:
+				n += 1
+	return n
+
+
+## Última garantia antes de devolver a vez: se nada forma conjunto, mistura; se ainda assim nada
+## forma, solta peças presas e tira pedras até existir uma jogada.
+func garante_jogada() -> void:
+	if not find_moves().is_empty():
+		return
+	await _shuffle()
+	var tenta := 0
+	while find_moves().is_empty() and tenta < 12:
+		tenta += 1
+		var lista := []
+		for x in W:
+			for y in H:
+				var p = grid[x][y]
+				if p != null and p.ice > 0:
+					lista.append(Vector2i(x, y))
+		lista.shuffle()
+		for c in lista.slice(0, 6):
+			var p = grid[c.x][c.y]
+			p.set_ice(0)
+			if p.kind == PEDRA:
+				p.set_kind(_sorteia(kinds))
+			fx.sparkles(wpos(c), Color("fff0b0"), 5, cell * 0.4)
+		await _shuffle()
+
+
 # ---------------- utilidades para o combate ----------------
 
 func ice_left() -> int:
@@ -2146,17 +2199,24 @@ func ilumina(c: Vector2i, raio: int, jogadas: int) -> void:
 		for dy in range(-raio, raio + 1):
 			var n := c + Vector2i(dx, dy)
 			if _valid(n):
+				if veu and int(luz.get(n, 0)) <= 0:
+					veu.atraso(n, 0.05 * _dist(n, c))
 				luz[n] = maxi(int(luz.get(n, 0)), jogadas)
-	overlay.queue_redraw()
+	if veu:
+		veu.clarao(c)
 
 
 ## O faro do lobo: tudo claro por algumas jogadas.
 func clareia_tudo(jogadas: int) -> void:
+	var de := Vector2i(0, H - 1)
 	for x in W:
 		for y in H:
+			if veu:
+				veu.atraso(Vector2i(x, y), 0.055 * _dist(Vector2i(x, y), de))
 			luz[Vector2i(x, y)] = maxi(int(luz.get(Vector2i(x, y), 0)), jogadas)
+	for c in tinta:
+		_estoura_tinta(c, 0.055 * _dist(c, de))
 	tinta.clear()
-	overlay.queue_redraw()
 
 
 ## Fim de cada jogada: a luz dos conjuntos e a tinta vão acabando.
@@ -2169,28 +2229,57 @@ func passa_jogada() -> void:
 		tinta[c] = int(tinta[c]) - 1
 		if int(tinta[c]) <= 0:
 			tinta.erase(c)
-	overlay.queue_redraw()
+			_estoura_tinta(c, 0.0)
 
 
 ## Tinta do polvo: cobre n casas por duas jogadas.
-func espirra_tinta(n: int) -> void:
+func espirra_tinta(n: int, de := Vector2.INF, cor := Color(0.17, 0.08, 0.33)) -> void:
+	tinta_cor = cor
 	var cand := []
 	for x in W:
 		for y in H:
 			if not tinta.has(Vector2i(x, y)):
 				cand.append(Vector2i(x, y))
 	cand.shuffle()
+	var gota := cor.lightened(0.18)
 	for i in mini(n, cand.size()):
-		tinta[cand[i]] = 2
-		fx.dust(wpos(cand[i]), 3, cell * 0.4, cell * 0.5, 0.7, Color(0.1, 0.08, 0.2, 0.85), 10)
-	Sfx.play("land", 0.6, -4.0)
-	overlay.queue_redraw()
+		var c: Vector2i = cand[i]
+		var voo := 0.0
+		if de != Vector2.INF:
+			# cada jato sai do bicho, faz um arco e se esparrama na casa
+			voo = 0.34 + 0.05 * i
+			fx.jato(de, wpos(c), gota, 0.05 * i, 0.34, 34.0)
+		veu.atraso(c, voo)
+		tinta[c] = 2
+		_after(voo, _espalha_tinta.bind(c, gota))
+	Sfx.play("whoosh", 0.8, -4.0)
+
+
+func _espalha_tinta(c: Vector2i, gota: Color) -> void:
+	var p := wpos(c)
+	fx.respingo(p, gota, 9, cell * 0.55)
+	Sfx.play("land", randf_range(0.6, 0.85), -9.0, 0.03)
+	var q = grid[c.x][c.y]
+	if q != null and not busy:
+		q.kill_anim()
+		q.anim = q.create_tween()
+		q.scale = Vector2(1.14, 0.84)
+		q.anim.tween_property(q, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+
+
+## A mancha se desfaz: encolhe (veu.gd) e escorre em gotas.
+func _estoura_tinta(c: Vector2i, espera: float) -> void:
+	veu.atraso(c, espera)
+	_after(espera, func():
+		fx.respingo(wpos(c), tinta_cor.lightened(0.2), 6, cell * 0.4, true)
+		Sfx.play("pop" if false else "land", 1.5, -14.0, 0.04))
 
 
 ## Nevasca: congela n peças comuns.
 func congela(n: int) -> void:
 	var lista := soltas()
-	for i in mini(n, lista.size()):
+	# nunca mais de um terço do tabuleiro preso
+	for i in mini(mini(n, lista.size()), maxi(0, W * H / 3 - presas())):
 		var c: Vector2i = lista[i]
 		var p = grid[c.x][c.y]
 		p.set_ice(1)
@@ -2198,3 +2287,107 @@ func congela(n: int) -> void:
 		fx.shards(wpos(c), Color("dff4ff"), 6, 260, 9, 0.5)
 		fx.sparkles(wpos(c), Color(0.9, 0.97, 1.0), 4, cell * 0.35)
 	Sfx.play("ice", 1.3, -3.0)
+
+
+# ======================= truques dos inimigos e do lugar =======================
+
+## Derruba n pedras em casas comuns (clava de Grumo, cabras na encosta).
+func cai_pedras(n: int) -> int:
+	var feitas := 0
+	if pedras_left() >= 12:
+		return 0
+	for c in soltas():
+		if feitas >= n:
+			break
+		var p = grid[c.x][c.y]
+		p.set_kind(PEDRA)
+		p.set_ice(2)
+		p.kill_anim()
+		var alvo := cpos(c)
+		p.position = alvo - Vector2(0, cell * 5.0)
+		p.anim = p.create_tween()
+		p.anim.tween_interval(0.08 * feitas)
+		p.anim.tween_property(p, "position", alvo, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		p.anim.tween_callback(func():
+			fx.dust(wpos(c), 4, cell * 0.5, cell * 0.4, 0.6, Color(0.6, 0.57, 0.52, 0.7), 40)
+			fx.shards(wpos(c), Color("9a9488"), 5, 320, 10, 0.5)
+			Sfx.play("thud", randf_range(0.8, 1.0), -2.0)
+			shake.emit(6.0))
+		feitas += 1
+	if find_moves().is_empty():
+		_shuffle()
+	return feitas
+
+
+## O estouro da manada: uma linha é pisoteada. As peças se misturam e as especiais dela se perdem.
+func pisoteia() -> void:
+	var linhas := range(1, H)
+	linhas.shuffle()
+	var y: int = linhas[0]
+	for tenta in 40:
+		for x in W:
+			var p = grid[x][y]
+			if p != null and p.ice == 0 and (p.kind < COLLECT or p.kind == COR):
+				if p.special != SP_NONE or p.kind == COR:
+					p.set_special(SP_NONE)
+				p.set_kind(_sorteia(kinds))
+		if find_groups().is_empty() and not find_moves().is_empty():
+			break
+	for x in W:
+		var p = grid[x][y]
+		if p == null:
+			continue
+		var c := Vector2i(x, y)
+		_after(0.045 * x, func():
+			if is_instance_valid(p):
+				p.kill_anim()
+				p.anim = p.create_tween()
+				p.scale = Vector2(1.25, 0.55)
+				p.anim.tween_property(p, "scale", Vector2.ONE, 0.45).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
+			fx.dust(wpos(c) + Vector2(0, cell * 0.3), 3, cell * 0.4, cell * 0.5, 0.6, Color(0.82, 0.74, 0.6, 0.7), 50)
+			Sfx.play("thud", 0.8 + 0.04 * x, -5.0))
+	shake.emit(14.0)
+
+
+## O vento da serra empurra uma linha inteira uma casa para o lado (nunca forma conjunto sozinho).
+func vento() -> bool:
+	var linhas := range(0, H)
+	linhas.shuffle()
+	for y in linhas:
+		var livre := true
+		for x in W:
+			var p = grid[x][y]
+			if p == null or p.ice > 0 or p.kind in [TOCHA, PEDRA]:
+				livre = false
+				break
+		if not livre:
+			continue
+		for dir in ([1, -1] if rng.randf() < 0.5 else [-1, 1]):
+			var antes := []
+			for x in W:
+				antes.append(grid[x][y])
+			for x in W:
+				grid[x][y] = antes[posmod(x - dir, W)]
+			if not find_groups().is_empty() or find_moves().is_empty():
+				for x in W:
+					grid[x][y] = antes[x]
+				continue
+			for x in W:
+				var p = grid[x][y]
+				var c := Vector2i(x, y)
+				p.cell = c
+				p.kill_anim()
+				# quem sai por um lado entra pelo outro
+				if absf(p.position.x - cpos(c).x) > cell * 1.5:
+					p.position.x = cpos(c).x - dir * cell
+				p.anim = p.create_tween()
+				p.anim.tween_property(p, "position", cpos(c), 0.42).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			var l := wpos(Vector2i(0, y))
+			var r := wpos(Vector2i(W - 1, y))
+			for k in 4:
+				var o := Vector2(0, (k - 1.5) * cell * 0.22)
+				fx.streak((l if dir > 0 else r) + o - Vector2(dir * 60.0, 0), (r if dir > 0 else l) + o, Color(0.9, 0.97, 1.0, 0.8), 9.0, 0.45 + 0.06 * k)
+			fx.feathers((l + r) * 0.5, Color(0.95, 0.98, 1.0), 6, 420, 8, 0.9, "folha")
+			Sfx.play("whoosh", 0.7, -1.0)
+			return true
+	return false

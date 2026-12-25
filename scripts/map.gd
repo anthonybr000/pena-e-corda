@@ -17,10 +17,10 @@ const Art = preload("res://scripts/art.gd")
 ## Marcos desenhados ao lado da trilha: fase -> [desenho, altura]
 const MARCOS := {35: ["m_castelo", 262.0], 40: ["m_ponte", 118.0], 47: ["m_barco", 130.0], 50: ["m_farol", 330.0], 75: ["m_castelo", 230.0], 80: ["m_farol", 300.0]}
 ## Ato 2: chão emprestado de uma região do Ato 1 e o tom por cima (caverna escura, serra nevada)
-const CHAO := [0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 5, 5, 4, 7, 2, 0, 2, 2]
+const CHAO := [0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 5, 5, 4, 7, 8, 8, 8, 8]
 const CHAO_TOM := [Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE,
 	Color(1.0, 0.94, 0.78), Color(0.62, 0.56, 0.52), Color(0.48, 0.44, 0.46), Color(0.40, 0.44, 0.58), Color(1.0, 0.82, 0.70), Color.WHITE,
-	Color(1.08, 1.08, 1.08), Color(0.96, 1.0, 1.06), Color(1.0, 1.0, 1.0), Color(0.86, 0.9, 1.06)]
+	Color.WHITE, Color(0.90, 0.95, 1.0), Color(0.98, 0.88, 0.88), Color(0.52, 0.62, 0.92)]
 const Lay = preload("res://scripts/lay.gd")
 const N_REG := 18
 const STEP := 172.0        # distância vertical entre fases
@@ -341,10 +341,10 @@ func _draw_trees() -> void:
 		[["m_rocha", 100.0], ["m_cogu", 66.0], ["m_rocha", 70.0]],
 		[["v_moita", 74.0], ["m_seca", 140.0], ["v_flores", 58.0], ["v_arvore", 150.0]],
 		[["m_palmeira", 170.0], ["v_pedra", 54.0], ["m_junco", 70.0], ["m_rocha", 70.0]],
-		[["v_pinheiro", 170.0], ["v_pinheiro", 200.0], ["v_pinheiro", 140.0], ["v_pedra", 56.0]],
-		[["v_moita", 70.0], ["v_pedra", 56.0], ["v_pedra", 70.0], ["v_flores", 54.0]],
-		[["v_pedra", 80.0], ["v_pedra", 64.0], ["v_pinheiro", 140.0], ["v_pinheiro", 170.0]],
-		[["v_pedra", 70.0], ["v_pinheiro", 130.0], ["v_pedra", 90.0]]]
+		[["m_pinheiro_neve", 170.0], ["m_pinheiro_neve", 200.0], ["m_pinheiro_neve", 140.0], ["m_pedra_neve", 56.0]],
+		[["m_pedra_neve", 56.0], ["m_pinheiro_neve", 120.0], ["m_pedra_neve", 70.0], ["m_pedra_neve", 46.0]],
+		[["m_pedra_neve", 80.0], ["m_pedra_neve", 64.0], ["m_pinheiro_neve", 140.0], ["m_pedra_neve", 96.0]],
+		[["m_pedra_neve", 70.0], ["m_pinheiro_neve", 130.0], ["m_pedra_neve", 90.0]]]
 	for i in int(420 * map_h / 5600.0):
 		var p := Vector2(rng.randf_range(-10, 910), rng.randf_range(60, map_h))
 		var row := _region_at(p.y - 20.0)
@@ -373,7 +373,7 @@ func _draw_trees() -> void:
 	itens.sort_custom(func(a, b): return a[0].y < b[0].y)
 	var tons := [Color.WHITE, Color.WHITE, Color(0.62, 0.66, 0.92), Color(0.66, 0.84, 0.72), Color(1.0, 0.98, 0.9), Color.WHITE, Color(0.78, 0.86, 0.74), Color.WHITE,
 		Color(1.0, 0.96, 0.82), Color(0.62, 0.56, 0.54), Color(0.5, 0.46, 0.5), Color(0.44, 0.48, 0.64), Color(1.0, 0.84, 0.74), Color.WHITE,
-		Color(0.62, 0.66, 0.92), Color(1.02, 1.04, 1.1), Color(0.62, 0.66, 0.92), Color(0.62, 0.66, 0.92)]
+		Color.WHITE, Color(1.0, 1.02, 1.06), Color(1.0, 0.90, 0.92), Color(0.66, 0.74, 1.0)]
 	for o in itens:
 		var tx := Art.tex(o[1])
 		if tx == null:
@@ -674,7 +674,7 @@ func _open_bau() -> void:
 	var k := GameData.chests_opened
 	var n_ready := Meta.chests_ready()
 	popup = _popup_layer()
-	var win := UiKit.window("Baú de Estrelas", 800, "gold", 32)
+	var win := UiKit.window("Baú de Estrelas", 780, "gold", 32)
 	UiKit.center_in(popup, win)
 	var v := UiKit.body(win)
 	v.add_theme_constant_override("separation", 12)
@@ -700,7 +700,7 @@ func _open_bau() -> void:
 		row.add_child(chip)
 		if i < 3:
 			row.add_child(UiKit.label("›", 22, UiKit.INK_SOFT, 0))
-	v.add_child(UiKit.ink(tr("Surpresa! Ao abrir, o baú pode subir de raridade. Quanto mais raro, melhor o que vem dentro."), 20, UiKit.INK_SOFT))
+	v.add_child(UiKit.wrap(UiKit.ink(tr("Surpresa! Ao abrir, o baú pode subir de raridade. Quanto mais raro, melhor o que vem dentro."), 20, UiKit.INK_SOFT), 680.0))
 	var ob := UiKit.button("Abrir!" if n_ready > 0 else "Fechar", Vector2(440, 78), n_ready > 0, 32)
 	ob.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	ob.pressed.connect(_do_open_bau if n_ready > 0 else _close_popup)
@@ -845,6 +845,9 @@ func _show_news(n: int) -> void:
 			return
 		if c["go"] == "vila":
 			main.goto_village()
+			return
+		if c["go"] == "loja":
+			main.goto_village("loja")
 			return
 		if c["go"] == "cidade":
 			main.goto_city({"forja": "forja", "arvore": "arvore"}.get(key, "treino"))
@@ -1094,16 +1097,39 @@ func _details(n: int) -> void:
 		dr.add_child(UiKit.ink("Solta", 17, UiKit.INK_SOFT))
 		dr.add_child(Widgets.icon(0, 16, str(e["drop"])))
 		dr.add_child(UiKit.ink("x%d" % GameData.drop_amount(e, n), 18, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
+		var ex: Dictionary = e.get("extra", {})
+		for k in ex:
+			dr.add_child(Widgets.icon(0, 16, k))
+			dr.add_child(UiKit.ink("x%d" % int(ex[k]), 18, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
 	v.add_child(UiKit.divider(740))
 	v.add_child(UiKit.ink("A fase rende", 22, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true))
 	var rew := UiKit.hbox(14)
 	v.add_child(rew)
 	rew.add_child(Widgets.tile("coins", "%d+" % int(_stage_rewards(n)["coins"]), 0, 104.0, Callable(), true))
+	# até 3 itens em destaque (os que mais fazem falta); o resto vai numa linha miúda
 	var rg := GameData.stage_range(n)
-	for k in rg:
+	var pede := Meta.needs_raw(3)
+	var ks: Array = rg.keys()
+	ks.sort_custom(func(a, b): return int(pede.get(a, 0)) - GameData.mat(a) > int(pede.get(b, 0)) - GameData.mat(b))
+	var resto := UiKit.hbox(8)
+	resto.add_child(UiKit.ink("E mais:", 17, UiKit.INK_SOFT))
+	for i in ks.size():
+		var k: String = ks[i]
 		var lo := int(rg[k][0])
 		var hi := int(rg[k][1])
-		rew.add_child(Widgets.tile(k, ("%d–%d" % [lo, hi]) if lo != hi else str(hi), 0, 104.0, _item_info.bind(k), true))
+		var txt := ("%d–%d" % [lo, hi]) if lo != hi else str(hi)
+		if i < 3:
+			rew.add_child(Widgets.tile(k, txt, 0, 112.0, _item_info.bind(k), true))
+		else:
+			var ic := Widgets.icon(0, 14, k)
+			ic.mouse_filter = Control.MOUSE_FILTER_PASS
+			ic.gui_input.connect(Widgets._tap_input.bind(ic, _item_info.bind(k)))
+			resto.add_child(ic)
+			resto.add_child(UiKit.ink(txt, 17, UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT, true))
+	if ks.size() > 3:
+		v.add_child(resto)
+	else:
+		resto.queue_free()
 	v.add_child(UiKit.wrap(UiKit.ink("Com 3 estrelas você ganha o máximo.", 18, UiKit.INK_SOFT), 720.0))
 	if Meta.streak_specials() > 0:
 		v.add_child(UiKit.wrap(UiKit.ink("Vitórias seguidas: você começa com uma peça especial!", 18, UiKit.P_ACTION, HORIZONTAL_ALIGNMENT_CENTER, true), 720.0))

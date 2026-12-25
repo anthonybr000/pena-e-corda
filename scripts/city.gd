@@ -2,7 +2,7 @@ extends "res://scripts/village.gd"
 ## Alcor, a segunda cidade: treinadores (peças do nível 5 ao 10), a curandeira Malva (o lobo) e a Forja
 ## de Brígida (arcos e capas). Usa a mesma tela da Vila; a Vila continua com tudo o que tinha.
 
-const ABAS := [["treino", "Treinadores", "c_quartel"], ["cura", "Curandeira", "c_cura"], ["forja", "Forja", "c_forja"], ["arvore", "Elementos", "retrato_oren"]]
+const ABAS := [["treino", "Treinadores", "c_quartel"], ["cura", "Curandeira", "c_cura"], ["forja", "Forja", "c_forja"], ["arvore", "Árvore", "retrato_oren"]]
 const PREDIOS := {"treino": ["c_quartel", 158.0, "Quartel"], "cura": ["c_cura", 450.0, "Casa da Malva"], "forja": ["c_forja", 742.0, "Forja de Brígida"]}
 
 var pet_actor: Node2D
@@ -42,7 +42,7 @@ func _tab_badge(id: String) -> int:
 					c += 1
 		"cura":
 			var d := GameData.pet_next()
-			c = 1 if not d.is_empty() and GameData.can_afford(d["cost"]) else 0
+			c = 1 if not d.is_empty() and GameData.unlocked >= int(d.get("req", 0)) and GameData.can_afford(d["cost"]) else 0
 		"forja":
 			for g in GameData.GEAR:
 				if not GameData.gear.has(g["id"]) and GameData.can_afford(g["cost"]) and GameData.unlocked >= int(g.get("req", 0)):
@@ -52,6 +52,8 @@ func _tab_badge(id: String) -> int:
 				for el in GameData.TREE_ORDER:
 					if GameData.tree_rank(el) < GameData.TREE_MAX and GameData.can_afford(GameData.tree_cost(el)):
 						c = 1
+			if GameData.awake_free() > 0:
+				c = 1
 	return c
 
 
@@ -67,7 +69,7 @@ func _build_top() -> void:
 func _build_tab(first: bool) -> void:
 	match tab:
 		"treino":
-			content.add_child(_fala("retrato_iris", "Capitã Íris", "Na minha guarda, ninguém para no nível 5. Traga ferro e disposição."))
+			content.add_child(_fala("retrato_iris", "Capitã Íris", "Na minha guarda, ninguém para no nível 7. Traga ferro e disposição."))
 			_build_equip(first)
 			if Unlocks.has("poder"):
 				content.add_child(_poderes())
@@ -126,7 +128,7 @@ func _poderes() -> Control:
 
 func _build_cura(first: bool) -> void:
 	var lv := GameData.pet
-	var falas := ["A pata dele ainda está gelada. Com as ervas-lua e o mel, eu resolvo.", "Olha esse rabo! Quando ele crescer, traga mais coisas da lista.", "Este já caça sozinho. Falta pouco para virar um Guardião.", "Nunca vi um lobo assim. Cuide bem dele."]
+	var falas := ["A pata dele ainda está gelada. Com as ervas-lua e o mel, eu resolvo.", "Olha esse rabo! Quando ele crescer, traga mais coisas da lista.", "Este já caça sozinho. Falta pouco para virar um Guardião.", "Nunca vi um lobo assim. E ele ainda não parou de crescer.", "Ele ouve o que a gente não ouve. A caverna ensinou isso a ele.", "Este é o lobo mais forte que já passou por esta porta. Cuide bem dele."]
 	content.add_child(_fala("retrato_malva", "Malva", falas[lv]))
 	var p := UiKit.panel(Vector2(CARD_W, 0))
 	content.add_child(p)
@@ -169,7 +171,10 @@ func _build_cura(first: bool) -> void:
 		var row := HBoxContainer.new()
 		v.add_child(row)
 		row.add_child(_cost_row(nx["cost"]))
-		var ok := GameData.can_afford(nx["cost"])
+		var req := int(nx.get("req", 0))
+		var ok := GameData.can_afford(nx["cost"]) and GameData.unlocked >= req
+		if GameData.unlocked < req:
+			v.add_child(UiKit.wrap(UiKit.label(tr("A Malva só consegue seguir depois da fase %d.") % (req - 1), 18, Color("ffcfa8"), 3), 800.0))
 		var b := UiKit.button("Curar" if lv == 0 else "Evoluir", Vector2(230, 72), ok, 25)
 		b.disabled = not ok
 		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -270,57 +275,107 @@ func _gear_card(g: Dictionary) -> Control:
 	return p
 
 
-# ======================= árvore de elementos (Oren) =======================
+# ======================= árvore de habilidades (Oren) =======================
+
+const ArvoreUi = preload("res://scripts/arvore_ui.gd")
+var pagina := "elementos"     # "elementos" ou "despertar"
+var ramo := "fogo"
+var _brotou := ""
+var _viu_arvore := false
 
 func _build_arvore(first: bool) -> void:
+	if (first or not _viu_arvore) and GameData.awake_free() > 0:
+		pagina = "despertar"
+	_viu_arvore = true
+	# as duas partes da árvore
+	var abas := HBoxContainer.new()
+	abas.add_theme_constant_override("separation", 10)
+	content.add_child(abas)
+	for a in [["elementos", "Elementos", "it_brasa"], ["despertar", "Despertar", "ui_despertar"]]:
+		var b := UiKit.button("", Vector2((CARD_W - 10.0) / 2.0, 76), pagina == a[0], 22)
+		b.name = "Aba_" + str(a[0])
+		var h := UiKit.hbox(10)
+		b.add_child(h)
+		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+		h.add_child(Art.rect(str(a[2]), Vector2(58, 58)))
+		h.add_child(UiKit.label(str(a[1]), 23, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true))
+		b.pressed.connect(func():
+			pagina = a[0]
+			_refresh())
+		if a[0] == "despertar" and GameData.awake_free() > 0 and pagina != "despertar":
+			var dot := UiKit.badge_dot()
+			b.add_child(dot)
+			dot.position = Vector2((CARD_W - 10.0) / 2.0 - 40.0, -10)
+			dot.set_text("!")
+		abas.add_child(b)
+	var av := ArvoreUi.new()
+	av.pagina = pagina
+	av.sel = ramo
+	content.add_child(av)
+	if _brotou != "":
+		av.brota[_brotou] = 1.0
+		_brotou = ""
+	av.escolheu.connect(func(id: String):
+		if pagina == "elementos":
+			ramo = id
+			_refresh()
+		elif id != "despertar":
+			UiKit.toast(self, tr("Um ponto novo a cada 100 fases. Este ícone ainda está trancado."), av.get_global_rect().position + Vector2(434, 120)))
+	if pagina == "despertar":
+		_painel_despertar()
+		return
+	_painel_ramo(av)
+	_painel_refazer()
+
+
+## O ramo escolhido: o que faz, o próximo grau, o custo e o botão.
+func _painel_ramo(av: Control) -> void:
 	var livre := GameData.tree_free()
 	var trava := GameData.tree_lock - int(Time.get_unix_time_from_system())
-	var fala := "A parede do Teodor ensina quatro flechas. Um ponto a cada 10 níveis: escolha com calma."
-	if trava > 0:
-		fala = tr("Os pontos voltam em %d min. Mão calma.") % int(ceil(trava / 60.0))
-	content.add_child(_fala("retrato_oren", "Mestre Oren", fala))
-	var topo := UiKit.panel(Vector2(CARD_W, 0))
-	content.add_child(topo)
-	var th := HBoxContainer.new()
-	th.add_theme_constant_override("separation", 14)
-	topo.add_child(th)
-	var info := UiKit.label(tr("Pontos: %d livres de %d  (nível %d)") % [livre, GameData.tree_points(), GameData.hero_level()], 22, UiKit.GOLD, 4)
-	info.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	th.add_child(info)
-	var i := 0
-	for el in GameData.TREE_ORDER:
-		var d: Dictionary = GameData.TREE[el]
-		var r := GameData.tree_rank(el)
-		var p := UiKit.panel(Vector2(CARD_W, 0))
-		content.add_child(p)
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 14)
-		p.add_child(h)
-		h.add_child(Art.rect("it_" + str(GameData.ESSENCIA[el]), Vector2(100, 100)))
-		var v := VBoxContainer.new()
-		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		h.add_child(v)
-		var nome := UiKit.label(tr(str(d["name"])) + "  " + "●".repeat(r) + "○".repeat(GameData.TREE_MAX - r), 23, d["cor"], 4)
-		v.add_child(nome)
-		v.add_child(UiKit.wrap(UiKit.label(str(d["desc"]), 17, UiKit.CREAM, 3), 470.0))
-		if r < GameData.TREE_MAX:
-			v.add_child(_cost_row(GameData.tree_cost(el)))
-		var ok := r < GameData.TREE_MAX and livre > 0 and GameData.can_afford(GameData.tree_cost(el))
-		var b := UiKit.button("Completo" if r >= GameData.TREE_MAX else "Aprender", Vector2(190, 66), ok, 22)
-		b.disabled = not ok
-		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		b.pressed.connect(func():
-			if GameData.tree_up(el):
-				Sfx.play("upgrade")
-				var c := p.get_global_rect().get_center()
-				fx.sparks(c, d["cor"], 26, 700, 0.5)
-				fx.ring(c, d["cor"], 220, 12, 0.5)
-			_refresh())
-		h.add_child(b)
-		if first:
-			UiKit.pop_in(p, i * 0.04)
-		i += 1
-	# refazer: caro e demorado
+	var el := ramo
+	var d: Dictionary = GameData.TREE[el]
+	var r := GameData.tree_rank(el)
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	content.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	var topo := HBoxContainer.new()
+	v.add_child(topo)
+	topo.add_child(UiKit.label(tr(str(d["name"])) + "  %d/%d" % [r, GameData.TREE_MAX], 26, d["cor"], 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+	topo.add_child(_spacer())
+	topo.add_child(UiKit.label((tr("Os pontos voltam em %d min") % int(ceil(trava / 60.0))) if trava > 0 else tr("Pontos: %d livres de %d") % [livre, GameData.tree_points()], 19, UiKit.GOLD, 4))
+	v.add_child(UiKit.wrap(UiKit.label(str(d["desc"]), 18, UiKit.CREAM, 3), 820.0))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	v.add_child(h)
+	if r < GameData.TREE_MAX:
+		h.add_child(_cost_row(GameData.tree_cost(el)))
+	else:
+		h.add_child(_spacer())
+	var ok := r < GameData.TREE_MAX and livre > 0 and GameData.can_afford(GameData.tree_cost(el))
+	var b := UiKit.button("Completo" if r >= GameData.TREE_MAX else "Aprender", Vector2(230, 72), ok, 24)
+	b.name = "Aprender"
+	b.disabled = not ok
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(func():
+		var alvo: Vector2 = av.get_global_rect().position + av._ponto(el, av.PASSOS[mini(3, GameData.tree_rank(el))])
+		if GameData.tree_up(el):
+			_brotou = el
+			Sfx.play("upgrade")
+			Sfx.play("chime", 0.9)
+			fx.converge(alvo, d["cor"], 22, 220, 0.4, 8.0)
+			fx.sparks(alvo, d["cor"], 30, 760, 0.6)
+			fx.ring(alvo, d["cor"], 200, 12, 0.5)
+			fx.feathers(alvo, d["cor"], 10, 260, 11, 1.3, "folha")
+		_refresh())
+	h.add_child(b)
+	v.add_child(UiKit.wrap(UiKit.label(tr("Um ponto a cada 10 níveis de Arch (nível atual: %d). Toque num galho para escolher.") % GameData.hero_level(), 15, Color(1, 1, 1, 0.65), 3), 820.0))
+
+
+## Refazer: caro e demorado.
+func _painel_refazer() -> void:
 	var rp := UiKit.panel(Vector2(CARD_W, 0))
 	content.add_child(rp)
 	var rh := HBoxContainer.new()
@@ -343,6 +398,58 @@ func _build_arvore(first: bool) -> void:
 			Sfx.play("thud")
 		_refresh())
 	rh.add_child(rb)
+
+
+## O modo Despertar: custa o ponto da fase 100.
+func _painel_despertar() -> void:
+	var tem := GameData.awake.has("despertar")
+	var livre := GameData.awake_free()
+	var d: Dictionary = GameData.AWAKE[0]
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	content.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	p.add_child(v)
+	var topo := HBoxContainer.new()
+	v.add_child(topo)
+	topo.add_child(UiKit.label("Despertar", 26, Color("ffd36a"), 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+	topo.add_child(_spacer())
+	topo.add_child(UiKit.label(tr("Pontos do Despertar: %d") % livre, 19, UiKit.GOLD, 4))
+	v.add_child(UiKit.wrap(UiKit.label(str(d["desc"]), 18, UiKit.CREAM, 3), 820.0))
+	for par in [["it_b_perf", "Disparo Certeiro: devolve 40% da carga."], ["ui_corda", "Flecha de Corda: prende por 1 turno a mais."], ["ui_solar", "Flecha Solar: cura 15% da saúde."], ["ui_pata", "Lobo da Serra: a barra dele enche em dobro."]]:
+		var l := HBoxContainer.new()
+		l.add_theme_constant_override("separation", 10)
+		v.add_child(l)
+		l.add_child(Art.rect(par[0], Vector2(44, 44)))
+		var tx := UiKit.wrap(UiKit.label(par[1], 17, Color("ffe7a0"), 3), 740.0)
+		tx.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		l.add_child(tx)
+	var b := UiKit.button("Despertar aprendido" if tem else ("Despertar" if livre > 0 else "Vença a fase 100"), Vector2(480, 78), livre > 0 and not tem, 26)
+	b.name = "Despertar"
+	b.disabled = tem or livre <= 0
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(_aprende_despertar)
+	v.add_child(b)
+
+
+func _aprende_despertar() -> void:
+	if not GameData.awake_up("despertar"):
+		Sfx.play("nope")
+		return
+	var c: Vector2 = scroller.get_global_rect().position + Vector2(434, 386)
+	Sfx.play("charge", 0.8)
+	fx.converge(c, Color("ffd36a"), 50, 420, 0.7, 11.0)
+	if not GameData.args.has("qa"):
+		await get_tree().create_timer(0.7).timeout
+	fx.glow_flash(c, Color(1, 0.88, 0.5), 460, 0.8)
+	fx.ring(c, Color("ffe27a"), 420, 20, 0.8)
+	fx.feathers(c, Color("cfd8ea"), 24, 420, 15, 2.0)
+	for i in 12:
+		fx.lance(c, c, c + Vector2.from_angle(TAU * i / 12.0) * 360, Color(1, 0.9, 0.5), 34, 0.7)
+	Sfx.play("fanfare", 0.8)
+	Sfx.play("roar", 1.4, -3.0)
+	_refresh()
+	Guide.open(self, [{"title": "Arch despertou!", "art": Art.rect("ui_despertar", Vector2(260, 260)), "text": "Na luta, uma barra dourada enche quando você perde saúde (o escudo não conta) e não esvazia se você se curar. Cheia, toque nela: dobro de dano, causado e recebido, por 3 jogadas.", "ok": "Estou pronto!"}])
 
 
 # ======================= cena =======================

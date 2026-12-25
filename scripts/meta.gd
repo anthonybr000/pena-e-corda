@@ -204,6 +204,233 @@ static func craft(out: String) -> bool:
 	return true
 
 
+# ======================= o que falta, Melhorar tudo e loja =======================
+
+## O material bruto já apareceu em alguma fase aberta (a lã vem do Curral)?
+static func known_raw(k: String) -> bool:
+	if GameData.mat(k) > 0:
+		return true
+	if k == "la":
+		return GameData.bld("curral") > 0
+	for n in range(1, GameData.unlocked + 1):
+		if GameData.stage_loot(n, 3).has(k):
+			return true
+	return false
+
+
+## Tudo o que os próximos passos pedem, com as receitas abertas até o material bruto.
+## prof = quantos níveis de cada peça entram na conta.
+static func needs_raw(prof := 2) -> Dictionary:
+	var bruto := {}
+	var pede := {}
+	var soma := func(c: Dictionary):
+		for k in c:
+			if k != "coins":
+				pede[k] = int(pede.get(k, 0)) + int(c[k])
+	for u in GameData.UPGRADES:
+		for i in prof:
+			var lv := GameData.upg(u.id) + i
+			if lv < int(u.max):
+				soma.call(GameData.upgrade_cost(u, lv))
+	if Unlocks.has("obras"):
+		for b in BUILDINGS:
+			var nl := next_level(b)
+			if not nl.is_empty() and GameData.unlocked + 3 >= int(nl["req"]):
+				soma.call(nl["cost"])
+	if GameData.alcor():
+		var pn := GameData.pet_next()
+		if not pn.is_empty():
+			soma.call(pn["cost"])
+	if Unlocks.has("forja"):
+		for g in GameData.GEAR:
+			if not GameData.gear.has(g["id"]) and GameData.unlocked >= int(g.get("req", 0)):
+				soma.call(g["cost"])
+	if GameData.tree_open():
+		for el in GameData.TREE_ORDER:
+			if GameData.tree_rank(el) < GameData.TREE_MAX:
+				soma.call(GameData.tree_cost(el))
+	for k in pede:
+		_abre_receita(k, int(pede[k]), bruto, {})
+	return bruto
+
+
+static func _abre_receita(k: String, n: int, bruto: Dictionary, usado: Dictionary) -> void:
+	if str(GameData.MATERIALS[k]["cat"]) != "craft":
+		if str(GameData.MATERIALS[k]["cat"]) == "raw":
+			bruto[k] = int(bruto.get(k, 0)) + n
+		return
+	var tem := mini(n, maxi(0, GameData.mat(k) - int(usado.get(k, 0))))
+	usado[k] = int(usado.get(k, 0)) + tem
+	n -= tem
+	if n <= 0:
+		return
+	var ins: Dictionary = recipe_for(k)["in"]
+	for i in ins:
+		if i != "coins":
+			_abre_receita(i, int(ins[i]) * n, bruto, usado)
+
+
+## Garante n unidades de k em "m", fabricando na Oficina o que faltar. Devolve false se não der.
+static func _garante(m: Dictionary, k: String, n: int, feitos: Array) -> bool:
+	var giro := 0
+	while int(m.get(k, 0)) < n:
+		giro += 1
+		var r := recipe_for(k)
+		if giro > 60 or r.is_empty() or not recipe_open(r):
+			return false
+		for i in r["in"]:
+			if not _garante(m, i, int(r["in"][i]), feitos):
+				return false
+			m[i] = int(m.get(i, 0)) - int(r["in"][i])
+		m[k] = int(m.get(k, 0)) + 1
+		feitos.append(k)
+	return true
+
+
+## Paga um custo fabricando os itens da Oficina que faltarem. Devolve {"ok", "mats", "coins", "feitos"}.
+static func _paga_fabricando(cost: Dictionary) -> Dictionary:
+	var m: Dictionary = GameData.mats.duplicate()
+	m["coins"] = GameData.coins
+	var feitos := []
+	# primeiro reserva tudo o que é bruto, depois fabrica: um item não rouba o ingrediente do outro
+	for k in cost:
+		if not _garante(m, k, int(cost[k]), feitos):
+			return {"ok": false}
+		m[k] = int(m.get(k, 0)) - int(cost[k])
+	var c := int(m["coins"])
+	m.erase("coins")
+	return {"ok": true, "mats": m, "coins": c, "feitos": feitos}
+
+
+## Ordem de compra: a peça mais atrasada primeiro; no empate, dano e saúde antes do resto.
+const ORDEM_PECAS := ["arco", "vigor", "aljava", "escudo", "pontas", "ervas"]
+
+## Gasta o que dá, na melhor ordem, até o teto. Com so_ver, só calcula. Devolve {"pecas": {id: níveis}, "feitos": n}.
+static func melhorar_tudo(teto: int, so_ver := false) -> Dictionary:
+	var g0 := [GameData.mats.duplicate(), GameData.coins, GameData.upgrades.duplicate(), GameData.hp]
+	var pecas := {}
+	var n_feitos := 0
+	var giro := 0
+	while giro < 120:
+		giro += 1
+		var fila := []
+		for id in ORDEM_PECAS:
+			if GameData.upg(id) < teto:
+				fila.append([GameData.upg(id) * 10 + ORDEM_PECAS.find(id), id])
+		fila.sort_custom(func(a, b): return a[0] < b[0])
+		var comprou := false
+		for f in fila:
+			var id: String = f[1]
+			var r := _paga_fabricando(GameData.upgrade_cost(GameData.upgrade_def(id)))
+			if not r["ok"]:
+				continue
+			var antes := GameData.max_hp()
+			GameData.mats = r["mats"]
+			GameData.coins = r["coins"]
+			GameData.upgrades[id] = GameData.upg(id) + 1
+			if id == "vigor":
+				GameData.hp += GameData.max_hp() - antes
+			pecas[id] = int(pecas.get(id, 0)) + 1
+			n_feitos += (r["feitos"] as Array).size()
+			comprou = true
+			break
+		if not comprou:
+			break
+	if so_ver:
+		GameData.mats = g0[0]
+		GameData.coins = g0[1]
+		GameData.upgrades = g0[2]
+		GameData.hp = g0[3]
+	elif not pecas.is_empty():
+		if n_feitos > 0:
+			GameData.count("craft", n_feitos)
+		GameData.save_game()
+		GameData.data_changed.emit()
+	return {"pecas": pecas, "feitos": n_feitos}
+
+
+## Uma melhoria que já dá para pagar (para sugerir depois de perder). "" = nenhuma.
+static func sugestao() -> String:
+	var p: Dictionary = melhorar_tudo(GameData.upg_cap(), true)["pecas"]
+	return str(p.keys()[0]) if not p.is_empty() else ""
+
+
+# ---------------- loja de materiais ----------------
+
+static func preco(k: String) -> Array:
+	return [GameData.LOJA_COMUM, GameData.LOJA_MEDIO, GameData.LOJA_ATO2][GameData.LOJA_CLASSE.get(k, 2)]
+
+
+static func loja_itens() -> Array:
+	return GameData.MATERIAL_ORDER.filter(func(k): return known_raw(k))
+
+
+## Quanto a loja ainda tem hoje (o estoque volta a cada dia).
+static func loja_estoque(k: String) -> int:
+	var hoje := Time.get_date_string_from_system()
+	if GameData.shop_day != hoje:
+		GameData.shop_day = hoje
+		GameData.shop_out = {}
+	return maxi(0, int(preco(k)[2]) - int(GameData.shop_out.get(k, 0)))
+
+
+static func loja_compra(k: String, n := 1) -> bool:
+	if n <= 0 or loja_estoque(k) < n or GameData.coins < int(preco(k)[1]) * n:
+		return false
+	GameData.coins -= int(preco(k)[1]) * n
+	GameData.add_mat(k, n)
+	GameData.shop_out[k] = int(GameData.shop_out.get(k, 0)) + n
+	GameData.count("loja")
+	GameData.save_game()
+	GameData.data_changed.emit()
+	return true
+
+
+static func loja_vende(k: String, n := 1) -> int:
+	n = mini(n, GameData.mat(k))
+	if n <= 0:
+		return 0
+	GameData.mats[k] = GameData.mat(k) - n
+	var ganho := int(preco(k)[0]) * n
+	GameData.coins += ganho
+	GameData.count("loja")
+	GameData.save_game()
+	GameData.data_changed.emit()
+	return ganho
+
+
+## O que sobra depois de reservar os próximos 3 níveis de cada peça e o resto da lista: {material: quantos}.
+static func sobras() -> Dictionary:
+	var n := needs_raw(3)
+	var out := {}
+	for k in loja_itens():
+		var s := GameData.mat(k) - int(n.get(k, 0))
+		if s > 0:
+			out[k] = s
+	return out
+
+
+## Até 3 materiais em destaque na região da fase n: os que ela solta e mais fazem falta agora.
+static func destaques(n: int) -> Array:
+	var r := GameData.region_of(n)
+	var ini := 1 if r == 0 else int(GameData.REGION_END[r - 1]) + 1
+	var solta := {}
+	for i in range(ini, int(GameData.REGION_END[r]) + 1):
+		var l := GameData.stage_loot(i, 3)
+		for k in l:
+			if k != "palha" or r < 2:
+				solta[k] = int(solta.get(k, 0)) + int(l[k])
+	var pede := needs_raw(3)
+	var ks := solta.keys()
+	ks.sort_custom(func(a, b):
+		var fa := int(pede.get(a, 0)) - GameData.mat(a)
+		var fb := int(pede.get(b, 0)) - GameData.mat(b)
+		if (fa > 0) != (fb > 0):
+			return fa > 0
+		return int(solta[a]) > int(solta[b]))
+	return ks.slice(0, 3)
+
+
 # ======================= consumíveis =======================
 
 static func owned_boosters() -> Array:
@@ -331,32 +558,49 @@ static func roll_tier(bonus := 0.0) -> int:
 	return t
 
 
-## O conteúdo cresce com a raridade; ouro e lendário trazem itens raros (e essências, com a árvore aberta).
+## Moedas e no máximo mais 2 itens. Quanto mais raro o baú, mais daquilo que está faltando para o jogador.
+const CHEST_FALTA := [0, 6, 9, 16]          # unidades de um material comum; médio leva 60% e os do Ato 2, 45%
+
 static func chest_tiered(k: int, tier: int) -> Dictionary:
-	var out := {}
 	var base := chest_content(k)
-	for key in base:
-		var cat := str(GameData.MATERIALS.get(key, {}).get("cat", ""))
-		out[key] = int(base[key]) if cat == "booster" and tier < 2 else int(ceil(int(base[key]) * CHEST_MULT[tier]))
-	if tier >= 1:
-		var b: String = GameData.BOOSTER_ORDER[k % GameData.BOOSTER_ORDER.size()]
-		out[b] = int(out.get(b, 0)) + 1
-	if tier >= 2:
-		var raro := ""
-		for m in ["presa", "ferro", "concha", "chifre", "seda", "gelo_eterno", "pena_aguia"]:
-			for n in range(1, GameData.unlocked + 1):
-				if GameData.stage_loot(n, 1).has(m):
-					raro = m
-					break
-		if raro != "":
-			out[raro] = int(out.get(raro, 0)) + 3 + 2 * tier
-	if tier >= 3:
-		out["b_perf"] = int(out.get("b_perf", 0)) + 2
-		if GameData.tree_open():
-			for el in GameData.TREE_ORDER:
-				var e: String = GameData.ESSENCIA[el]
-				out[e] = int(out.get(e, 0)) + 2
+	var out := {"coins": int(ceil(int(base.get("coins", 40)) * CHEST_MULT[tier]))}
+	if tier == 0:
+		for key in base:
+			if key != "coins":
+				out[key] = int(base[key])
+				break
+		return out
+	var falta := mais_falta()
+	if falta != "":
+		out[falta] = maxi(2, int(round(CHEST_FALTA[tier] * [1.0, 0.6, 0.45][GameData.LOJA_CLASSE.get(falta, 2)])))
+	if tier == 2:
+		out[GameData.BOOSTER_ORDER[k % GameData.BOOSTER_ORDER.size()]] = 2
+	elif tier == 3:
+		if GameData.tree_open() and k % 2 == 0:
+			# a essência do elemento mais atrasado da árvore
+			var el: String = GameData.TREE_ORDER[0]
+			for e in GameData.TREE_ORDER:
+				if GameData.tree_rank(e) < GameData.tree_rank(el):
+					el = e
+			out[GameData.ESSENCIA[el]] = int(out.get(GameData.ESSENCIA[el], 0)) + 8
+		else:
+			out["b_perf"] = 4
 	return out
+
+
+## Material bruto já conhecido que mais faz falta para as próximas melhorias ("" = nenhum).
+static func mais_falta() -> String:
+	var n := needs_raw(3)
+	var best := ""
+	var pior := 0.0
+	for m in GameData.MATERIAL_ORDER:
+		if m in ["la", "bolota"] or not known_raw(m):
+			continue
+		var f: float = float(int(n.get(m, 0)) - GameData.mat(m)) * [0.5, 1.0, 1.0][GameData.LOJA_CLASSE.get(m, 2)]
+		if f > pior or best == "":
+			pior = maxf(f, 0.0)
+			best = m
+	return best
 
 
 ## Abre o próximo baú de estrelas. Devolve o conteúdo e a raridade em "_tier".
@@ -474,11 +718,13 @@ static func city_alert() -> String:
 	if not GameData.alcor():
 		return ""
 	var pn := GameData.pet_next()
-	if not pn.is_empty() and GameData.can_afford(pn["cost"]):
+	if not pn.is_empty() and GameData.unlocked >= int(pn.get("req", 0)) and GameData.can_afford(pn["cost"]):
 		return "lobo"
+	if GameData.awake_free() > 0:
+		return "despertar"
 	if Unlocks.has("forja"):
 		for g in GameData.GEAR:
-			if not GameData.gear.has(g["id"]) and GameData.can_afford(g["cost"]):
+			if not GameData.gear.has(g["id"]) and GameData.unlocked >= int(g.get("req", 0)) and GameData.can_afford(g["cost"]):
 				return "forja"
 	for u in GameData.UPGRADES:
 		if GameData.upg(u.id) >= GameData.vila_teto() and GameData.upg(u.id) < GameData.upg_cap() and GameData.can_afford(GameData.upgrade_cost(u)):

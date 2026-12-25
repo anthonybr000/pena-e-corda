@@ -13,6 +13,7 @@ const Dialog = preload("res://scripts/dialog.gd")
 const Title = preload("res://scripts/title.gd")
 const Lives = preload("res://scripts/lives.gd")
 const Unlocks = preload("res://scripts/unlocks.gd")
+const City = preload("res://scripts/city.gd")
 
 var main: Node
 var fails := 0
@@ -218,6 +219,15 @@ func _rich_state() -> void:
 
 func _run() -> void:
 	await _wait(0.8)
+	if GameData.args.has("conta"):
+		_conta_materiais()
+		get_tree().quit()
+		return
+	if GameData.args.has("so013"):
+		await _test_013()
+		print("QA done fails=%d" % fails)
+		get_tree().quit()
+		return
 	await _test_old_saves()
 	await _test_map_battle_settings()
 	_test_farm()
@@ -227,6 +237,7 @@ func _run() -> void:
 	await _test_beta()
 	await _test_011()
 	await _test_012()
+	await _test_013()
 	await _test_dev()
 	await _test_unlocks()
 	await _test_chest()
@@ -472,7 +483,10 @@ func _test_village() -> void:
 	var u0 := 0
 	for k in GameData.upgrades:
 		u0 += int(GameData.upgrades[k])
-	_press(v.content, "Melhorar")
+	for bt in v.content.find_children("*", "Button", true, false):
+		if bt.text == "Melhorar" and not bt.disabled:
+			bt.pressed.emit()
+			break
 	await _wait(0.3)
 	var u1 := 0
 	for k in GameData.upgrades:
@@ -624,7 +638,13 @@ func _test_beta() -> void:
 	for est in 3:
 		GameData.pet_up() if est > 0 else main.current._do_pet()
 		await _wait(0.4)
-	_check(GameData.pet == 3 and GameData.pet_next().is_empty() and not GameData.pet_up(), "lobo cura e evolui até Guardião")
+	_check(GameData.pet == 3 and not GameData.pet_up(), "lobo cura e evolui até Guardião; o próximo espera a fase 66")
+	GameData.unlocked = 66
+	_check(GameData.pet_up() and GameData.pet == 4 and not GameData.pet_up(), "0.13: Lobo do Eco na 66")
+	GameData.unlocked = 86
+	_check(GameData.pet_up() and GameData.pet == 5 and GameData.pet_next().is_empty(), "0.13: Lobo da Serra na 86")
+	GameData.unlocked = 41
+	GameData.pet = 3
 	_check(GameData.pet_fights(40) and GameData.pet_fights(41) and not GameData.pet_fights(20), "0.12: o lobo luta em todas as fases (menos na 20)")
 	_check(GameData.PATA in GameData.stage_kinds(41) and not GameData.PATA in GameData.stage_kinds(20), "0.12: Patas no tabuleiro só com o lobo")
 	var d0 := GameData.special_mult()
@@ -851,9 +871,15 @@ func _test_012() -> void:
 		await _espera(func(): return not (bd.busy or bd.locked) or b.ended, 20.0)
 		if b.ended:
 			break
+		# sem especiais sobrando de cascatas: um vizinho mudaria o combo
+		for x in bd.W:
+			for y in bd.H:
+				if bd.grid[x][y] != null and bd.grid[x][y].special != bd.SP_NONE:
+					bd.grid[x][y].set_special(bd.SP_NONE)
+					bd.grid[x][y].set_kind(x % 5 if (x + y) % 2 == 0 else (y + 2) % 5)
 		for q in c[1]:
 			var p = bd.grid[q[0].x][q[0].y]
-			if p == null or p.kind >= bd.COLLECT:
+			if p == null:
 				continue
 			p.set_ice(0)
 			p.set_kind(q[1])
@@ -1004,3 +1030,316 @@ func _test_reset() -> void:
 	_check(await _wait_screen(MapScreen), "mapa recarrega após apagar")
 	_check(GameData.unlocked == 1 and GameData.coins == 0 and GameData.buildings.is_empty(), "progresso apagado")
 	_check(_layer_with(SettingsPanel) == null, "configurações fecham após apagar")
+
+
+## --conta: quanto o jogo dá (3 estrelas, uma vez por fase) e quanto as melhorias pedem até cada fase.
+func _conta_materiais() -> void:
+	for ate in [30, 40, 50, 60, 70, 80, 90, 100]:
+		GameData.reset_progress(false)
+		GameData.unlocked = ate
+		var da := {}
+		for n in range(1, ate + 1):
+			var l := GameData.stage_loot(n, 3)
+			for k in l:
+				da[k] = int(da.get(k, 0)) + int(l[k])
+		var pede := {}
+		var moedas := 0
+		var custos := []
+		for u in GameData.UPGRADES:
+			for lv in GameData.upg_cap():
+				custos.append(GameData.upgrade_cost(u, lv))
+		for b in Meta.BUILDINGS:
+			for lv in b["levels"]:
+				if int(lv["req"]) <= ate:
+					custos.append(lv["cost"])
+		for d in GameData.PET:
+			if ate >= maxi(36, int(d.get("req", 0))):
+				custos.append(d["cost"])
+		for g in GameData.GEAR:
+			if ate >= maxi(42, int(g.get("req", 0))):
+				custos.append(g["cost"])
+		if ate >= GameData.ARVORE_AT:
+			for el in GameData.TREE_ORDER:
+				GameData.tree = {}
+				for i in mini(4, (ate / 10 + 1 + 3) / 4):
+					custos.append(GameData.tree_cost(el))
+					GameData.tree[el] = i + 1
+		for c in custos:
+			for k in c:
+				if k == "coins":
+					moedas += int(c[k])
+				else:
+					Meta._abre_receita(k, int(c[k]), pede, {})
+		var linha := "ate %d moedas=%d" % [ate, moedas]
+		for k in GameData.MATERIAL_ORDER:
+			if pede.has(k) or da.has(k):
+				linha += "  %s %d/%d" % [k, int(da.get(k, 0)), int(pede.get(k, 0))]
+		print("CONTA ", linha)
+		var det := ""
+		for u in GameData.UPGRADES:
+			var x := {}
+			for lv in GameData.upg_cap():
+				var cc := GameData.upgrade_cost(u, lv)
+				for k in cc:
+					if k != "coins":
+						Meta._abre_receita(k, int(cc[k]), x, {})
+			det += " %s(p%d f%d)" % [u.id, int(x.get("presa", 0)), int(x.get("ferro", 0))]
+		for g in GameData.GEAR:
+			var x := {}
+			for k in g["cost"]:
+				if k != "coins":
+					Meta._abre_receita(k, int(g["cost"][k]), x, {})
+			det += " %s@%d(p%d f%d)" % [g["id"], int(g.get("req", 0)), int(x.get("presa", 0)), int(x.get("ferro", 0))]
+		print("DET ", ate, det)
+
+
+func _cabe(raiz: Node, nome: String) -> void:
+	for c in raiz.find_children("*", "PanelContainer", true, false):
+		if c.is_visible_in_tree() and c is UiKit.WinPanel:
+			var r: Rect2 = c.get_global_rect()
+			var ok: bool = r.position.x >= -1.0 and r.end.x <= 901.0 and r.position.y >= -30.0 and r.end.y <= preload("res://scripts/lay.gd").h() + 1.0
+			if not ok:
+				_check(false, "janela cabe na tela: %s %s" % [nome, str(r)])
+				return
+	janelas += 1
+
+var janelas := 0
+
+
+func _test_013() -> void:
+	GameData.settings.touch_qte = 2
+	# 1. janelas dentro da tela nos 6 idiomas
+	var Loc = preload("res://scripts/loc.gd")
+	for lg in ["pt", "en", "es", "zh", "ja", "ko"]:
+		main._state_010(60)
+		GameData.settings.lang = lg
+		Loc.apply()
+		UiKit.reload_fonts()
+		main.goto_map({})
+		await _wait_screen(MapScreen)
+		var m = main.current
+		for est in [0, 1]:
+			GameData.chests_opened = 0 if est == 0 else GameData.total_stars() / Meta.CHEST_STEP
+			m._open_bau()
+			await _wait(0.35)
+			_cabe(m, "baú %d %s" % [est, lg])
+			m._close_popup()
+			await _wait(0.1)
+		for n in [10, 60, 58]:
+			m._open_stage(n)
+			await _wait(0.3)
+			_cabe(m, "fase %d %s" % [n, lg])
+			m._details(n)
+			await _wait(0.3)
+			_cabe(m, "detalhes %d %s" % [n, lg])
+			for c in m.get_children():
+				if c is CanvasLayer and c.layer == 16:
+					c.queue_free()
+			m._close_popup()
+			await _wait(0.1)
+		m._open_segredos()
+		await _wait(0.3)
+		_cabe(m, "segredos " + lg)
+		m._close_popup()
+	_check(janelas >= 54, "0.13: janelas cabem na tela nos 6 idiomas (%d)" % janelas)
+	GameData.settings.lang = "pt"
+	Loc.apply()
+	UiKit.reload_fonts()
+	# 2. baús: moedas e no máximo 2 itens
+	var pior := 0
+	for f in [12, 45, 70, 100]:
+		main._state_010(f)
+		for k in 24:
+			for ti in 4:
+				pior = maxi(pior, Meta.chest_tiered(k, ti).size())
+	_check(pior == 3, "0.13: nenhum baú passa de 3 prêmios (%d)" % pior)
+	# 3. QTE de 3 e 4 toques conta todos
+	for id in ["gaivota", "centopeia", "dente_frio_furia"]:
+		var q = preload("res://scripts/qte.gd").new()
+		q.setup(id, 0.4, false)
+		main.add_child(q)
+		var i := 0
+		while not q.resolved:
+			if i < q.beats.size() and q.t >= float(q.beats[i]):
+				i += 1
+				_finger(Vector2(300, 900))
+			await get_tree().process_frame
+		_check(q.completo and q.acertos == q.beats.size() and i == q.beats.size(), "0.13: %s conta os %d toques" % [id, q.beats.size()])
+	# 4. poder: 99,5% é pronto, e o toque no meio da cascata fica na fila
+	main._state_010(66)
+	GameData.awake = {"despertar": 1}
+	GameData.pet = 4
+	GameData.hp = GameData.max_hp()
+	for k in ["tut_desp", "tut_vento", "tut_lobo", "tut_escuro", "tut_pedra"]:
+		GameData.seen_story[k] = true
+	main.goto_battle(66)
+	await _wait_screen(Battle, 8.0)
+	await _espera(func(): return main.current.intro_done and not main.current.board.locked)
+	var b = main.current
+	b.enemy.hp_cur = 99999.0
+	b.enemy.hp = 99999.0
+	b.enemy.every = 90
+	b.countdown = 90
+	b.meter = 0.0
+	b._land(3, 0.9955)
+	_check(b.meter == 1.0 and b.skill_btn.ready_to_fire(), "0.13: 99,5% de carga já é pronto")
+	b.board.busy = true
+	b.skill_btn.try_fire()
+	_check(b._fila == "arco" and b.meter == 1.0, "0.13: toque durante a cascata entra na fila")
+	b.board.busy = false
+	_check(await _espera(func(): return b.meter < 0.5 and b._fila == ""), "0.13: e dispara quando as peças param")
+	await _espera(func(): return not b.board.locked, 8.0)
+	# 5. a dica não mostra peça escondida
+	b.board.luz = {}
+	for c in b.board.casas_tocha():
+		b.board.grid[c.x][c.y].acesa = false
+	_check(b.board.best_move(true).is_empty() and not b.board.best_move().is_empty(), "0.13: tudo escuro, nenhuma dica")
+	b.board.ilumina(Vector2i(4, 4), 2, 3)
+	var h: Array = b.board.best_move(true)
+	_check(h.is_empty() or (not b.board.escura(h[0]) and not b.board.escura(h[1])), "0.13: a dica só usa peças claras")
+	# 6. Despertar
+	b.desp = 0.0
+	b._perde_vida(GameData.max_hp() * 0.35)
+	var meio: float = b.desp
+	GameData.hp = GameData.max_hp()
+	b._land(2, 50.0)
+	_check(absf(meio - 0.5) < 0.02 and b.desp == meio, "0.13: a barra enche com saúde perdida e a cura não a esvazia")
+	b._perde_vida(GameData.max_hp() * 0.40)
+	b._update_ui()
+	_check(b.desp_bar.pronto(), "0.13: barra do Despertar cheia")
+	var atk0: float = b.hooks.attack_damage()
+	b._on_despertar()
+	await _espera(func(): return b.desp_t == 3 and not b.board.locked, 8.0)
+	_check(is_equal_approx(b.hooks.attack_damage(), roundf(atk0 * 2.0)) or absf(b.hooks.attack_damage() - atk0 * 2.0) <= 1.0, "0.13: desperto, o golpe do inimigo dobra")
+	var e0 := float(b.enemy.hp_cur)
+	b._damage_enemy(100.0, false, true, true)
+	_check(absf(e0 - float(b.enemy.hp_cur) - 200.0) < 1.0, "0.13: desperto, Arch causa o dobro")
+	for k in 3:
+		b.board.auto_move()
+		await _espera(func(): return b.board.busy or b.board.locked, 3.0)
+		await _espera(func(): return not (b.board.busy or b.board.locked) or b.ended, 20.0)
+	_check(b.desp_t == 0, "0.13: o Despertar dura 3 jogadas (%d)" % b.desp_t)
+	# 7. todo truque de inimigo roda sem travar o tabuleiro
+	var vistos := {}
+	for id in GameData.ENEMIES:
+		var ab := str(GameData.ENEMIES[id].get("ability", ""))
+		if ab == "" or vistos.has(ab):
+			continue
+		vistos[ab] = true
+		if not GameData.ABILITY_INFO.has(ab):
+			_check(false, "truque sem explicação: " + ab)
+		b.enemy = GameData.enemy_stats(id, 66)
+		b._enemy_id = id
+		b.enemy["phase2"] = false
+		b.enemy.hp_cur = float(b.enemy.hp) * 0.52
+		b.hooks.preview()
+		b._damage_enemy(float(b.enemy.hp) * 0.05, false)
+		b.hooks.preview()
+		GameData.hp = GameData.max_hp()
+		for g in 5:
+			b.hooks.after_attack()
+			b.hooks.preview()
+			b._update_ui()
+			b.hooks.on_turn_end()
+		b.hooks.quebra_defesas()
+		b.hooks.acorda()
+		b.poison = 0
+	await _wait(0.8)
+	await b.board.garante_jogada()
+	_check(vistos.size() >= 30 and not b.board.find_moves().is_empty(), "0.13: %d truques de inimigo rodam e sobra jogada" % vistos.size())
+	var rep := {}
+	for id in GameData.ENEMIES:
+		var ab := str(GameData.ENEMIES[id].get("ability", ""))
+		rep[ab] = int(rep.get(ab, 0)) + 1
+	_check(int(rep.get("fases", 0)) + int(rep.get("furia", 0)) == 1, "0.13: só o Lobo Alfa se enfurece")
+	# 8. duas derrotas seguidas: presente e sugestão
+	GameData.loss_row = {}
+	var tem0 := 0
+	for k in GameData.BOOSTER_ORDER:
+		tem0 += GameData.mat(k)
+	b._prepara_ajuda()
+	_check(b._ajuda.is_empty(), "0.13: 1 derrota, sem ajuda")
+	b._prepara_ajuda()
+	var tem1 := 0
+	for k in GameData.BOOSTER_ORDER:
+		tem1 += GameData.mat(k)
+	_check(b._ajuda.has("item") and tem1 == tem0 + 1 and GameData.next_booster == b._ajuda["item"], "0.13: 2 derrotas, 1 consumível de presente")
+	# 9. Melhorar tudo, loja e sobras
+	main._state_010(41)
+	GameData.coins = 60000
+	var antes := 0
+	for u in GameData.UPGRADES:
+		antes += GameData.upg(u.id)
+	var mats0: Dictionary = GameData.mats.duplicate()
+	var pl: Dictionary = Meta.melhorar_tudo(10, true)
+	_check(GameData.mats == mats0 and GameData.coins == 60000, "0.13: ver o plano não gasta nada")
+	var rr: Dictionary = Meta.melhorar_tudo(10)
+	var depois := 0
+	var neg := false
+	for u in GameData.UPGRADES:
+		depois += GameData.upg(u.id)
+	for k in GameData.mats:
+		neg = neg or int(GameData.mats[k]) < 0
+	_check(rr["pecas"] == pl["pecas"] and depois > antes and not neg and int(rr["feitos"]) > 0, "0.13: Melhorar tudo sobe %d níveis e fabrica %d itens" % [depois - antes, int(rr["feitos"])])
+	_check(GameData.coins >= 0 and (Meta.melhorar_tudo(10, true)["pecas"] as Dictionary).is_empty(), "0.13: gasta até não dar mais")
+	var c0 := GameData.coins
+	GameData.mats["ferro"] = 0
+	_check(Meta.loja_compra("ferro", 6) and not Meta.loja_compra("ferro", 1) and GameData.mat("ferro") == 6 and GameData.coins == c0 - 240, "0.13: loja vende até o estoque do dia")
+	_check(Meta.loja_vende("ferro", 6) == 60 and GameData.mat("ferro") == 0, "0.13: comprar custa 4 vezes a venda")
+	GameData.shop_day = "2000-01-01"
+	_check(Meta.loja_estoque("ferro") == 6, "0.13: o estoque volta no outro dia")
+	GameData.mats["pelagem"] = 400
+	var sb := Meta.sobras()
+	_check(int(sb.get("pelagem", 0)) > 200 and int(sb.get("pelagem", 0)) < 400, "0.13: sobras guardam o que as melhorias pedem")
+	GameData.save_game()
+	GameData.awake = {"despertar": 1}
+	GameData.loss_row = {"41": 2}
+	GameData.save_game()
+	GameData.awake = {}
+	GameData.loss_row = {}
+	GameData.load_game()
+	_check(GameData.awake.has("despertar") and int(GameData.loss_row.get("41", 0)) == 2, "0.13: Despertar e derrotas ficam salvos")
+	main.goto_village("loja")
+	await _wait_screen(Village)
+	_check(main.current.tab == "loja" and main.current.content.find_child("VenderSobras", true, false) != null, "0.13: aba Loja abre")
+	# 10. desbloqueios e ponto do Despertar
+	const Un := preload("res://scripts/unlocks.gd")
+	GameData.act_done = false
+	GameData.unlocked = 41
+	_check(Un.at("loja") == 21 and not Un.has("forja") and Un.at("alcor") == 36 and Un.at("poder") == 37, "0.13: forja só na 42, loja na 21")
+	main._state_010(100)
+	GameData.awake = {}
+	GameData.stars.erase("100")
+	_check(GameData.awake_free() == 0 and not GameData.awake_up("despertar"), "0.13: sem vencer a 100, sem ponto")
+	GameData.stars["100"] = 1
+	main.goto_city("arvore")
+	await _wait_screen(City)
+	_check(main.current.pagina == "despertar", "0.13: Alcor abre na página do Despertar quando há ponto")
+	main.current._aprende_despertar()
+	await _wait(0.4)
+	_check(GameData.awake.has("despertar") and GameData.awake_free() == 0 and not GameData.awake_up(""), "0.13: o ponto da 100 libera só o Despertar")
+	# 11. fase 100 sem festa
+	GameData.settings.touch_qte = 2
+	GameData.stars.erase("100")
+	main.goto_battle(100)
+	await _wait_screen(Battle, 8.0)
+	await _espera(func(): return main.current.intro_done)
+	b = main.current
+	for k in ["x100", "y100", "w100", "m100"]:
+		GameData.seen_story[k] = true
+	b._despertar = true
+	b.enemy.hp_cur = 1.0
+	b._damage_enemy(50.0, true)
+	b._victory()
+	await _wait(1.4)
+	_check(b.hero.a_cel < 0.05 and b.hero.mood < 0.0, "0.13: Arch não comemora na fase 100")
+	_check(await _espera(func(): return _btn(b, "Ir para Alcor", true) != null or _btn(b, "Continuar", true) != null, 15.0), "0.13: a 100 fecha e leva a Alcor")
+	GameData.act_done = false
+	# 12. reta final variada
+	var ini := {}
+	for n in range(91, 101):
+		for id in GameData.stage(n)["enemies"]:
+			ini[id] = int(ini.get(id, 0)) + 1
+	_check(ini.size() >= 11 and ini.values().max() <= 3, "0.13: fases 91 a 100 com %d inimigos diferentes" % ini.size())
+	main.goto_map({})
+	await _wait_screen(MapScreen)

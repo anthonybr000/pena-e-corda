@@ -311,8 +311,14 @@ const STORY := {
 		["Eco da Sombra", "Arch... filho... vem pra casa..."],
 		["Bram", "Não escuta! É ela. Mire no frio!"],
 	],
+	"m98": [
+		["Narrador", "Uma estátua dos Vigias, coberta de gelo, abre os olhos e fecha a passagem."],
+		["Bram", "A couraça dele é gelo puro. Flecha comum resvala. Fogo e as tochas racham!"],
+	],
 	"m99": [
-		["Narrador", "Diante do Trono de Gelo, o vento para de soprar."],
+		["Narrador", "Diante do Trono de Gelo, o vento para de soprar. Três vultos se levantam da neve."],
+		["Arch", "Cardo... Grumo... Teodor?"],
+		["Bram", "Não são eles. É só o que a Sombra guardou de cada um."],
 	],
 	"w99": [
 		["Narrador", "O Amuleto do Sol brilha mais forte. Arch ganhou mais um ponto de habilidade."],
@@ -336,6 +342,7 @@ const STORY := {
 		["Narrador", "A Sombra se desfez em neve. O vento voltou a soprar, morno, pela primeira vez em doze anos."],
 		["Narrador", "Em Alcor, uma pena cinzenta foi posta sobre a capa de Bram. E outra, nova, foi presa no capuz de Arch."],
 		["Mestre Oren", "Pena se ganha, não se pede. Você ganhou a sua, Vigia."],
+		["Mestre Oren", "Aquela luz que tomou seu corpo tem nome: Despertar. Venha à árvore, em Alcor, e eu ensino a chamá-la."],
 		["Narrador", "Fim do Ato 2. Obrigado por jogar até aqui! A história continua."],
 	],
 }

@@ -12,14 +12,14 @@ const ALT := 1080.0
 const FROST := Color("cfeaff")
 ## cor do alto do céu e da borda de baixo do chão, por região (continuam a imagem para fora)
 const TOPO := [Color("3190e6"), Color("4b8dd1"), Color("17123d"), Color("3f7051"), Color("2c86e0"), Color("5c79c8"), Color("4b6d69"), Color("248dde"),
-	Color("3a8ad8"), Color("1c1612"), Color("120e10"), Color("0c0e1c"), Color("c8704a"), Color("248dde"), Color("5f86b8"), Color("6a9ad8"), Color("6f80a8"), Color("1a2148")]
+	Color("3a8ad8"), Color("1c1612"), Color("120e10"), Color("0c0e1c"), Color("c8704a"), Color("248dde"), Color("4f8fd6"), Color("4583cc"), Color("4b74a8"), Color("0c1238")]
 const BASE := [Color("357a33"), Color("6f6429"), Color("1f3d5c"), Color("1d4a2c"), Color("4f8636"), Color("7a5230"), Color("2f4630"), Color("c9a970"),
-	Color("8a9a40"), Color("3a3028"), Color("2a2420"), Color("1c2030"), Color("6a5a30"), Color("c9a970"), Color("cfe0ee"), Color("dfe8f2"), Color("b8b4b8"), Color("e8f0fa")]
-## Ato 2: de que cenário cada região empresta a arte (8+ = arte própria, se existir) e o tom por cima
-const ARTE := [0, 1, 2, 3, 4, 5, 6, 7, 4, 8, 8, 8, 4, 7, 0, 0, 5, 2]
+	Color("8a9a40"), Color("3a3028"), Color("2a2420"), Color("1c2030"), Color("6a5a30"), Color("c9a970"), Color("cfdcec"), Color("c6d6ea"), Color("c8c0cc"), Color("22366a")]
+## Ato 2: de que cenário cada região empresta a arte (8 = caverna, 9 = Serra Branca, 10 = Trono de Gelo) e o tom por cima
+const ARTE := [0, 1, 2, 3, 4, 5, 6, 7, 4, 8, 8, 8, 4, 7, 9, 9, 9, 10]
 const ARTE_SEM := {8: 2}      # sem a arte da caverna: noite da colina, bem escura
 const TOM := [Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE,
-	Color(1.0, 0.96, 0.84), Color(0.92, 0.84, 0.76), Color(0.62, 0.58, 0.60), Color(0.46, 0.52, 0.70), Color(1.0, 0.80, 0.68), Color(0.94, 0.94, 1.0), Color(0.96, 1.0, 1.04), Color(1.0, 1.0, 1.04), Color(0.86, 0.88, 0.96), Color(0.72, 0.76, 0.98)]
+	Color(1.0, 0.96, 0.84), Color(0.92, 0.84, 0.76), Color(0.62, 0.58, 0.60), Color(0.46, 0.52, 0.70), Color(1.0, 0.80, 0.68), Color(0.94, 0.94, 1.0), Color.WHITE, Color(0.90, 0.95, 1.05), Color(1.0, 0.85, 0.80), Color.WHITE]
 ## névoa ou nuvens andando: cor e altura acima do chão
 const NEVOA := [Color(1, 1, 1, 0.5), Color(1, 0.90, 0.76, 0.34), Color(0.62, 0.64, 0.92, 0.26), Color(0.78, 1.0, 0.72, 0.26), Color(1, 1, 1, 0.45), Color(1, 0.86, 0.72, 0.30), Color(0.86, 0.95, 0.82, 0.42), Color(1, 1, 1, 0.40),
 	Color(1, 0.96, 0.86, 0.40), Color(0.7, 0.62, 0.56, 0.22), Color(0.5, 0.48, 0.56, 0.20), Color(0.5, 0.62, 0.9, 0.22), Color(1, 0.8, 0.7, 0.30), Color(1, 1, 1, 0.40), Color(1, 1, 1, 0.45), Color(1, 1, 1, 0.5), Color(0.9, 0.92, 1, 0.42), Color(0.86, 0.9, 1, 0.55)]

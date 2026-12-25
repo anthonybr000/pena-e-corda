@@ -61,7 +61,7 @@ func _ready() -> void:
 	var cr := UiKit.button("Créditos", Vector2(220, 60), false, 20)
 	cr.pressed.connect(func(): Legal.open(get_parent(), "credits"))
 	links.add_child(cr)
-	if load("res://scripts/dev_panel.gd").on():
+	if GameData.dev():
 		var dv := UiKit.button("Modo desenvolvedor", Vector2(734, 62), false, 24, "danger")
 		dv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		dv.pressed.connect(func():

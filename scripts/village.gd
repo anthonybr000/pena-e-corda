@@ -22,7 +22,7 @@ const FOOT_H := 118.0
 ## [id, nome, desenho]. Cada aba só existe depois de apresentada (ver _tab_open).
 const TABS := [
 	["equip", "Equipamento", "eq_arco"], ["obras", "Obras", "v_estalagem_1"], ["itens", "Itens", "eq_ervas"],
-	["oficina", "Oficina", "v_oficina_1"], ["missoes", "Missões", "ui_missao"],
+	["oficina", "Oficina", "v_oficina_1"], ["loja", "Loja", "ui_loja"], ["missoes", "Missões", "ui_missao"],
 ]
 ## Lugar de cada peça em volta de Arch na aba Equipamento: [coluna, linha].
 const SLOTS := {"arco": [0, 0], "aljava": [0, 1], "pontas": [0, 2], "escudo": [1, 0], "vigor": [1, 1], "ervas": [1, 2]}
@@ -111,10 +111,14 @@ func _ready() -> void:
 	content = VBoxContainer.new()
 	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	scroller.add_child(content)
-	if Unlocks.has("missoes") and Meta.quests_ready() > 0:
+	if _abas() != TABS:
+		pass
+	elif Unlocks.has("missoes") and Meta.quests_ready() > 0:
 		tab = "missoes"
 	elif Unlocks.has("obras") and _tab_badge("obras") > 0:
 		tab = "obras"
+	if has_meta("tab"):
+		tab = get_meta("tab")
 	_make_folk()
 	_refresh(true)
 	Sfx.play_music("calm")
@@ -178,7 +182,7 @@ func _build_top() -> void:
 
 func _tab_open(id: String) -> bool:
 	match id:
-		"obras", "itens", "missoes": return Unlocks.has(id)
+		"obras", "itens", "missoes", "loja": return Unlocks.has(id)
 		"oficina": return GameData.bld("oficina") > 0
 	return true
 
@@ -218,6 +222,7 @@ func _build_tabs() -> void:
 
 func _set_tab(id: String) -> void:
 	tab = id
+	_confirma = ""
 	scroller.scroll_vertical = 0
 	_refresh(true)
 
@@ -271,6 +276,7 @@ func _build_tab(first: bool) -> void:
 		"oficina": _build_oficina(first)
 		"equip": _build_equip(first)
 		"itens": _build_itens(first)
+		"loja": _build_loja(first)
 		"missoes": _build_missoes(first)
 
 
@@ -693,6 +699,7 @@ func _nivel_card() -> Control:
 func _build_equip(first: bool) -> void:
 	if Unlocks.has("obras"):
 		content.add_child(_nivel_card())
+		content.add_child(_melhorar_card())
 	var doll := Control.new()
 	doll.custom_minimum_size = Vector2(CARD_W, 452)
 	doll.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -723,6 +730,63 @@ func _build_equip(first: bool) -> void:
 			UiKit.pop_in(b, k * 0.04)
 		k += 1
 	content.add_child(_slot_detail(GameData.upgrade_def(slot)))
+
+
+## "Melhorar tudo": gasta o que dá na melhor ordem e fabrica na Oficina o que faltar.
+func _melhorar_card() -> Control:
+	var pl: Dictionary = Meta.melhorar_tudo(_teto(), true)
+	var pecas: Dictionary = pl["pecas"]
+	var total := 0
+	for id in pecas:
+		total += int(pecas[id])
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	p.add_child(h)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(v)
+	v.add_child(UiKit.label("Melhorar tudo", 22, UiKit.GOLD, 4))
+	if total == 0:
+		v.add_child(UiKit.wrap(UiKit.label("Ainda falta material ou moeda para o próximo nível.", 16, Color(1, 1, 1, 0.7), 3), 520.0))
+	else:
+		var row := HFlowContainer.new()
+		row.add_theme_constant_override("h_separation", 10)
+		v.add_child(row)
+		for id in pecas:
+			var c := HBoxContainer.new()
+			c.add_theme_constant_override("separation", 2)
+			c.add_child(Art.rect("eq_" + id, Vector2(52, 52)))
+			c.add_child(UiKit.label("+%d" % int(pecas[id]), 21, Color("9be3a0"), 4, HORIZONTAL_ALIGNMENT_LEFT, true))
+			row.add_child(c)
+		if int(pl["feitos"]) > 0:
+			v.add_child(UiKit.wrap(UiKit.label(tr("Fabrica %d itens na Oficina.") % int(pl["feitos"]), 15, Color(1, 1, 1, 0.7), 3), 520.0))
+	var b := UiKit.button("Melhorar tudo", Vector2(260, 72), total > 0, 22)
+	b.name = "MelhorarTudo"
+	b.disabled = total == 0
+	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(_melhora_tudo)
+	h.add_child(b)
+	return p
+
+
+func _melhora_tudo() -> void:
+	var r: Dictionary = Meta.melhorar_tudo(_teto())
+	if (r["pecas"] as Dictionary).is_empty():
+		Sfx.play("nope")
+		return
+	Sfx.play("upgrade")
+	Sfx.play("fanfare", 1.1, -4.0)
+	var c := scroller.get_global_rect().position + Vector2(CARD_W * 0.5, 260)
+	fx.ring(c, UiKit.GOLD, 360, 14, 0.6)
+	fx.burst(c, UiKit.GOLD, 40, 520, 12, 0.9)
+	fx.sparkles(c, Color(1, 0.95, 0.7), 36, 300)
+	var i := 0
+	for id in r["pecas"]:
+		fx.text(c + Vector2(0, -150 + i * 46), "%s +%d" % [tr(str(GameData.upgrade_def(id)["name"])), int(r["pecas"][id])], UiKit.GOLD if i == 0 else UiKit.CREAM, 34, 1.6 + 0.12 * i, Vector2(0, -26))
+		i += 1
+	_refresh()
 
 
 func _slot(u: Dictionary) -> Control:
@@ -778,7 +842,7 @@ func _slot_detail(u: Dictionary) -> Control:
 	if not maxed:
 		row.add_child(_cost_row(cost))
 	elif lvl < int(u.max):
-		var av := UiKit.wrap(UiKit.label("A Vila ensina até o nível 5. Os treinadores de Alcor levam até o 10.", 17, Color("ffcfa8"), 3), 520.0)
+		var av := UiKit.wrap(UiKit.label("A Vila ensina até o nível 7. Os treinadores de Alcor seguem daí em diante.", 17, Color("ffcfa8"), 3), 520.0)
 		av.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(av)
 		if GameData.alcor():
@@ -802,6 +866,19 @@ func _slot_detail(u: Dictionary) -> Control:
 ## A bolsa: tudo o que já dá para achar. Tocar abre a ficha (uso, fases que rendem, colheita).
 func _build_itens(first: bool) -> void:
 	content.add_child(UiKit.wrap(UiKit.label("Toque num item para ver para que serve e onde achar.", 18, UiKit.CREAM, 3, HORIZONTAL_ALIGNMENT_CENTER), CARD_W))
+	# no máximo 3 em destaque: o que esta região dá e as próximas melhorias pedem
+	var dst := Meta.destaques(GameData.unlocked)
+	if not dst.is_empty():
+		var dp := UiKit.panel(Vector2(CARD_W, 0))
+		content.add_child(dp)
+		var dv := VBoxContainer.new()
+		dp.add_child(dv)
+		dv.add_child(UiKit.wrap(UiKit.label(tr("Em destaque: %s") % tr(str(GameData.REGION_INTRO[GameData.region_of(GameData.unlocked)]["title"])), 22, UiKit.GOLD, 4, HORIZONTAL_ALIGNMENT_CENTER), 800.0))
+		var dh := UiKit.hbox(40)
+		dv.add_child(dh)
+		for k in dst:
+			dh.add_child(Widgets.tile(k, str(GameData.mat(k)), 0, 168.0, _info.bind(k)))
+	content.add_child(UiKit.label("  " + tr("Na bolsa"), 22, UiKit.GOLD, 4))
 	var g := _grid(4)
 	var i := 0
 	for k in GameData.MATERIAL_ORDER + GameData.CRAFT_ORDER + GameData.BOOSTER_ORDER:
@@ -854,6 +931,143 @@ func _buy(id: String, card: Control) -> void:
 	fx.sparkles(c, Color(1, 0.95, 0.7), 20, 160)
 	fx.text(c + Vector2(0, -40), "Melhorado!", UiKit.GOLD, 40, 1.2)
 	_refresh()
+
+
+# ======================= aba: loja =======================
+
+var _confirma := ""          # botão da loja que espera o segundo toque
+
+func _build_loja(first: bool) -> void:
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	content.add_child(p)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	p.add_child(h)
+	h.add_child(Art.rect("retrato_ilda", Vector2(118, 118)))
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(v)
+	v.add_child(UiKit.label("Vó Ilda", 22, UiKit.GOLD, 4))
+	v.add_child(UiKit.wrap(UiKit.label("Compro o que sobra e vendo o que falta. O estoque é pequeno e volta amanhã.", 18, UiKit.CREAM, 3), 660.0))
+	# vender só o que não faz falta
+	var sb := Meta.sobras()
+	var ganho := 0
+	var n_s := 0
+	for k in sb:
+		ganho += int(sb[k]) * int(Meta.preco(k)[0])
+		n_s += int(sb[k])
+	var sp := UiKit.panel(Vector2(CARD_W, 0))
+	content.add_child(sp)
+	var sh := HBoxContainer.new()
+	sh.add_theme_constant_override("separation", 14)
+	sp.add_child(sh)
+	var sv := UiKit.wrap(UiKit.label(tr("Sobras: %d itens. O que as próximas melhorias pedem fica guardado.") % n_s if n_s > 0 else tr("Nada sobrando: tudo o que você tem ainda vai ser usado."), 17, UiKit.CREAM, 3), 520.0)
+	sv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	sh.add_child(sv)
+	var tudo := UiKit.button(tr("Confirmar: +%d") % ganho if _confirma == "sobras" else tr("Vender sobras"), Vector2(280, 72), n_s > 0, 21)
+	tudo.name = "VenderSobras"
+	tudo.disabled = n_s == 0
+	tudo.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	tudo.pressed.connect(func():
+		if _confirma != "sobras":
+			_confirma = "sobras"
+			Sfx.play("click")
+			_refresh()
+			return
+		_confirma = ""
+		for k in sb:
+			Meta.loja_vende(k, int(sb[k]))
+		_moedas_fx(ganho)
+		_refresh())
+	sh.add_child(tudo)
+	var i := 0
+	var pede := Meta.needs_raw(1)
+	for k in Meta.loja_itens():
+		var c := _loja_card(k, int(pede.get(k, 0)))
+		content.add_child(c)
+		if first:
+			UiKit.pop_in(c, i * 0.03)
+		i += 1
+
+
+func _moedas_fx(n: int) -> void:
+	var c := res_box.get_global_rect().get_center()
+	Sfx.play("coin", 0.9)
+	Sfx.play("coin", 1.2, -4.0)
+	fx.sparkles(c, UiKit.GOLD, 16, 90)
+	fx.text(c + Vector2(0, 60), "+%d" % n, UiKit.GOLD, 40, 1.2)
+
+
+func _loja_card(k: String, pede: int) -> Control:
+	var pr := Meta.preco(k)
+	var tem := GameData.mat(k)
+	var est := Meta.loja_estoque(k)
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	p.add_child(h)
+	h.add_child(Widgets.tile(k, str(tem), 0, 96.0, _info.bind(k)))
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(v)
+	v.add_child(UiKit.wrap(UiKit.label(str(GameData.MATERIALS[k]["name"]), 20, UiKit.GOLD, 4), 270.0))
+	var falta := pede - tem
+	v.add_child(UiKit.wrap(UiKit.label(tr("Faltam %d para as próximas melhorias") % falta if falta > 0 else tr("Hoje na loja: %d") % est, 15, Color("ffb39a") if falta > 0 else Color(1, 1, 1, 0.7), 3), 270.0))
+	# vender: se o próximo nível de alguma peça vai pedir, avisa antes
+	var chave := "v_" + k
+	var avisa := tem > 0 and tem - 1 < pede
+	var bv := UiKit.button("", Vector2(196, 74), false, 18)
+	bv.name = "Vender_" + k
+	bv.disabled = tem <= 0
+	_rotulo_moeda(bv, "Vai fazer falta!" if _confirma == chave else "Vender", int(pr[0]))
+	bv.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bv.pressed.connect(func():
+		if avisa and _confirma != chave:
+			_confirma = chave
+			Sfx.play("nope", 1.2, -6.0)
+			_refresh()
+			return
+		_confirma = ""
+		_moedas_fx(Meta.loja_vende(k, 1))
+		_refresh())
+	h.add_child(bv)
+	var pode := est > 0 and GameData.coins >= int(pr[1])
+	var bc := UiKit.button("", Vector2(196, 74), pode and falta > 0, 18)
+	bc.name = "Comprar_" + k
+	bc.disabled = not pode
+	_rotulo_moeda(bc, "Comprar" if est > 0 else "Volte amanhã", int(pr[1]) if est > 0 else 0)
+	bc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	bc.pressed.connect(func():
+		_confirma = ""
+		if Meta.loja_compra(k, 1):
+			Sfx.play("coin", 0.8)
+			var c := p.get_global_rect().get_center()
+			fx.sparkles(c, UiKit.GOLD, 10, 80)
+			fx.text(c + Vector2(-250, -30), "+1", Color("9be3a0"), 34, 1.0)
+		_refresh())
+	h.add_child(bc)
+	return p
+
+
+## Botão com o nome em cima e o preço em moedas embaixo.
+func _rotulo_moeda(b: Button, txt: String, valor: int) -> void:
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", -6)
+	v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(v)
+	v.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var l := UiKit.label(txt, 17, Color("fff8e6"), 5, HORIZONTAL_ALIGNMENT_CENTER, true)
+	l.clip_text = true
+	v.add_child(l)
+	if valor > 0:
+		var h := UiKit.hbox(4)
+		v.add_child(h)
+		h.add_child(Widgets.icon(4, 9))
+		h.add_child(UiKit.label(str(valor), 19, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
 
 
 # ======================= aba: missões e baús =======================

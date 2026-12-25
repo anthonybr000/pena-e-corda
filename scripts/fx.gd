@@ -98,6 +98,7 @@ class Fita:
 
 var parts: Array[P] = []
 var orbs: Array = []
+var jatos: Array = []
 var texts: Array = []
 var fitas: Array[Fita] = []
 var lancas: Array = []         # rasgos retos (especial de linha)
@@ -421,12 +422,35 @@ func orb(from: Vector2, to: Vector2, color: Color, delay: float, dur: float, cb:
 	orbs.append({"from": from, "ctrl": ctrl, "to": to, "t": -delay, "dur": dur, "color": color, "cb": cb, "style": style, "sz": size, "pos": from, "prev": from, "emit": 0.0, "fita": f})
 
 
+## Jato de tinta ou lama: uma bola escura que voa em arco e pinga pelo caminho.
+func jato(de: Vector2, ate: Vector2, cor: Color, espera: float, dur: float, tam: float) -> void:
+	var n := 6
+	var alto := Vector2(0, -170.0 - randf() * 60.0)
+	for i in n:
+		# a trilha é a mesma bola, menor e atrasada
+		var g := {"de": de, "ate": ate, "alto": alto, "cor": cor, "t": -espera - i * 0.022, "dur": dur, "tam": tam * (1.0 - i * 0.12)}
+		jatos.append(g)
+
+
+## Respingos que saem do centro, grudam e escorrem. cai = só pingos descendo.
+func respingo(pos: Vector2, cor: Color, n := 8.0, raio := 60.0, cai := false) -> void:
+	for i in _n(n):
+		var d := Vector2.from_angle(randf_range(0.2, PI - 0.2) if cai else randf() * TAU)
+		var p := _nova("respingo" if randf() < 0.45 else "nucleo", pos + d * raio * randf_range(0.2, 0.6), d * raio * randf_range(1.2, 3.4), randf_range(0.45, 0.85), randf_range(7, 17), cor)
+		p.arr = 5.0
+		p.grav = 520.0 if cai else 260.0
+		p.rot = d.angle()
+		p.t0 = 0.5
+		p.t1 = 0.35
+
+
 func clear_all() -> void:
 	for p in texts:
 		p["gone"] = true
 	texts.clear()
 	parts.clear()
 	orbs.clear()
+	jatos.clear()
 	fitas.clear()
 	lancas.clear()
 	miras.clear()
@@ -493,6 +517,10 @@ func _process(delta: float) -> void:
 
 
 func _voa(delta: float) -> void:
+	for i in range(jatos.size() - 1, -1, -1):
+		jatos[i]["t"] += delta
+		if jatos[i]["t"] > jatos[i]["dur"]:
+			jatos.remove_at(i)
 	var j := orbs.size() - 1
 	while j >= 0:
 		var o: Dictionary = orbs[j]
@@ -568,6 +596,14 @@ func _draw_lote() -> void:
 			hy *= 0.25 + 0.75 * absf(sin(p.t * p.vira * 0.8 + p.fase))
 		lote.draw_set_transform(p.pos, ang, Vector2.ONE)
 		lote.draw_texture_rect_region(atlas, Rect2(-hx, -hy, hx * 2.0, hy * 2.0), p.reg, c)
+	for g in jatos:
+		if g["t"] < 0.0:
+			continue
+		var u: float = clampf(g["t"] / g["dur"], 0.0, 1.0)
+		var pj: Vector2 = (g["de"] as Vector2).lerp(g["ate"], u) + (g["alto"] as Vector2) * 4.0 * u * (1.0 - u)
+		var sj: float = g["tam"]
+		_quad("nucleo", pj, 0.0, sj * 2.0, sj * 2.0, g["cor"])
+		_quad("nucleo", pj, 0.0, sj * 1.5, sj * 1.5, g["cor"])
 	for m in miras:
 		_draw_mira(m)
 	for o in orbs:

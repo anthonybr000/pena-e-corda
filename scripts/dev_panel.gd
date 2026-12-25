@@ -11,7 +11,7 @@ const Unlocks = preload("res://scripts/unlocks.gd")
 const ATALHOS := [1, 5, 10, 20, 21, 30, 36, 40, 45, 50, 51, 55, 56, 61, 66, 70, 71, 76, 81, 90, 95, 99, 100]
 ## Nível típico das peças ao chegar a cada fase (limitado pelo teto da fase).
 const NIVEL_TIPICO := [[1, 0], [4, 1], [6, 2], [9, 3], [13, 4], [18, 5], [24, 6], [30, 7], [38, 8], [44, 9], [50, 10], [60, 11], [68, 12], [78, 13], [88, 14], [96, 15]]
-const LOBO := ["Ferido", "Filhote", "Jovem", "Guardião"]
+const LOBO := ["Ferido", "Filhote", "Jovem", "Guardião", "do Eco", "da Serra"]
 
 var main
 var alvo := 50
@@ -124,13 +124,19 @@ func _monta() -> void:
 	var hl := _linha()
 	hl.add_child(UiKit.label("Lobo", 21, UiKit.INK, 0))
 	for i in LOBO.size():
-		var b := _botao(LOBO[i], Vector2(160, 58), func(): GameData.pet = i; _salva())
+		var b := _botao(LOBO[i], Vector2(120, 58), func(): GameData.pet = i; _salva(), 17)
 		if GameData.pet == i:
 			b.theme_type_variation = "Primary"
 		hl.add_child(b)
 	var hf := _linha()
 	hf.add_child(_botao("Forjar todos os arcos e capas", Vector2(420, 60), _forja_tudo))
 	hf.add_child(_botao("Árvore sem espera", Vector2(300, 60), func(): GameData.tree_lock = 0; _salva()))
+	corpo.add_child(_botao("Despertar: %s" % ("aprendido" if GameData.awake.has("despertar") else "aprender agora"), Vector2(420, 60), func():
+		if GameData.awake.has("despertar"):
+			GameData.awake.erase("despertar")
+		else:
+			GameData.awake["despertar"] = 1
+		_salva()))
 	# --- recursos
 	_titulo("Recursos")
 	var hr := _linha()
@@ -287,7 +293,7 @@ static func _nivel_tipico(n: int) -> int:
 static func _fase_do_equip(g: Dictionary) -> int:
 	if g.has("req"):
 		return int(g["req"])
-	return {"arco_longo": 40, "capa_musgo": 40, "arco_leve": 44, "capa_cinza": 44, "arco_osso": 48, "capa_mar": 48}.get(g["id"], 40)
+	return {"arco_longo": 43, "capa_musgo": 43, "arco_leve": 46, "capa_cinza": 46, "arco_osso": 49, "capa_mar": 49}.get(g["id"], 43)
 
 
 ## Histórias, tutoriais e cartões de antes da fase n ficam vistos; a da fase n continua para ver.
@@ -305,7 +311,7 @@ static func _marca_vistos(n: int, historia: bool) -> void:
 	for s in Unlocks.STEPS:
 		if int(s["at"]) <= n:
 			GameData.seen_story["novo_" + str(s["key"])] = true
-	var tutoriais := {"qte_sk": 3, "tip_skill": 3, "qte_def": 4, "tip_intent": 4, "tip_moves": 10, "tip_ice": 6, "tip_bolota": 7, "farm": 8, "ex_la": 7, "tut_lobo": 22, "tut_pedra": 57, "tut_escuro": 62}
+	var tutoriais := {"qte_sk": 3, "tip_skill": 3, "qte_def": 4, "tip_intent": 4, "tip_moves": 10, "tip_ice": 6, "tip_bolota": 7, "farm": 8, "ex_la": 7, "tut_lobo": 22, "tut_pedra": 57, "tut_escuro": 62, "tut_vento": 86}
 	for k in tutoriais:
 		if n > int(tutoriais[k]):
 			GameData.seen_story[k] = true
@@ -347,7 +353,7 @@ static func estado(n: int, historia := true) -> void:
 	GameData.stars_spent = mini(gastas, GameData.total_stars())
 	for u in GameData.UPGRADES:
 		GameData.upgrades[u.id] = mini(_nivel_tipico(n), GameData.upg_cap())
-	GameData.pet = 3 if n >= 55 else (2 if n >= 45 else (1 if n >= 38 else 0))
+	GameData.pet = 5 if n >= 88 else (4 if n >= 68 else (3 if n >= 55 else (2 if n >= 45 else (1 if n >= 38 else 0))))
 	var arco := ""
 	var capa := ""
 	for g in GameData.GEAR:

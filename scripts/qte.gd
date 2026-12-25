@@ -11,6 +11,7 @@ signal lead            # hora de começar a animação do golpe
 signal done            # resolvido (acerto, erro ou tempo esgotado)
 
 const BLOCK := 0.2         # parte do golpe bloqueada ao acertar
+const BLOCK_TUDO := 0.3    # acertou todas as batidas de um desafio de 3 ou 4
 const R0 := 74.0           # raio do alvo
 const WINDOW := 0.16       # tolerância (s) para "bom"
 const PERFECT := 0.07
@@ -103,6 +104,8 @@ var lead_sent := false
 var resolved := false
 var ok := false
 var best := 0
+var acertos := 0
+var completo := false       # acertou todas as batidas de um desafio com 2 ou mais
 var color := Color("8fc0ff")
 var robot := -1.0           # teste: chance de acerto do robô (-1 = gente jogando)
 var pop := 0.0
@@ -179,17 +182,28 @@ func touch() -> void:
 	_check()
 
 
+## O desafio só termina depois da última batida: todos os toques contam.
 func _check() -> void:
-	var hit := 0
+	if marks.find(0) < 0:
+		fecha()
+
+
+## Conta os acertos e encerra (também quando o golpe chega antes do fim).
+func fecha() -> void:
+	if resolved:
+		return
+	acertos = 0
 	var top := 0
 	for m in marks:
 		if m > 0:
-			hit += 1
+			acertos += 1
 			top = maxi(top, m)
-	if hit >= need:
-		_resolve(true, top)
-	elif marks.find(0) < 0:
-		_resolve(false, 0)
+	completo = marks.size() > 1 and acertos == marks.size()
+	if completo:
+		_say("Completo!", Color("ffe08a"))
+	elif marks.size() > 2 and acertos > 0:
+		_say(tr("%d de %d") % [acertos, marks.size()], Color("9be3a0") if acertos >= need else Color("ff9a8a"))
+	_resolve(mash == 0 and acertos >= need, top)
 
 
 func _resolve(good: bool, quality: int) -> void:
@@ -228,7 +242,7 @@ func _process(delta: float) -> void:
 		lead_sent = true
 		lead.emit()
 	if t >= total and not resolved:
-		_resolve(false, 0)
+		fecha()
 	if resolved and t > total + 0.15:
 		fade -= delta * 5.0
 		modulate.a = maxf(0.0, fade)

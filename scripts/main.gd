@@ -45,6 +45,9 @@ func _ready() -> void:
 	elif GameData.autotest:
 		if GameData.args.has("ato2"):
 			_estado_ato2(int(GameData.args.get("stage", "51")))
+		elif GameData.args.has("tipico"):
+			# progresso típico de quem chegou até a fase (o mesmo do painel do desenvolvedor)
+			load("res://scripts/dev_panel.gd").estado(int(GameData.args.get("stage", "1")))
 		_auto_buy(int(GameData.args.get("stage", "1")))
 		goto_battle(int(GameData.args.get("stage", "1")))
 	else:
@@ -250,8 +253,12 @@ func goto_map(params: Dictionary = {}) -> void:
 	_switch(_make_map.bind(params))
 
 
-func goto_village() -> void:
-	_switch(_make_village)
+func goto_village(tab := "") -> void:
+	_switch(func():
+		var v = _make_village()
+		if tab != "":
+			v.set_meta("tab", tab)
+		return v)
 
 
 func goto_city(tab := "") -> void:
@@ -259,7 +266,7 @@ func goto_city(tab := "") -> void:
 		var c = City.new()
 		c.setup(self)
 		if tab != "":
-			c.tab = tab
+			c.set_meta("tab", tab)
 		return c)
 
 
@@ -317,6 +324,16 @@ func open_settings() -> void:
 
 func _auto_buy(next_stage := 0) -> void:
 	Meta.auto_step(next_stage)
+	Meta.melhorar_tudo(GameData.upg_cap())      # o botão "Melhorar tudo" da Vila
+	# como um jogador com moedas sobrando: compra na Loja o que mais falta
+	if preload("res://scripts/unlocks.gd").has("loja"):
+		if next_stage % 8 == 0:
+			GameData.shop_day = ""      # umas 8 fases por dia
+		for i in 12:
+			var m := Meta.mais_falta()
+			if m == "" or GameData.coins < 700 or not Meta.loja_compra(m, 1):
+				break
+		Meta.melhorar_tudo(GameData.upg_cap())
 	var bought := true
 	while bought:
 		bought = false
@@ -368,7 +385,7 @@ func _estado_ato2(n: int) -> void:
 	GameData.coins = 2500 + (n - 51) * 160
 	for u in GameData.UPGRADES:
 		GameData.upgrades[u.id] = 10
-	GameData.pet = 3
+	GameData.pet = 5 if n >= 86 else (4 if n >= 66 else 3)
 	GameData.gear = {"arco_longo": 1, "capa_mar": 1}
 	GameData.gear_on = {"arco": "arco_longo", "capa": "capa_mar"}
 	GameData.buildings = {"estalagem": 3, "oficina": 3, "horta": 3, "curral": 3, "campo": 3, "torre": 3}
@@ -378,12 +395,21 @@ func _estado_ato2(n: int) -> void:
 
 
 func autotest_next(n: int, win: bool) -> void:
+	if win and n % 5 == 0:
+		print("AUTOTEST pecas fase=%d teto=%d %s moedas=%d lobo=%d falta=%s" % [n, GameData.upg_cap(), str(GameData.upgrades), GameData.coins, GameData.pet, str(Meta.mais_falta())])
 	auto_log.append("%d:%s" % [n, "W" if win else "L"])
 	var last := int(GameData.args.get("to", str(n)))
 	if not win:
 		auto_retries[n] = int(auto_retries.get(n, 0)) + 1
 		if GameData.args.has("seed"):
 			GameData.args.seed = str(int(GameData.args.seed) + 1009)     # outra partida, não a mesma
+		if auto_retries[n] >= 6 and GameData.args.has("insiste") and n < last:
+			# segue em frente mesmo assim, para medir as outras fases
+			GameData.stars[str(n)] = 1
+			GameData.unlocked = maxi(GameData.unlocked, n + 1)
+			_auto_buy(n + 1)
+			goto_battle(n + 1)
+			return
 		if auto_retries[n] >= 6:
 			_auto_finish()
 			return
@@ -593,6 +619,137 @@ func _shots_010(o: String) -> void:
 			dp.rolagem.scroll_vertical = 2000
 			await _wait_real(0.5)
 			await _snap("dev_c")
+		"loja":
+			_state_010(int(q[1]) if q.size() > 1 else 60)
+			GameData.mats["pelagem"] = 90
+			GameData.mats["presa"] = 3
+			GameData.coins = 5200
+			goto_village("loja")
+			await _wait_real(1.4)
+			await _snap("a_loja")
+			current._set_tab("equip")
+			await _wait_real(0.7)
+			await _snap("a_equip")
+			current._set_tab("itens")
+			await _wait_real(0.7)
+			await _snap("a_itens")
+			goto_map({})
+			await _wait_real(1.5)
+			current._open_bau()
+			await _wait_real(0.7)
+			await _snap("a_bau")
+			current._close_popup()
+			current._details(int(q[2]) if q.size() > 2 else 58)
+			await _wait_real(0.7)
+			await _snap("a_detalhes")
+		"premio":
+			_state_010(90)
+			goto_map({})
+			await _wait_real(1.4)
+			var Rs = preload("res://scripts/reward_show.gd")
+			var got: Dictionary = preload("res://scripts/meta.gd").chest_tiered(6, int(q[1]))
+			got["_tier"] = int(q[1])
+			var rr = Rs.open(current, got, true, tr("Baú de Estrelas %d") % 43)
+			rr.auto = true
+			for k in 16:
+				await _wait_real(0.6)
+				await _snap("b%02d" % k)
+				rr._tap()
+		"luta13":
+			# luta13:<fase>:<poder>:<cena> — cena: poder, fogo, gelo, veneno, raio, desp, escuro, tinta
+			var n := int(q[1])
+			_state_010(100)
+			GameData.stars["100"] = 3
+			GameData.awake = {"despertar": 1}
+			GameData.tree = {"fogo": 2, "gelo": 2, "veneno": 2, "raio": 2}
+			GameData.pet = 4
+			GameData.power = q[2]
+			GameData.settings.touch_qte = 2
+			for k in ["tut_desp", "tut_vento"]:
+				GameData.seen_story[k] = true
+			goto_battle(n)
+			await _wait_real(3.8)
+			var b = current
+			await _snap("p_antes")
+			match str(q[3]):
+				"poder":
+					b.meter = 1.0
+					b._on_skill()
+					for k in 22:
+						await _wait_real(0.08)
+						await _snap("p%02d" % k)
+				"fogo", "gelo", "veneno", "raio":
+					b.burn = 4 if q[3] == "fogo" else 0
+					b.frost = 3 if q[3] == "gelo" else 0
+					b.venom = 4 if q[3] == "veneno" else 0
+					b.poison = 3 if q[3] == "veneno" else 0
+					b._update_ui()
+					await _wait_real(1.4)
+					await _snap("e_a")
+					if q[3] == "raio":
+						b.reacoes.choque()
+					elif q[3] == "gelo":
+						b.reacoes.congelou()
+					await _wait_real(0.25)
+					await _snap("e_b")
+					b.countdown = 1
+					b._refresh_intent()
+					b._update_ui()
+					await _wait_real(0.5)
+					await _snap("e_c")
+				"desp":
+					b.desp = 0.45
+					b._update_ui()
+					await _wait_real(0.8)
+					await _snap("d_a")
+					b.desp = 1.0
+					b._update_ui()
+					await _wait_real(1.2)
+					await _snap("d_b")
+					b._on_despertar()
+					for k in 8:
+						await _wait_real(0.22)
+						await _snap("d_c%d" % k)
+				"escuro":
+					GameData.autotest = true
+					for k in 14:
+						await _wait_real(0.28)
+						await _snap("s%02d" % k)
+				"tinta":
+					b.board.espirra_tinta(8, b._enemy_hit_pos())
+					for k in 10:
+						await _wait_real(0.13)
+						await _snap("t%02d" % k)
+					await _wait_real(1.0)
+					b.board.clareia_tudo(2)
+					for k in 5:
+						await _wait_real(0.12)
+						await _snap("t9%d" % k)
+				"derrota":
+					GameData.loss_row = {str(n): 1}
+					GameData.hp = 0.0
+					b.revived = true
+					b._defeat(false)
+					await _wait_real(2.2)
+					await _snap("x_derrota")
+		"despertar":
+			_state_010(100)
+			GameData.stars["100"] = 3
+			GameData.coins = 9000
+			GameData.mats["brasa"] = 20
+			GameData.tree = {"fogo": 4, "raio": 1, "gelo": 2}
+			goto_city("arvore")
+			await _wait_real(1.5)
+			await _snap("c_desp")
+			current.pagina = "elementos"
+			current._refresh()
+			await _wait_real(0.8)
+			await _snap("c_elem")
+			current.pagina = "despertar"
+			current._refresh()
+			current._aprende_despertar()
+			await _wait_real(1.7)
+			await _snap("c_aprendeu")
 		"fim100":
 			_state_010(100)
 			GameData.pet = 3
@@ -604,7 +761,12 @@ func _shots_010(o: String) -> void:
 			b.enemy.hp_cur = b.enemy.hp * 0.52
 			b.enemy_bar.set_value(b.enemy.hp_cur, true)
 			GameData.autotest = true
-			for k in 26:
+			var so_fim := q.size() > 1
+			if so_fim:
+				b._despertar = true
+				b.enemy.hp_cur = 1.0
+				b._damage_enemy(9.0, true)
+			for k in (14 if so_fim else 26):
 				await _wait_real(0.9)
 				await _snap("f100_%02d" % k)
 		"mapa2":
