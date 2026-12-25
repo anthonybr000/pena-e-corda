@@ -5,7 +5,7 @@ O jogo já está pronto para receber os anúncios reais. Falta montar o arquivo 
 ## O que você decide antes
 1. **Nome do pacote** (`com.anthonytorres.penaecorda`): fica no endereço da loja e não muda depois do primeiro envio. Troque nos três presets de `export_presets.cfg` se quiser a marca da publisher.
 2. **E-mail, nome e site** dos textos legais: `docs/politica_privacidade.html`, `docs/termos_de_uso.html` e as constantes `EMAIL`, `URL_PRIVACY`, `URL_TERMS` de `scripts/legal.gd`.
-3. **IDs do AdMob**: constantes no alto de `scripts/ads.gd` (hoje são os IDs públicos de teste do Google).
+3. **IDs do AdMob**: já configurados (app em `project.godot`, blocos em `scripts/ads.gd`). O AAB de produção do GitHub Actions sai com o AdMob; o de teste, sem.
 
 ## Num computador com internet livre
 1. Instale o Godot 4.6.3, o JDK 17 e o Android SDK (o Android Studio instala o SDK, com a plataforma 36).

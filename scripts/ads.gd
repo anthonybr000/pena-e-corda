@@ -14,11 +14,17 @@ extends Node
 
 const UiKit = preload("res://scripts/ui_kit.gd")
 
-## IDs de TESTE do Google. Trocar pelos do AdMob só na versão da loja (ver docs/PUBLICAR.md).
-const UNIT := {
+## Blocos do AdMob de Anthony (app ca-app-pub-5191698002167789~2361705222, em project.godot > admob).
+const UNIT_REAL := {
+	"rewarded": "ca-app-pub-5191698002167789/2902283789",       # "Vida e itens"
+	"interstitial": "ca-app-pub-5191698002167789/5618423957",   # "Entre fases"
+}
+## IDs públicos de teste do Google: usados em qualquer versão de depuração, para não tocar em anúncio real.
+const UNIT_TESTE := {
 	"rewarded": "ca-app-pub-3940256099942544/5224354917",
 	"interstitial": "ca-app-pub-3940256099942544/1033173712",
 }
+var UNIT: Dictionary = UNIT_TESTE if OS.is_debug_build() else UNIT_REAL
 const INTER_FROM_STAGE := 7     # nenhum intersticial antes desta fase
 const INTER_EVERY := 3          # no máximo um a cada 3 fases jogadas
 const INTER_GAP := 180          # e pelo menos 3 minutos entre anúncios de tela cheia

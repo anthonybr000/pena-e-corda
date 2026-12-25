@@ -5,3 +5,6 @@ saida/
 *.jks
 *.aab
 *.apk
+addons/admob/android/bin/
+addons/admob/ios/bin/
+addons/admob/downloads/

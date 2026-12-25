@@ -1,5 +1,11 @@
 # Pena & Corda — versão Godot 0.11 (primeiro teste na Play Store: fases 1 a 50)
 
+## AdMob ligado (25/12/2026)
+- Plugin **AdMob da Poing Studios v5.1.0** em `addons/admob` (sem as pastas de C#, documentação e skills). As bibliotecas Android/iOS não vão para o repositório: o plugin as baixa sozinho quando o Godot abre sem tela (`--headless --import`).
+- App `ca-app-pub-5191698002167789~2361705222` em `project.godot` (`[admob]`). Blocos em `scripts/ads.gd`: premiado "Vida e itens" e intersticial "Entre fases". Versões de depuração usam os IDs de teste do Google.
+- `general/android/enabled=false` no repositório. O GitHub Actions liga só no AAB de **produção** e confere: produção tem o SDK de anúncios, teste não tem.
+- `app-ads.txt` publicado em https://anthonybr000.github.io/app-ads.txt.
+
 ## 0.11.1: os primeiros 5 minutos
 - **Mão que ensina** (`battle.gd`, `_mao_demo`; arte `art/mao.png`): nas fases 1 e 2, uma mão arrasta uma flecha vermelha até a vizinha, em loop, até a primeira jogada. `board.demo_move(0)` escolhe a troca que forma a maior linha vermelha.
 - A frase da fase 1 diz como jogar ("Arraste uma peça para a vizinha e junte 3 flechas vermelhas!") e, nas fases 1 e 2, fica na tela até a primeira jogada.
