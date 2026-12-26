@@ -28,6 +28,7 @@ func run(m, a: Array) -> void:
 		"reac": await _reac(str(a[1]), str(a[2]), int(a[3]) if a.size() > 3 else 5)
 		"arco": await _arco(str(a[1]), str(a[2]), int(a[3]) if a.size() > 3 else 5)
 		"cargas": await _cargas()
+		"cena100": await _cena100(str(a[1]) if a.size() > 1 else "tudo")
 		"parado": await _parado(int(a[1]) if a.size() > 1 else 96)
 
 
@@ -62,6 +63,12 @@ func _filma(nome: String, n: int, passo: int, rec := Rect2(0, 0, 1, 0.52), col :
 		for k in passo:
 			await main.get_tree().process_frame
 	_monta(nome, rec, col if col > 0 else n, larg)
+
+
+## Um quadro inteiro, no tamanho da janela.
+func _um(nome: String) -> void:
+	await RenderingServer.frame_post_draw
+	main.get_viewport().get_texture().get_image().save_png(str(GameData.args.shots).path_join(nome + ".png"))
 
 
 func _monta(nome: String, rec: Rect2, col: int, larg: int) -> void:
@@ -121,6 +128,73 @@ func _cargas() -> void:
 		await _espera(0.7)
 		quadros.append(main.get_viewport().get_texture().get_image())
 	_monta("cargas", Rect2(0, 0.04, 1, 0.42), 3, 520)
+
+
+func _cena100(q: String) -> void:
+	GameData.power = "solar"
+	if q == "entrada":
+		main.goto_battle(100)
+		while not is_instance_valid(main.current) or main.current.get("cena100") == null:
+			await main.get_tree().process_frame
+		b = main.current
+		b._demo = true
+		b.cena100.entrada()
+		await _filma("c100_entrada", 16, 7, Rect2(0, 0, 1, 1), 8, 230)
+		return
+	await _luta(100, "solar")
+	await _espera(0.3)
+	b.cena100.entrada()
+	await _espera(3.0)
+	b.board.locked = true
+	await _um("c100_noite")
+	match q:
+		"metade":
+			b.cena100.metade()
+			await _filma("c100_metade", 4, 12, Rect2(0, 0, 1, 1), 8, 230)
+			var todos := quadros.duplicate()
+			for f in [2, 1, 0]:
+				b.cena100.contagem(f)
+				await _filma("x", 4, 10, Rect2(0, 0, 1, 1), 8, 230)
+				todos.append_array(quadros)
+				await _um("c100_conta%d" % f)
+				await _espera(0.8)
+			quadros = todos
+			_monta("c100_metade", Rect2(0, 0, 1, 1), 8, 230)
+		"bram", "desperta":
+			b.cena100.metade()
+			for f in [2, 1, 0]:
+				b.cena100.contagem(f)
+				await _espera(0.9)
+			GameData.autotest = q == "desperta"      # sem as falas
+			GameData.seen_story["y100"] = true
+			b._golpe = 0
+			b._cena_bram()
+			if q == "bram":
+				await _espera(1.2)
+				await _filma("c100_bram", 24, 4, Rect2(0, 0, 1, 1), 8, 230)
+				return
+			while not b._despertar:
+				await main.get_tree().process_frame
+			await _filma("c100_desperta", 24, 5, Rect2(0, 0, 1, 1), 8, 230)
+		"queda":
+			GameData.seen_story["cine_fim100"] = true
+			b.cena100.metade()
+			b.cena100.contagem(0)
+			b._despertar = true
+			b._golpe = -2
+			b.hero.modulate = Color(1.25, 1.12, 0.72)
+			b.cena100.despertar(b._hero_pos())
+			await _espera(3.0)
+			b._sombra_desfaz()
+			await _filma("c100_queda", 24, 6, Rect2(0, 0, 1, 1), 8, 230)
+		"tiro":
+			b._despertar = true
+			b._golpe = -2
+			b.cena100.despertar(b._hero_pos())
+			await _espera(3.0)
+			b.board.locked = false
+			b.board.auto_move()
+			await _filma("c100_tiro", 16, 3, Rect2(0, 0, 1, 1), 8, 230)
 
 
 func _parado(n: int) -> void:
