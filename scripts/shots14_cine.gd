@@ -62,12 +62,19 @@ func _arvore(args: Array) -> void:
 			m.current.pagina = "despertar"
 			m.current._refresh()
 			await m._wait_real(0.8)
+		if extra == "raio":
+			m.current.ramo = "raio"
+			m.current._refresh()
+			await m._wait_real(0.4)
+			await m._snap("arvore_topo%d" % g)
+			m.current.scroller.scroll_vertical = 700
+			await m._wait_real(0.4)
 		await m._snap("arvore_%s%d" % [extra, g])
 		if extra == "aprende":
 			var b = m.current.find_child("Aprender", true, false)
 			b.pressed.emit()
-			for q in 6:
-				await m._wait_real(0.28)
+			for q in 8:
+				await m._wait_real(0.22)
 				await m._snap("arvore_%d_aprende%d" % [g, q])
 		if extra == "despertar":
 			m.current._aprende_despertar()

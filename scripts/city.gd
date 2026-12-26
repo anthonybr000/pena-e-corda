@@ -2,6 +2,8 @@ extends "res://scripts/village.gd"
 ## Alcor, a segunda cidade: treinadores (peças do nível 5 ao 10), a curandeira Malva (o lobo) e a Forja
 ## de Brígida (arcos e capas). Usa a mesma tela da Vila; a Vila continua com tudo o que tinha.
 
+signal despertou            # Arch acabou de aprender o Despertar (depois do efeito)
+
 const ABAS := [["treino", "Treinadores", "c_quartel"], ["cura", "Curandeira", "c_cura"], ["forja", "Forja", "c_forja"], ["arvore", "Árvore", "retrato_oren"]]
 const PREDIOS := {"treino": ["c_quartel", 158.0, "Quartel"], "cura": ["c_cura", 450.0, "Casa da Malva"], "forja": ["c_forja", 742.0, "Forja de Brígida"]}
 
@@ -278,10 +280,13 @@ func _gear_card(g: Dictionary) -> Control:
 # ======================= árvore de habilidades (Oren) =======================
 
 const ArvoreUi = preload("res://scripts/arvore_ui.gd")
+const Vibra = preload("res://scripts/vibra.gd")
 var pagina := "elementos"     # "elementos" ou "despertar"
 var ramo := "fogo"
+var grau_sel := 0             # grau mostrado no painel (0 = o próximo a aprender)
 var _brotou := ""
 var _viu_arvore := false
+var _av: Control
 
 func _build_arvore(first: bool) -> void:
 	if (first or not _viu_arvore) and GameData.awake_free() > 0:
@@ -292,13 +297,13 @@ func _build_arvore(first: bool) -> void:
 	abas.add_theme_constant_override("separation", 10)
 	content.add_child(abas)
 	for a in [["elementos", "Elementos", "it_brasa"], ["despertar", "Despertar", "ui_despertar"]]:
-		var b := UiKit.button("", Vector2((CARD_W - 10.0) / 2.0, 76), pagina == a[0], 22)
+		var b := UiKit.button("", Vector2((CARD_W - 10.0) / 2.0, 66), pagina == a[0], 22)
 		b.name = "Aba_" + str(a[0])
 		var h := UiKit.hbox(10)
 		b.add_child(h)
 		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		h.add_child(Art.rect(str(a[2]), Vector2(58, 58)))
+		h.add_child(Art.rect(str(a[2]), Vector2(50, 50)))
 		h.add_child(UiKit.label(str(a[1]), 23, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true))
 		b.pressed.connect(func():
 			pagina = a[0]
@@ -312,66 +317,226 @@ func _build_arvore(first: bool) -> void:
 	var av := ArvoreUi.new()
 	av.pagina = pagina
 	av.sel = ramo
+	av.sel_grau = grau_sel
 	content.add_child(av)
+	_av = av
 	if _brotou != "":
 		av.brota[_brotou] = 1.0
 		_brotou = ""
-	av.escolheu.connect(func(id: String):
-		if pagina == "elementos":
-			ramo = id
-			_refresh()
-		elif id != "despertar":
-			UiKit.toast(self, tr("Um ponto novo a cada 100 fases. Este ícone ainda está trancado."), av.get_global_rect().position + Vector2(434, 120)))
 	if pagina == "despertar":
+		av.escolheu.connect(func(id: String):
+			if id != "despertar":
+				UiKit.toast(self, tr("Um ponto novo a cada 100 fases. Este ícone ainda está trancado."), av.get_global_rect().position + Vector2(434, 120)))
 		_painel_despertar()
 		return
-	_painel_ramo(av)
+	# tocar num nó troca só o painel: a árvore continua viva
+	var caixa := VBoxContainer.new()
+	caixa.add_theme_constant_override("separation", 10)
+	content.add_child(caixa)
+	av.escolheu.connect(func(id: String):
+		ramo = id.get_slice(":", 0)
+		grau_sel = int(id.get_slice(":", 1))
+		if grau_sel == GameData.tree_rank(ramo) + 1:
+			grau_sel = 0
+		for c in caixa.get_children():
+			caixa.remove_child(c)
+			c.queue_free()
+		_painel_ramo(av, caixa)
+		_pass_touch(caixa))
+	_painel_ramo(av, caixa)
 	_painel_refazer()
 
 
-## O ramo escolhido: o que faz, o próximo grau, o custo e o botão.
-func _painel_ramo(av: Control) -> void:
+## O nó escolhido: os números de antes e de depois, o custo do próximo grau e o que o poder do arco faz.
+func _painel_ramo(av: Control, caixa: Control) -> void:
 	var livre := GameData.tree_free()
 	var trava := GameData.tree_lock - int(Time.get_unix_time_from_system())
 	var el := ramo
 	var d: Dictionary = GameData.TREE[el]
+	var cor: Color = d["cor"]
 	var r := GameData.tree_rank(el)
+	var g := grau_sel if grau_sel > 0 else mini(r + 1, GameData.TREE_MAX)
 	var p := UiKit.panel(Vector2(CARD_W, 0))
-	content.add_child(p)
+	caixa.add_child(p)
 	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 8)
+	v.add_theme_constant_override("separation", 5)
 	p.add_child(v)
+	# título e pontos
 	var topo := HBoxContainer.new()
+	topo.add_theme_constant_override("separation", 10)
 	v.add_child(topo)
-	topo.add_child(UiKit.label(tr(str(d["name"])) + "  %d/%d" % [r, GameData.TREE_MAX], 26, d["cor"], 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+	topo.add_child(UiKit.label(tr("%s, grau %d") % [tr(str(d["name"])), g], 27, cor.lightened(0.2), 6, HORIZONTAL_ALIGNMENT_LEFT, true))
+	var est := "Aprendido" if g <= r else ("Próximo grau" if g == r + 1 else "Trancado")
+	var el_ := UiKit.label(est, 15, Color("b8f0a0") if g <= r else (Color("ffe7a0") if g == r + 1 else Color(0.78, 0.78, 0.88)), 3)
+	el_.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	topo.add_child(el_)
 	topo.add_child(_spacer())
-	topo.add_child(UiKit.label((tr("Os pontos voltam em %d min") % int(ceil(trava / 60.0))) if trava > 0 else tr("Pontos: %d livres de %d") % [livre, GameData.tree_points()], 19, UiKit.GOLD, 4))
-	v.add_child(UiKit.wrap(UiKit.label(str(d["desc"]), 18, UiKit.CREAM, 3), 820.0))
+	topo.add_child(UiKit.label((tr("Os pontos voltam em %d min") % int(ceil(trava / 60.0))) if trava > 0 else tr("Pontos: %d livres de %d") % [livre, GameData.tree_points()], 18, UiKit.GOLD, 4))
+	# agora -> depois, linha por linha
+	var antes := GameData.tree_info(el, g - 1)
+	var depois := GameData.tree_info(el, g)
+	for i in depois.size():
+		v.add_child(_linha_grau(str(depois[i][0]), str(antes[i][1]), str(depois[i][1]), cor))
+	# custo e botão, sempre à vista
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 14)
 	v.add_child(h)
+	var custo := {}
 	if r < GameData.TREE_MAX:
-		h.add_child(_cost_row(GameData.tree_cost(el)))
+		custo = GameData.tree_cost(el)
+		h.add_child(_cost_row(custo))
 	else:
 		h.add_child(_spacer())
-	var ok := r < GameData.TREE_MAX and livre > 0 and GameData.can_afford(GameData.tree_cost(el))
-	var b := UiKit.button("Completo" if r >= GameData.TREE_MAX else "Aprender", Vector2(230, 72), ok, 24)
+	var ok := r < GameData.TREE_MAX and livre > 0 and GameData.can_afford(custo)
+	var b := UiKit.button("Completo" if r >= GameData.TREE_MAX else "Aprender", Vector2(250, 74), ok, 25)
 	b.name = "Aprender"
 	b.disabled = not ok
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	b.pressed.connect(func():
-		var alvo: Vector2 = av.get_global_rect().position + av._ponto(el, av.PASSOS[mini(4, GameData.tree_rank(el))])
-		if GameData.tree_up(el):
-			_brotou = el
-			Sfx.play("upgrade")
-			Sfx.play("chime", 0.9)
-			fx.converge(alvo, d["cor"], 22, 220, 0.4, 8.0)
-			fx.sparks(alvo, d["cor"], 30, 760, 0.6)
-			fx.ring(alvo, d["cor"], 200, 12, 0.5)
-			fx.feathers(alvo, d["cor"], 10, 260, 11, 1.3, "folha")
-		_refresh())
+	b.pressed.connect(_aprende_grau.bind(av, el, b))
 	h.add_child(b)
-	v.add_child(UiKit.wrap(UiKit.label(tr("Um ponto a cada 10 níveis de Arch (nível atual: %d). Toque num galho para escolher.") % GameData.hero_level(), 15, Color(1, 1, 1, 0.65), 3), 820.0))
+	if g > r + 1:
+		v.add_child(UiKit.wrap(UiKit.label(tr("Aprenda antes o grau %d.") % (r + 1), 15, Color("ffd0a0"), 3), 820.0))
+	elif livre <= 0 and r < GameData.TREE_MAX and trava <= 0:
+		v.add_child(UiKit.wrap(UiKit.label(tr("Sem pontos livres. Arch ganha 1 a cada 10 níveis (nível atual: %d).") % GameData.hero_level(), 15, Color("ffd0a0"), 3), 820.0))
+	_painel_reacoes(caixa, el)
+
+
+## Uma linha da tabela: o que é, quanto vale antes, seta, quanto passa a valer.
+func _linha_grau(nome: String, antes: String, depois: String, cor: Color) -> Control:
+	var muda := antes != depois
+	var fundo := PanelContainer.new()
+	var sb := UiKit.sb(Color(cor.darkened(0.55), 0.42) if muda else Color(0, 0, 0, 0.20), Color(cor, 0.55) if muda else Color(1, 1, 1, 0.06), 1, 9, 2.0)
+	sb.content_margin_left = 14
+	sb.content_margin_right = 14
+	fundo.add_theme_stylebox_override("panel", sb)
+	fundo.mouse_filter = Control.MOUSE_FILTER_PASS
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	fundo.add_child(h)
+	var l := UiKit.label(nome, 17, UiKit.CREAM, 3)
+	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	l.clip_text = true
+	l.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	h.add_child(l)
+	if muda:
+		var a := UiKit.label(antes, 18, Color(0.80, 0.78, 0.74), 3, HORIZONTAL_ALIGNMENT_RIGHT)
+		a.custom_minimum_size.x = 92
+		h.add_child(a)
+		var s := Seta.new()
+		s.cor = cor.lightened(0.25)
+		s.custom_minimum_size = Vector2(38, 22)
+		s.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(s)
+	var q := UiKit.label(depois, 22 if muda else 18, cor.lightened(0.45) if muda else Color(0.86, 0.84, 0.80), 5 if muda else 3, HORIZONTAL_ALIGNMENT_LEFT if muda else HORIZONTAL_ALIGNMENT_RIGHT, muda)
+	q.custom_minimum_size.x = 104
+	h.add_child(q)
+	return fundo
+
+
+class Seta extends Control:
+	var cor := Color.WHITE
+
+	func _draw() -> void:
+		var m := size.y * 0.5
+		draw_line(Vector2(2, m), Vector2(size.x - 12, m), cor, 5.0, true)
+		draw_colored_polygon(PackedVector2Array([Vector2(size.x - 15, m - 10), Vector2(size.x, m), Vector2(size.x - 15, m + 10)]), cor)
+
+
+## O poder do arco gasta as cargas do elemento: um efeito para cada poder.
+func _painel_reacoes(caixa: Control, el: String) -> void:
+	var cor: Color = GameData.TREE[el]["cor"]
+	var tem := GameData.tree_rank(el) > 0
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	caixa.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 7)
+	p.add_child(v)
+	v.add_child(UiKit.label("Com o poder do arco", 22, Color("ffe7a0"), 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+	v.add_child(UiKit.wrap(UiKit.label(str(GameData.TREE[el]["desc"]), 16, Color(UiKit.CREAM, 0.88), 3), 820.0))
+	for par in [["mira", "it_b_perf", true], ["corda", "ui_corda", Unlocks.has("poder")], ["solar", "ui_solar", GameData.unlocked > 70 or GameData.act_done]]:
+		var re: Dictionary = GameData.REACOES[el][par[0]]
+		var vale: bool = tem and par[2]
+		var f := PanelContainer.new()
+		var sb := UiKit.sb(Color(cor.darkened(0.6), 0.50) if vale else Color(0, 0, 0, 0.24), Color(cor, 0.65) if vale else Color(1, 1, 1, 0.08), 2, 12, 8.0)
+		f.add_theme_stylebox_override("panel", sb)
+		f.mouse_filter = Control.MOUSE_FILTER_PASS
+		v.add_child(f)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 14)
+		f.add_child(h)
+		var ic := Art.rect(par[1], Vector2(58, 58))
+		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		ic.modulate = Color.WHITE if vale else Color(0.55, 0.55, 0.62, 0.8)
+		h.add_child(ic)
+		var t2 := VBoxContainer.new()
+		t2.add_theme_constant_override("separation", 0)
+		t2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t2.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(t2)
+		t2.add_child(UiKit.label(str(re["name"]), 20, cor.lightened(0.35) if vale else Color(0.76, 0.75, 0.80), 4, HORIZONTAL_ALIGNMENT_LEFT, true))
+		t2.add_child(UiKit.wrap(UiKit.label(str(re["desc"]), 16, UiKit.CREAM if vale else Color(0.72, 0.71, 0.74), 3), 690.0))
+	v.add_child(UiKit.wrap(UiKit.label(tr("Um ponto a cada 10 níveis de Arch (nível atual: %d). Toque num nó para ver os números daquele grau.") % GameData.hero_level(), 15, Color(1, 1, 1, 0.65), 3), 820.0))
+
+
+## Aprender é um momento: a essência voa até o nó, o galho cresce e a copa responde.
+func _aprende_grau(av: Control, el: String, b: Button) -> void:
+	var cor: Color = GameData.TREE[el]["cor"]
+	var g := GameData.tree_rank(el) + 1
+	if g > GameData.TREE_MAX:
+		return
+	av.segura = el
+	if not GameData.tree_up(el):
+		av.segura = ""
+		_refresh()
+		return
+	b.disabled = true
+	grau_sel = 0
+	var alvo: Vector2 = av.pos_no(el, g)
+	if scroller.scroll_vertical > 90:
+		scroller.scroll_vertical = 0
+		await get_tree().process_frame
+		if not is_instance_valid(av) or not av.is_inside_tree():
+			return
+		alvo = av.pos_no(el, g)
+	if not GameData.args.has("qa"):
+		Sfx.play("charge", 1.1, -4.0)
+		var de := b.get_global_rect().position + Vector2(-190, 36)
+		for i in 7:
+			var e := Art.rect("it_" + str(GameData.ESSENCIA[el]), Vector2(54, 54))
+			e.size = Vector2(54, 54)
+			e.pivot_offset = Vector2(27, 27)
+			e.top_level = true
+			e.z_index = 60
+			add_child(e)
+			var a := de + Vector2(randf_range(-60, 60), randf_range(-14, 14))
+			var meio := (a + alvo) * 0.5 + Vector2(randf_range(-190, 190), randf_range(-60, 40))
+			e.global_position = a - Vector2(27, 27)
+			e.scale = Vector2.ZERO
+			var tw := e.create_tween()
+			tw.tween_interval(0.045 * i)
+			tw.tween_property(e, "scale", Vector2.ONE, 0.10).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			tw.tween_method(func(k: float):
+				e.global_position = a * (1 - k) * (1 - k) + meio * 2.0 * k * (1 - k) + alvo * k * k - Vector2(27, 27)
+				e.rotation = k * 5.0
+				e.scale = Vector2.ONE * (1.0 - 0.55 * k), 0.0, 1.0, 0.40).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+			tw.tween_callback(func():
+				Sfx.play("note%d" % mini(i, 7), 1.0, -9.0)
+				e.queue_free())
+		await get_tree().create_timer(0.80).timeout
+		if tab != "arvore" or pagina != "elementos":
+			return
+	_brotou = el
+	Sfx.play("upgrade")
+	Sfx.play("chime", 0.9)
+	Sfx.play({"fogo": "bomb", "gelo": "ice", "raio": "zap"}[el], 1.1, -7.0)
+	Vibra.ev("L" if g < GameData.TREE_MAX else "chest")
+	_refresh()
+	fx.glow_flash(alvo, cor, 300 if g < GameData.TREE_MAX else 520, 0.5)
+	fx.sparks(alvo, cor, 26, 760, 0.6)
+	fx.feathers(alvo, cor, 10 if g < GameData.TREE_MAX else 26, 260, 11, 1.3, "folha")
+	if g >= GameData.TREE_MAX:
+		Sfx.play("fanfare", 1.1, -4.0)
+		fx.ring(alvo, cor.lightened(0.4), 420, 18, 0.8)
 
 
 ## Refazer: caro e demorado.
@@ -416,6 +581,12 @@ func _painel_despertar() -> void:
 	topo.add_child(_spacer())
 	topo.add_child(UiKit.label(tr("Pontos do Despertar: %d") % livre, 19, UiKit.GOLD, 4))
 	v.add_child(UiKit.wrap(UiKit.label(str(d["desc"]), 18, UiKit.CREAM, 3), 820.0))
+	var b := UiKit.button("Despertar aprendido" if tem else ("Despertar" if livre > 0 else "Vença a fase 100"), Vector2(480, 78), livre > 0 and not tem, 26)
+	b.name = "Despertar"
+	b.disabled = tem or livre <= 0
+	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	b.pressed.connect(_aprende_despertar)
+	v.add_child(b)
 	for par in [["it_b_perf", "Disparo Certeiro: devolve 40% da carga."], ["ui_corda", "Flecha de Corda: prende por 1 turno a mais."], ["ui_solar", "Flecha Solar: cura 15% da saúde."], ["ui_pata", "Lobo da Serra: a barra dele enche em dobro."]]:
 		var l := HBoxContainer.new()
 		l.add_theme_constant_override("separation", 10)
@@ -424,19 +595,16 @@ func _painel_despertar() -> void:
 		var tx := UiKit.wrap(UiKit.label(par[1], 17, Color("ffe7a0"), 3), 740.0)
 		tx.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		l.add_child(tx)
-	var b := UiKit.button("Despertar aprendido" if tem else ("Despertar" if livre > 0 else "Vença a fase 100"), Vector2(480, 78), livre > 0 and not tem, 26)
-	b.name = "Despertar"
-	b.disabled = tem or livre <= 0
-	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	b.pressed.connect(_aprende_despertar)
-	v.add_child(b)
 
 
 func _aprende_despertar() -> void:
 	if not GameData.awake_up("despertar"):
 		Sfx.play("nope")
 		return
-	var c: Vector2 = scroller.get_global_rect().position + Vector2(434, 386)
+	scroller.scroll_vertical = 0
+	var c: Vector2 = scroller.get_global_rect().position + Vector2(434, 346)
+	if is_instance_valid(_av) and _av.is_inside_tree():
+		c = _av.get_global_rect().position + ArvoreUi.SOL
 	Sfx.play("charge", 0.8)
 	fx.converge(c, Color("ffd36a"), 50, 420, 0.7, 11.0)
 	if not GameData.args.has("qa"):
@@ -449,6 +617,10 @@ func _aprende_despertar() -> void:
 	Sfx.play("fanfare", 0.8)
 	Sfx.play("roar", 1.4, -3.0)
 	_refresh()
+	# quem estiver ouvindo (o treino do Despertar) assume daqui; sem ninguém, o cartão explica
+	if not despertou.get_connections().is_empty():
+		despertou.emit()
+		return
 	Guide.open(self, [{"title": "Arch despertou!", "art": Art.rect("ui_despertar", Vector2(260, 260)), "text": "Na luta, uma barra dourada enche quando você perde saúde (o escudo não conta) e não esvazia se você se curar. Cheia, toque nela: dobro de dano, causado e recebido, por 3 jogadas.", "ok": "Estou pronto!"}])
 
 
