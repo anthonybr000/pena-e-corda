@@ -12,7 +12,8 @@ extends Node2D
 ##
 ## API pública (outros scripts dependem disso):
 ##   Propriedades: look, t, pull, bob_amp, squash, face, dead, big,
-##                 frost (0..1 cristais de geada), mood (-1 aflito..1 sorrindo, Arch/Oren),
+##                 frost (0..1 cristais de geada), mood (-1 triste..1 sorrindo; Arch e os lobos),
+##                 cara (força um rosto do rig: "triste", "serio", "feliz", "brava", "dor", "pisca"; "" = automático),
 ##                 variant (1 = lobo de orelha rasgada), attack_reach (px do bote),
 ##                 segura (opcional: true = o Disparo Certeiro só solta quando pull voltar a 0)
 ##   Sinal:   hit_frame — instante do impacto em play_attack() / soltura da flecha em shoot_pose()
@@ -76,6 +77,7 @@ var dead := false
 var big := 1.0
 var frost := 0.0
 var mood := 0.0
+var cara := ""
 var variant := 0
 var attack_reach := -1.0
 var segura := false
@@ -859,7 +861,7 @@ func _fisica(delta: float) -> void:
 				_c1.desvio = -0.10 * clampf(_corre, 0.0, 1.0) - 0.12 * a_hurt
 				_c1.passo_v(delta, vl, al, ven * 1.4, giro)
 		"raposa", "lobo", "lobo_alfa", "javali", "javali_rei", "filhote", "mastim", "lobinho", "urso":
-			var o := 0.75 * _tenso() + 0.45 * a_hurt
+			var o := 0.75 * _tenso() + 0.45 * a_hurt + 0.5 * clampf(-mood, 0.0, 1.0)
 			if _fuga >= 0.0:
 				o = 0.8
 			for q in [[_c1, 1.0], [_c2, 0.92]]:
@@ -1599,10 +1601,18 @@ func _osso_arch() -> void:
 		r.rosto = "feliz"
 	elif p > 0.35 or a_power > 0.2:
 		r.rosto = "forca"
-	elif _closed() or _abat > 0.6:
+	elif cara != "" and r.rostos.has(cara):
+		r.rosto = cara
+	elif _abat > 0.6:
+		r.rosto = "triste"
+	elif _closed():
 		r.rosto = "pisca"
 	elif mood > 0.5:
 		r.rosto = "feliz"
+	elif mood < -0.25:
+		r.rosto = "triste"
+	elif a_ant > 0.5:
+		r.rosto = "serio"
 
 
 ## Corda entre as pontas das lâminas e a mão; solta, vibra e deixa um borrão.
@@ -1660,13 +1670,18 @@ func _cara(brava: float) -> void:
 	if a_hurt > 0.3 or a_dizzy > 0.3 or dead:
 		_rig.rosto = "dor"
 	elif _fuga >= 0.0:
-		_rig.rosto = ""
+		# foge assustado: olhos espremidos no susto, depois arregalados
+		_rig.rosto = "dor" if _fuga < 0.42 and look in GENTE else ""
+	elif cara != "" and _rig.rostos.has(cara):
+		_rig.rosto = cara
 	elif (a_cel > 0.3 or mood > 0.5) and _rig.rostos.has("feliz"):
 		_rig.rosto = "feliz"
 	elif brava > 0.35 or _atk >= 0.0 and _atk < attack_lead() + 0.1:
 		_rig.rosto = "brava"
 	elif _closed():
 		_rig.rosto = "pisca"
+	elif mood < -0.25 and _rig.rostos.has("triste"):
+		_rig.rosto = "triste"
 
 
 ## Cabeça que espelha no pescoço para olhar por cima do ombro.
