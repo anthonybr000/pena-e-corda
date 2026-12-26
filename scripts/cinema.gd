@@ -3,7 +3,7 @@ extends CanvasLayer
 ## Toque completa a legenda e depois passa o plano; "Pular" encerra.
 ## Uso: await Cinema.toca(pai, "farol"). Ids: farol, caverna, parede, trono, fim100 (ver ids()).
 ##
-## Cada plano: "c" = camadas do fundo para a frente [imagem, profundidade 0..1]; "cam" = [de, até], cada um
+## Cada plano: "c" = camadas do fundo para a frente [imagem, profundidade 0..1, ou -1 = presa no alto]; "cam" = [de, até], cada um
 ## [x, y, zoom] em pixels da imagem a partir do centro; "dur" = segundos; "txt" = legenda; "faz" = função
 ## _p_<nome>(plano) que põe bonecos e luzes; "som" = [[segundo, nome, tom, volume]...].
 ## As imagens são quadros de LADO pixels; as com transparência vêm recortadas e RECORTE diz de onde.
@@ -30,6 +30,12 @@ const RECORTE := {
 	"trono2_penas": [45.3, 1061.3, 1.3333],
 	"trono3_corpo": [170.7, 708.0, 1.3333],
 	"trono3_asa": [461.3, 797.3, 1.3333],
+	"fim1_corpo": [0.0, 625.3, 1.3333],
+	"fim2_meio": [393.3, 893.3, 1.3333],
+	"fim3_montes": [0.0, 166.7, 1.3333],
+	"fim3_meio": [0.0, 1169.3, 1.3333],
+	"fim3_gente": [252.0, 968.0, 1.3333],
+	"fim3_frente": [0.0, 0.0, 1.3333],
 }
 
 const TITULOS := [["farol", "O farol apagado"], ["caverna", "A Caverna do Eco"], ["parede", "A parede de Teodor"], ["trono", "O Trono de Gelo"], ["fim100", "Amanhecer no cume"]]
@@ -58,7 +64,7 @@ const CENAS := {
 	"fim100": [
 		{"c": [["fim1_fundo", 0.0]], "cam": [[0, 60, 1.10], [0, -70, 1.0]], "dur": 7.0, "txt": "E a neve preta, enfim, ficou branca.", "faz": "fim1", "som": [[0.8, "chime", 0.45, -10.0], [2.2, "whoosh", 0.3, -8.0], [4.4, "chime", 0.6, -12.0]]},
 		{"c": [["fim2_fundo", 0.1], ["fim2_meio", 0.7]], "cam": [[-20, -90, 1.0], [14, 50, 1.14]], "dur": 7.4, "txt": "Descansa, tio.", "faz": "fim2", "som": [[1.0, "note4", 0.5, -9.0], [2.2, "note2", 0.5, -9.0], [3.6, "note0", 0.5, -8.0]]},
-		{"c": [["fim3_fundo", 0.0], ["fim3_meio", 0.45], ["fim3_gente", 0.5], ["fim3_frente", 1.0]], "cam": [[0, 180, 1.12], [0, -40, 1.0]], "dur": 8.6, "txt": "Pela primeira vez em doze anos, amanheceu quente no cume.", "faz": "fim3", "som": [[0.6, "note0", 1.0, -10.0], [1.3, "note2", 1.0, -10.0], [2.0, "note4", 1.0, -9.0], [3.0, "chime", 0.8, -8.0], [5.0, "chime", 1.0, -12.0]]},
+		{"c": [["fim3_fundo", 0.0], ["fim3_montes", 0.12], ["fim3_meio", 0.45], ["fim3_gente", 0.5], ["fim3_frente", -1.0]], "cam": [[0, 180, 1.12], [0, -40, 1.0]], "dur": 8.6, "txt": "Pela primeira vez em doze anos, amanheceu quente no cume.", "faz": "fim3", "som": [[0.6, "note0", 1.0, -10.0], [1.3, "note2", 1.0, -10.0], [2.0, "note4", 1.0, -9.0], [3.0, "chime", 0.8, -8.0], [5.0, "chime", 1.0, -12.0]]},
 	],
 }
 
@@ -262,6 +268,12 @@ func _filma() -> void:
 	var c := janela.get_center()
 	for q in _camadas:
 		var d: float = q[1]
+		if d < 0.0:
+			# presa no alto da janela (gelo que pende da beirada), só cresce um pouco
+			var se := base * lerpf(1.06, 1.0, k)
+			(q[0] as Node2D).scale = Vector2(se, se)
+			(q[0] as Node2D).position = Vector2(c.x + 10.0 * sin(t * 0.3), janela.position.y + LADO.y * 0.5 * se - 6.0)
+			continue
 		var s: float = base * (1.0 + (z - 1.0) * lerpf(0.55, 1.5, d) + 0.03 * d)
 		var f := meio + (foco - meio) * lerpf(0.5, 1.45, d)
 		# nunca mostra a borda da imagem
@@ -665,7 +677,7 @@ func _p_farol4(_x := 0) -> void:
 		corpo.scale = Vector2(1.0, 1.0) * lerpf(0.8, 1.12, e)
 		corpo.modulate.a = _s(tt, 4.0, 4.9)
 		aura.position = corpo.position + Vector2(10, -20)
-		aura.modulate.a = 0.34 * _s(tt, 4.2, 5.4)
+		aura.modulate.a = 0.75 * _s(tt, 4.2, 5.4)
 		olhos.abre = _s(tt, 5.2, 5.5) * (1.0 - _s(fmod(tt, 9.0), 6.35, 6.4) + _s(fmod(tt, 9.0), 6.45, 6.55))
 		olhos.queue_redraw()
 		for i in fumo.size():
@@ -674,13 +686,13 @@ func _p_farol4(_x := 0) -> void:
 			fumo[i].modulate.a = 0.55 * corpo.modulate.a)
 
 
-## Texto cavado na parede: sombra em cima, lasca clara embaixo, e um risco de brilho onde a ponta passa.
+## Texto raspado na parede: risco claro com sombra fina, e um ponto de brilho onde a ponta passa.
 class Riscado extends Node2D:
 	var texto := ""
 	var fonte: Font
 	var largura := 600.0
 	var k := 0.0
-	var tam := 62
+	var tam := 66
 	var _linhas: Array = []
 
 	func _quebra() -> void:
@@ -726,9 +738,10 @@ class Riscado extends Node2D:
 					var h := fposmod(sin(i * 12.9) * 4375.5, 1.0) - 0.5
 					var p := Vector2(x, y + h * 9.0)
 					draw_set_transform(p, h * 0.13, Vector2(1.0, 1.0 + h * 0.10))
-					draw_string(fonte, Vector2(2.5, 3.5), ch, 0, -1, tam, Color(0.86, 0.74, 0.84, 0.50 * a))
-					draw_string(fonte, Vector2(-1.5, -2.0), ch, 0, -1, tam, Color(0.04, 0.02, 0.08, 0.75 * a))
-					draw_string(fonte, Vector2.ZERO, ch, 0, -1, tam, Color(0.15, 0.10, 0.20, a))
+					# pedra recém-raspada: risco claro, com a sombra fina da borda do corte
+					draw_string(fonte, Vector2(-2.0, -2.5), ch, 0, -1, tam, Color(0.06, 0.03, 0.10, 0.80 * a))
+					draw_string(fonte, Vector2(1.5, 2.5), ch, 0, -1, tam, Color(0.10, 0.06, 0.14, 0.45 * a))
+					draw_string(fonte, Vector2.ZERO, ch, 0, -1, tam, Color(Color("e8dcc4"), a))
 					if a < 1.0:
 						draw_circle(Vector2(w * a, -tam * 0.35 * a), 5.0, Color(1.0, 0.9, 0.7, 0.9))
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -1289,7 +1302,7 @@ void fragment() {
 	float vivo = smoothstep(0.0, 0.05, d);
 	float borda = 1.0 - smoothstep(0.0, 0.14, d);
 	c.rgb = mix(c.rgb, vec3(0.86, 0.90, 1.0), borda * step(0.001, corte));
-	COLOR = vec4(c.rgb, c.a * vivo) * COLOR;
+	COLOR = vec4(c.rgb, c.a * vivo);
 }"
 
 
@@ -1298,6 +1311,12 @@ func _p_fim1(_x := 0) -> void:
 	_aurora(c, -640.0, 380.0, 0.30)
 	# o céu clareia atrás dela
 	var alva := _luz(c, Vector2(0, 40), 760, Color(1.0, 0.62, 0.52, 0.0), 0.5)
+	# neve nova cobre a marca escura que ela deixa no chão
+	var neves := []
+	for q in [[Vector2(0, 436), Vector2(330, 110)], [Vector2(-130, 440), Vector2(250, 100)], [Vector2(130, 436), Vector2(250, 100)], [Vector2(-60, 434), Vector2(250, 100)], [Vector2(70, 430), Vector2(250, 100)], [Vector2(0, 436), Vector2(400, 120)], [Vector2(190, 428), Vector2(200, 80)], [Vector2(-190, 440), Vector2(200, 80)]]:
+		var nv := _mancha(c, q[0], q[1], 0.0)
+		nv.modulate = Color(0.30, 0.36, 0.72, 0.0)
+		neves.append(nv)
 	var corpo := _figura("fim1_corpo")
 	var mat_ := ShaderMaterial.new()
 	var sh := Shader.new()
@@ -1319,10 +1338,12 @@ func _p_fim1(_x := 0) -> void:
 	_cada.append(func(tt: float, d: float):
 		var k := _s(tt, 1.7, 5.4)
 		mat_.set_shader_parameter("corte", k)
+		for nv in neves:
+			nv.modulate.a = 0.96 * _s(tt, 4.0, 6.2)
 		olhos.abre = 1.0 - _s(tt, 1.2, 1.9)
 		olhos.queue_redraw()
 		pai.modulate.a = 0.55 * _s(tt, 1.5, 3.0) * (1.0 - _s(tt, 4.4, 6.0))
-		alva.modulate.a = 0.36 * _s(tt, 2.6, dur)
+		alva.modulate.a = 0.62 * _s(tt, 2.6, dur)
 		neve.vira = _s(tt, 2.0, 5.2)
 		neve.vel.y = lerpf(130.0, 46.0, _s(tt, 1.6, 4.0))
 		flocos.k = k
@@ -1369,7 +1390,7 @@ func _p_fim2(_x := 0) -> void:
 	var sol := _luz(c, Vector2(-92, -580), 330, Color(1.0, 0.78, 0.46, 0.4))
 	var feixe := _feixe(c, Vector2(-150, -560), Vector2(-30, -560), Vector2(360, 480), Vector2(-420, 520), Color(1.0, 0.82, 0.56, 0.0))
 	# o calor chega primeiro na pena
-	var pena := _luz(c, Vector2(-150, 60), 120, Color(1.0, 0.84, 0.5, 0.0), 0.6)
+	var pena := _luz(c, Vector2(40, 88), 130, Color(1.0, 0.84, 0.5, 0.0), 0.6)
 	_cada.append(func(tt: float, _d: float):
 		sol.modulate.a = 0.30 + 0.25 * _s(tt, 0.0, dur)
 		feixe.modulate.a = 1.0
@@ -1442,7 +1463,7 @@ class Sol extends Node2D:
 
 ## Gotas que engordam na ponta dos pingentes e caem.
 class Pingos extends Node2D:
-	const DE := [Vector2(-352, -640), Vector2(-262, -668), Vector2(-150, -700), Vector2(60, -704), Vector2(196, -660), Vector2(292, -640), Vector2(368, -650)]
+	const DE := [Vector2(-253, -724), Vector2(-196, -732), Vector2(-140, -700), Vector2(60, -717), Vector2(183, -657), Vector2(240, -697), Vector2(316, -673), Vector2(379, -659)]
 	var g := []
 
 	func anda(d: float, forca: float) -> void:
