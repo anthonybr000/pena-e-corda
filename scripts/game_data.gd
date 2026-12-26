@@ -130,7 +130,7 @@ const ENEMIES := {
 	"corvo_espectro": {"name": "Corvo Espectral", "hp": 240, "atk": 19, "every": 2, "drop": "gelo_eterno", "drop_n": 2, "look": "corvo_espectro", "ability": "congela", "fraco": "fogo", "resiste": "gelo", "extra": {"penas": 3}, "tipo": "magico", "espectro": true},
 	"urso_espectro": {"name": "Urso Espectral", "hp": 620, "atk": 42, "every": 4, "drop": "gelo_eterno", "drop_n": 3, "look": "urso_espectro", "ability": "hiberna", "fraco": "fogo", "resiste": "gelo", "extra": {"presa": 5}, "tipo": "magico", "espectro": true},
 	"vigia_espectro": {"name": "Vigia Espectral", "hp": 880, "atk": 40, "every": 4, "drop": "gelo_eterno", "drop_n": 4, "look": "vigia_espectro", "ability": "couraca", "couraca": 5, "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 6}, "tipo": "magico", "espectro": true},
-	"sombra_final": {"name": "A Sombra", "hp": 1450, "atk": 33, "every": 3, "drop": "gelo_eterno", "drop_n": 8, "look": "sombra_alada", "boss": true, "ability": "final", "tipo": "magico", "espectro": true},
+	"sombra_final": {"name": "A Sombra", "hp": 1600, "atk": 41, "every": 3, "drop": "gelo_eterno", "drop_n": 8, "look": "sombra_alada", "boss": true, "ability": "final", "tipo": "magico", "espectro": true},
 }
 
 # Textos curtos das habilidades (painel da fase e vila).
