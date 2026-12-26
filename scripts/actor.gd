@@ -138,10 +138,12 @@ const ATTACK := {
 	"sombra_alada": [0.7, 0.2, 0.7, 225.0, 120.0, 0.0, 0.2],
 	"arqueiro": [0.42, 0.2, 0.4, 0.0, 0.0, 0.0, 0.05],
 	"nico": [0.36, 0.2, 0.36, 0.0, 0.0, 0.0, 0.05],
-	"armadilheiro": [0.34, 0.24, 0.4, 0.0, 0.0, 0.0, 0.05],
+	"armadilheiro": [0.40, 0.52, 0.7, 0.0, 0.0, 0.0, 0.05],
 	"alvo": [0.0, 0.1, 0.3, 0.0, 0.0, 0.0, 0.0],
 	"alvo2": [0.0, 0.1, 0.3, 0.0, 0.0, 0.0, 0.0],
 }
+## Tempo de voo da rede do Armadilheiro: sai da mão na descida do braço e chega no contato.
+const REDE_VOO := 0.42
 const ATK_PADRAO := [0.2, 0.2, 0.3, 220.0, 40.0, 0.0, 0.05]
 const PALHA := Color("e8c870")
 
@@ -549,6 +551,8 @@ func _ataque_gente(fase: int, k: float, R: float, arc: float) -> void:
 			_px = lerpf(-24.0 if R > 0.0 else -8.0, R, e)
 			_py = lerpf(arc, 0.0, e) if alada else 4.0 * arc * k * (1.0 - k)
 			_golpe = 1.0 if k < 0.55 else lerpf(1.0, -1.0, _macio((k - 0.55) / 0.45))
+			if look == "armadilheiro":
+				_golpe = lerpf(1.0, -1.0, _macio(minf(1.0, k / 0.34)))      # solta cedo: a rede ainda vai voar
 			_inc = lerpf(-0.10, 0.20, e)
 			_corre_extra = 1.0 if R > 0.0 else 0.0
 			a_jaw = 1.0
@@ -1882,6 +1886,16 @@ func _osso_gente() -> void:
 			r.gira("braco_f_sup", 0.15 * sobe + bal + resp + 0.2 * a_hurt)
 			r.gira("braco_t_sup", 1.5 * sobe - 0.5 * desce - bal + resp)
 			r.gira("braco_t_ant", 0.25 * sobe - 0.3 * desce)
+			# a rede pesa e balança na mão; jogada, some, e ele puxa outra no fim
+			var solta := attack_lead() - REDE_VOO
+			if _atk >= solta:
+				var volta := smoothstep(attack_lead() + 0.42, attack_lead() + 0.7, _atk)
+				if volta < 0.05:
+					r.some("arma_t")
+				r.estica("arma_t", Vector2(0.5 + 0.5 * volta, volta))
+			else:
+				r.gira("arma_t", -1.0 * sobe + 0.05 * sin(t * 1.7) - _crina1.y * 0.012)
+			r.gira("arma", 0.06 * sin(t * 1.5 + 0.8) - _crina2.y * 0.012 - 0.1 * sobe)
 		"guarda":
 			# estocada: a lança recua e vai reta
 			r.gira("braco_f_sup", -0.45 * sobe + 0.55 * desce + resp + 0.15 * a_hurt)

@@ -39,7 +39,7 @@ const ENEMY_DEBRIS := {
 ## Barra cheia: a mesma conta do botão (widgets.gd).
 const CHEIO := 0.995
 ## O que voa de quem ataca de longe.
-const PROJETIL := {"arqueiro": Color("fff1d6"), "nico": Color("c9b49a"), "armadilheiro": Color("a8e07a")}
+const PROJETIL := {"arqueiro": Color("fff1d6"), "nico": Color("c9b49a"), "armadilheiro": Color("e3c48d")}
 ## Força da chama de cada tocha, em flechas.
 const FOGO := 4.5
 
@@ -2225,9 +2225,16 @@ func _enemy_attack() -> void:
 		var d = en.play_attack()
 		var dur: float = float(d) if d != null else 0.6
 		if PROJETIL.has(_enemy_id):
-			var voo := 0.17
+			# o Armadilheiro joga a rede de verdade (rede.gd); os outros, uma flecha
+			var rede := _enemy_id == "armadilheiro"
+			var voo := Actor.REDE_VOO if rede else 0.17
 			get_tree().create_timer(maxf(0.01, en.attack_lead() - voo)).timeout.connect(func():
-				if is_instance_valid(en):
+				if is_instance_valid(en) and rede:
+					var r = preload("res://scripts/rede.gd").new()
+					r.lanca(_enemy_hit_pos() + Vector2(-46, -84) * ACTOR_S, _hero_pos(), voo, ACTOR_S)
+					fx.add_child(r)
+					Sfx.play("whoosh", 0.8, -1.0)
+				elif is_instance_valid(en):
 					fx.orb(_enemy_hit_pos() + Vector2(-40, 0) * ACTOR_S, _hero_pos(), PROJETIL[_enemy_id], 0.0, voo, Callable(), 1, 15.0, 0.0)
 					Sfx.play("arrow", 0.85, -3.0))
 		var waited := 0.0

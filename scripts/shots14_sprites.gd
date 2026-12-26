@@ -106,6 +106,11 @@ func _rede(main, n: int) -> void:
 	await main._wait_real(3.0)
 	var b = main.current
 	b._enemy_attack()
-	for k in 14:
-		await main._wait_real(0.07)
+	# espera a defesa passar e o braço subir
+	for _i in 900:
+		if b.enemy_node._atk > 0.2:
+			break
+		await main.get_tree().process_frame
+	for k in 12:
 		await main._snap("r_%02d" % k)
+		await main._wait_real(0.075)
