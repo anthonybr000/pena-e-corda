@@ -76,7 +76,7 @@ const ENEMIES := {
 	"goblin": {"name": "Goblin", "hp": 280, "atk": 21, "every": 3, "drop": "couro", "drop_n": 3, "look": "goblin", "ability": "lama"},
 	"goblin_rei": {"name": "Grumo", "hp": 920, "atk": 24, "every": 3, "drop": "ferro", "drop_n": 9, "look": "goblin_rei", "boss": true, "ability": "tremor"},
 	# Brejo e litoral
-	"sapo": {"name": "Sapo-Boi", "hp": 295, "atk": 22, "every": 3, "drop": "couro", "drop_n": 3, "look": "sapo", "ability": "lingua"},
+	"sapo": {"name": "Sapo-Boi", "hp": 295, "atk": 22, "every": 3, "drop": "couro", "drop_n": 2, "look": "sapo", "ability": "lingua"},
 	"gaivota": {"name": "Gaivota Gulosa", "hp": 285, "atk": 19, "every": 2, "drop": "penas", "drop_n": 4, "look": "gaivota", "ability": "rouba"},
 	"caranguejo": {"name": "Caranguejo", "hp": 350, "atk": 25, "every": 3, "drop": "concha", "drop_n": 3, "look": "caranguejo", "ability": "guarda", "extra": {"ferro": 2}},
 	"pirata": {"name": "Pirata", "hp": 375, "atk": 28, "every": 3, "drop": "concha", "drop_n": 4, "look": "pirata", "ability": "perfura", "extra": {"ferro": 3}},
@@ -88,27 +88,27 @@ const ENEMIES := {
 	"auroque": {"name": "Auroque", "hp": 460, "atk": 40, "every": 4, "drop": "chifre", "drop_n": 2, "look": "auroque", "ability": "investida", "fraco": "raio", "resiste": "fogo"},
 	"auroque_branco": {"name": "Auroque Branco", "hp": 930, "atk": 31, "every": 3, "drop": "chifre", "drop_n": 8, "look": "auroque_branco", "boss": true, "ability": "estouro", "fraco": "fogo", "resiste": "gelo"},
 	# Caverna do Eco: boca
-	"morcego": {"name": "Morcego", "hp": 270, "atk": 20, "every": 2, "drop": "couro", "drop_n": 3, "look": "morcego", "ability": "voo", "fraco": "raio", "extra": {"presa": 1}},
+	"morcego": {"name": "Morcego", "hp": 270, "atk": 20, "every": 2, "drop": "couro", "drop_n": 2, "look": "morcego", "ability": "voo", "fraco": "raio", "extra": {"presa": 1}},
 	"texugo": {"name": "Texugo", "hp": 380, "atk": 31, "every": 3, "drop": "pelagem", "drop_n": 4, "look": "texugo", "ability": "cava", "fraco": "fogo", "extra": {"presa": 2}},
 	"aranha": {"name": "Aranha-Tecelã", "hp": 320, "atk": 31, "every": 3, "drop": "seda", "drop_n": 3, "look": "aranha", "ability": "rede", "fraco": "fogo"},
 	"urso_caverna": {"name": "Urso-das-Cavernas", "hp": 900, "atk": 40, "every": 4, "drop": "pelagem", "drop_n": 8, "look": "urso_caverna", "boss": true, "ability": "hiberna", "fraco": "fogo", "resiste": "gelo", "extra": {"presa": 8}},
 	# Caverna: penumbra
-	"grilo": {"name": "Grilo-Cavernícola", "hp": 255, "atk": 19, "every": 2, "drop": "fungo", "drop_n": 2, "look": "grilo", "ability": "salto", "fraco": "gelo", "extra": {"ferro": 1}},
-	"centopeia": {"name": "Centopeia", "hp": 350, "atk": 25, "every": 3, "drop": "fungo", "drop_n": 3, "look": "centopeia", "ability": "veneno", "fraco": "raio", "extra": {"ferro": 2}},
+	"grilo": {"name": "Grilo-Cavernícola", "hp": 255, "atk": 19, "every": 2, "drop": "fungo", "drop_n": 1, "look": "grilo", "ability": "salto", "fraco": "gelo", "extra": {"ferro": 1}},
+	"centopeia": {"name": "Centopeia", "hp": 350, "atk": 25, "every": 3, "drop": "fungo", "drop_n": 2, "look": "centopeia", "ability": "veneno", "fraco": "raio", "extra": {"ferro": 2}},
 	# Caverna: zona escura
 	"salamandra": {"name": "Salamandra-Cega", "hp": 360, "atk": 31, "every": 3, "drop": "brasa", "drop_n": 3, "look": "salamandra", "ability": "regenera", "fraco": "gelo", "resiste": "fogo", "tipo": "magico"},
 	"aranha_albina": {"name": "Aranha-Albina", "hp": 350, "atk": 32, "every": 3, "drop": "seda", "drop_n": 4, "look": "aranha_albina", "ability": "rede", "fraco": "fogo"},
-	"escorpiao": {"name": "Escorpião-das-Cavernas", "hp": 400, "atk": 32, "every": 3, "drop": "cristal", "drop_n": 3, "look": "escorpiao", "ability": "veneno", "fraco": "gelo", "resiste": "raio", "extra": {"ferro": 3}},
-	"teodor": {"name": "Teodor, o Vigia Esquecido", "hp": 1000, "atk": 33, "every": 3, "drop": "cristal", "drop_n": 10, "look": "teodor", "boss": true, "ability": "vigia", "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 14}, "tipo": "magico"},
+	"escorpiao": {"name": "Escorpião-das-Cavernas", "hp": 400, "atk": 32, "every": 3, "drop": "cristal", "drop_n": 2, "look": "escorpiao", "ability": "veneno", "fraco": "gelo", "resiste": "raio", "extra": {"ferro": 2}},
+	"teodor": {"name": "Teodor, o Vigia Esquecido", "hp": 1000, "atk": 33, "every": 3, "drop": "cristal", "drop_n": 5, "look": "teodor", "boss": true, "ability": "vigia", "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 8}, "tipo": "magico"},
 	# O caminho de volta: servos da Sombra
-	"lobo_geada": {"name": "Lobo de Geada", "hp": 300, "atk": 32, "every": 3, "drop": "gelo_eterno", "drop_n": 2, "look": "lobo_geada", "ability": "uivo", "fraco": "fogo", "resiste": "gelo", "extra": {"presa": 3, "pelagem": 3}, "tipo": "magico"},
+	"lobo_geada": {"name": "Lobo de Geada", "hp": 300, "atk": 32, "every": 3, "drop": "gelo_eterno", "drop_n": 3, "look": "lobo_geada", "ability": "uivo", "fraco": "fogo", "resiste": "gelo", "extra": {"presa": 3, "pelagem": 3}, "tipo": "magico"},
 	"corvo_geada": {"name": "Corvo de Geada", "hp": 225, "atk": 18, "every": 2, "drop": "gelo_eterno", "drop_n": 2, "look": "corvo_geada", "ability": "congela", "fraco": "fogo", "resiste": "gelo", "extra": {"penas": 3}, "tipo": "magico"},
-	"espectro": {"name": "Espectro de Geada", "hp": 380, "atk": 32, "every": 3, "drop": "gelo_eterno", "drop_n": 3, "look": "espectro", "ability": "espectral", "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 4}, "tipo": "magico", "espectro": true},
-	"bram": {"name": "O Capa Cinzenta", "hp": 900, "atk": 27, "every": 3, "drop": "ferro", "drop_n": 10, "look": "bram", "boss": true, "ability": "duelo", "fraco": "raio"},
+	"espectro": {"name": "Espectro de Geada", "hp": 380, "atk": 32, "every": 3, "drop": "gelo_eterno", "drop_n": 3, "look": "espectro", "ability": "espectral", "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 3}, "tipo": "magico", "espectro": true},
+	"bram": {"name": "O Capa Cinzenta", "hp": 900, "atk": 27, "every": 3, "drop": "ferro", "drop_n": 7, "look": "bram", "boss": true, "ability": "duelo", "fraco": "raio"},
 	# Litoral do Farol
-	"moreia": {"name": "Moreia", "hp": 360, "atk": 32, "every": 3, "drop": "concha", "drop_n": 4, "look": "moreia", "ability": "espreita", "fraco": "raio", "extra": {"presa": 3}},
-	"polvo": {"name": "Polvo", "hp": 400, "atk": 32, "every": 3, "drop": "concha", "drop_n": 4, "look": "polvo", "ability": "tinta", "fraco": "raio", "resiste": "gelo"},
-	"polvo_gigante": {"name": "Polvo Gigante", "hp": 1040, "atk": 31, "every": 3, "drop": "concha", "drop_n": 12, "look": "polvo_gigante", "boss": true, "ability": "tentaculos", "fraco": "raio", "resiste": "gelo"},
+	"moreia": {"name": "Moreia", "hp": 360, "atk": 32, "every": 3, "drop": "concha", "drop_n": 3, "look": "moreia", "ability": "espreita", "fraco": "raio", "extra": {"presa": 3}},
+	"polvo": {"name": "Polvo", "hp": 400, "atk": 32, "every": 3, "drop": "concha", "drop_n": 3, "look": "polvo", "ability": "tinta", "fraco": "raio", "resiste": "gelo"},
+	"polvo_gigante": {"name": "Polvo Gigante", "hp": 1040, "atk": 31, "every": 3, "drop": "concha", "drop_n": 6, "look": "polvo_gigante", "boss": true, "ability": "tentaculos", "fraco": "raio", "resiste": "gelo"},
 	# Serra Branca
 	"lince": {"name": "Lince", "hp": 400, "atk": 33, "every": 3, "drop": "pelagem", "drop_n": 4, "look": "lince", "ability": "espreita", "fraco": "fogo", "extra": {"presa": 3}},
 	"cervo": {"name": "Cervo", "hp": 420, "atk": 36, "every": 3, "drop": "chifre", "drop_n": 3, "look": "cervo", "ability": "galhada", "fraco": "raio"},
@@ -116,21 +116,21 @@ const ENEMIES := {
 	"marmota": {"name": "Marmota", "hp": 280, "atk": 22, "every": 2, "drop": "pelagem", "drop_n": 4, "look": "marmota", "ability": "cava", "fraco": "gelo"},
 	"aguia": {"name": "Águia", "hp": 400, "atk": 33, "every": 3, "drop": "pena_aguia", "drop_n": 3, "look": "aguia", "ability": "mergulho", "fraco": "raio"},
 	"aguia_real": {"name": "Águia-Real das Neves", "hp": 1200, "atk": 36, "every": 3, "drop": "pena_aguia", "drop_n": 12, "look": "aguia_real", "boss": true, "ability": "alturas", "fraco": "raio", "resiste": "gelo"},
-	"abutre": {"name": "Abutre-Barbudo", "hp": 270, "atk": 22, "every": 2, "drop": "pena_aguia", "drop_n": 3, "look": "abutre", "ability": "fareja", "fraco": "fogo", "extra": {"ferro": 3}},
+	"abutre": {"name": "Abutre-Barbudo", "hp": 270, "atk": 22, "every": 2, "drop": "pena_aguia", "drop_n": 3, "look": "abutre", "ability": "fareja", "fraco": "fogo", "extra": {"ferro": 2}},
 	"leopardo": {"name": "Leopardo-das-Neves", "hp": 400, "atk": 33, "every": 3, "drop": "pelagem", "drop_n": 5, "look": "leopardo", "ability": "rasga", "fraco": "fogo", "resiste": "gelo", "extra": {"presa": 4}},
-	"dente_frio": {"name": "O Dente-Frio", "hp": 1250, "atk": 37, "every": 3, "drop": "gelo_eterno", "drop_n": 12, "look": "dente_frio", "boss": true, "ability": "couraca", "fraco": "fogo", "resiste": "gelo", "extra": {"presa": 16}, "tipo": "magico"},
-	"eco_sombra": {"name": "Eco da Sombra", "hp": 420, "atk": 33, "every": 3, "drop": "gelo_eterno", "drop_n": 4, "look": "eco_sombra", "ability": "eco", "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 5}, "tipo": "magico", "espectro": true},
+	"dente_frio": {"name": "O Dente-Frio", "hp": 1250, "atk": 37, "every": 3, "drop": "gelo_eterno", "drop_n": 8, "look": "dente_frio", "boss": true, "ability": "couraca", "fraco": "fogo", "resiste": "gelo", "extra": {"presa": 16}, "tipo": "magico"},
+	"eco_sombra": {"name": "Eco da Sombra", "hp": 420, "atk": 33, "every": 3, "drop": "gelo_eterno", "drop_n": 3, "look": "eco_sombra", "ability": "eco", "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 3}, "tipo": "magico", "espectro": true},
 	"urso_branco": {"name": "Urso-Branco", "hp": 640, "atk": 42, "every": 4, "drop": "gelo_eterno", "drop_n": 4, "look": "urso_branco", "ability": "hiberna", "fraco": "fogo", "resiste": "gelo", "extra": {"presa": 5}},
 	"guarda_geada": {"name": "Guarda Congelado", "hp": 390, "atk": 33, "every": 3, "drop": "gelo_eterno", "drop_n": 3, "look": "guarda_geada", "ability": "congela", "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 6}, "tipo": "magico"},
 	"guardiao_gelo": {"name": "Guardião de Gelo", "hp": 880, "atk": 40, "every": 4, "drop": "gelo_eterno", "drop_n": 8, "look": "guardiao_gelo", "ability": "couraca", "couraca": 5, "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 12}, "tipo": "magico"},
-	"eco_cardo": {"name": "Eco de Cardo", "hp": 290, "atk": 32, "every": 3, "drop": "gelo_eterno", "drop_n": 3, "look": "eco_cardo", "ability": "cilada", "ja": true, "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 6}, "tipo": "magico", "espectro": true},
-	"eco_grumo": {"name": "Eco de Grumo", "hp": 300, "atk": 34, "every": 3, "drop": "gelo_eterno", "drop_n": 3, "look": "eco_grumo", "ability": "tremor", "ja": true, "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 6}, "tipo": "magico", "espectro": true},
-	"eco_teodor": {"name": "Eco de Teodor", "hp": 300, "atk": 33, "every": 3, "drop": "gelo_eterno", "drop_n": 3, "look": "eco_teodor", "ability": "vigia", "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 6}, "tipo": "magico", "espectro": true},
+	"eco_cardo": {"name": "Eco de Cardo", "hp": 334, "atk": 37, "every": 3, "drop": "gelo_eterno", "drop_n": 2, "look": "eco_cardo", "ability": "cilada", "ja": true, "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 4}, "tipo": "magico", "espectro": true},
+	"eco_grumo": {"name": "Eco de Grumo", "hp": 345, "atk": 39, "every": 3, "drop": "gelo_eterno", "drop_n": 2, "look": "eco_grumo", "ability": "tremor", "ja": true, "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 4}, "tipo": "magico", "espectro": true},
+	"eco_teodor": {"name": "Eco de Teodor", "hp": 345, "atk": 38, "every": 3, "drop": "gelo_eterno", "drop_n": 2, "look": "eco_teodor", "ability": "vigia", "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 4}, "tipo": "magico", "espectro": true},
 	# 0.14: a geleira inteira é dos espectros
 	"corvo_espectro": {"name": "Corvo Espectral", "hp": 240, "atk": 19, "every": 2, "drop": "gelo_eterno", "drop_n": 2, "look": "corvo_espectro", "ability": "congela", "fraco": "fogo", "resiste": "gelo", "extra": {"penas": 3}, "tipo": "magico", "espectro": true},
 	"urso_espectro": {"name": "Urso Espectral", "hp": 620, "atk": 42, "every": 4, "drop": "gelo_eterno", "drop_n": 3, "look": "urso_espectro", "ability": "hiberna", "fraco": "fogo", "resiste": "gelo", "extra": {"presa": 5}, "tipo": "magico", "espectro": true},
-	"vigia_espectro": {"name": "Vigia Espectral", "hp": 880, "atk": 40, "every": 4, "drop": "gelo_eterno", "drop_n": 5, "look": "vigia_espectro", "ability": "couraca", "couraca": 5, "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 8}, "tipo": "magico", "espectro": true},
-	"sombra_final": {"name": "A Sombra", "hp": 1450, "atk": 33, "every": 3, "drop": "gelo_eterno", "drop_n": 15, "look": "sombra_alada", "boss": true, "ability": "final", "tipo": "magico", "espectro": true},
+	"vigia_espectro": {"name": "Vigia Espectral", "hp": 880, "atk": 40, "every": 4, "drop": "gelo_eterno", "drop_n": 4, "look": "vigia_espectro", "ability": "couraca", "couraca": 5, "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 6}, "tipo": "magico", "espectro": true},
+	"sombra_final": {"name": "A Sombra", "hp": 1450, "atk": 33, "every": 3, "drop": "gelo_eterno", "drop_n": 8, "look": "sombra_alada", "boss": true, "ability": "final", "tipo": "magico", "espectro": true},
 }
 
 # Textos curtos das habilidades (painel da fase e vila).
@@ -191,7 +191,7 @@ const STAGE_BONUS := {
 	36: {"erva_lua": 2, "ferro": 4}, 37: {"mel": 1, "presa": 3}, 38: {"erva_lua": 3, "ferro": 4}, 39: {"erva_lua": 3, "presa": 3}, 40: {"ferro": 4},
 	41: {"erva_lua": 2, "ferro": 5}, 42: {"presa": 4}, 43: {"mel": 2, "ferro": 5}, 44: {"presa": 4, "erva_lua": 2}, 45: {"erva_lua": 2, "presa": 4},
 	46: {"ferro": 6}, 47: {"presa": 4, "ferro": 5, "erva_lua": 2}, 48: {"ferro": 5}, 49: {"ferro": 6},
-	# Ato 2: essências dos quatro elementos, garantidas nos lugares de cada uma, e o ferro das pedras da caverna
+	# Ato 2: essências dos elementos, garantidas nos lugares de cada uma, e o ferro das pedras da caverna
 	51: {"ferro": 5}, 52: {"presa": 3}, 53: {"presa": 4, "ferro": 4}, 54: {"ferro": 5}, 56: {"ferro": 6}, 57: {"ferro": 7, "presa": 4}, 58: {"ferro": 6},
 	59: {"cristal": 1, "presa": 4}, 60: {"ferro": 6}, 61: {"ferro": 5}, 62: {"fungo": 4, "presa": 4}, 63: {"ferro": 5, "fungo": 3, "presa": 3}, 64: {"cristal": 2, "fungo": 3}, 65: {"ferro": 6, "fungo": 3},
 	66: {"brasa": 2}, 67: {"ferro": 5, "fungo": 3}, 68: {"brasa": 1, "presa": 4}, 69: {"gelo_eterno": 2},
@@ -634,7 +634,7 @@ func enemy_stats(id: String, n: int) -> Dictionary:
 
 ## Prêmio da vitória. A primeira vitória vale mais: quem só avança tem de conseguir melhorar.
 func ouro_fase(n: int, primeira: bool) -> int:
-	return 10 + 3 * n + ((25 + 4 * n) if primeira else 0)
+	return 8 + 2 * n + n * n / 100 + ((18 + 2 * n + 3 * maxi(0, n - 35)) if primeira else 0)
 
 
 ## Moedas que um inimigo solta ao cair.
@@ -1067,7 +1067,7 @@ func tree_free() -> int:
 
 func tree_cost(el: String) -> Dictionary:
 	var r := tree_rank(el)
-	return {"coins": 600 + 450 * r, ESSENCIA[el]: 3 + 3 * r}
+	return {"coins": 600 + 450 * r, ESSENCIA[el]: 2 + 2 * r}
 
 
 func tree_up(el: String) -> bool:

@@ -61,6 +61,13 @@ func _ready() -> void:
 	var cr := UiKit.button("Créditos", Vector2(220, 60), false, 20)
 	cr.pressed.connect(func(): Legal.open(get_parent(), "credits"))
 	links.add_child(cr)
+	var cines := _cines()
+	if not cines.is_empty():
+		var rv := UiKit.button("Rever cinemáticas", Vector2(734, 62), false, 22)
+		rv.name = "ReverCinemas"
+		rv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		rv.pressed.connect(_rever.bind(cines))
+		v.add_child(rv)
 	if GameData.dev():
 		var dv := UiKit.button("Modo desenvolvedor", Vector2(734, 62), false, 24, "danger")
 		dv.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
@@ -80,6 +87,38 @@ func _ready() -> void:
 	btns.add_child(close_btn)
 	UiKit.keys(self, {KEY_ESCAPE: close_btn, KEY_ENTER: close_btn})
 	UiKit.pop_in(panel)
+
+
+const Cinema = preload("res://scripts/cinema.gd")
+## Fase que precisa estar vencida (ou aberta) para rever cada cena.
+const CINE_AT := [["farol", "O farol", 51], ["caverna", "A Caverna do Eco", 56], ["parede", "A parede de Teodor", 66], ["trono", "O Trono de Gelo", 100], ["fim100", "O amanhecer", 101]]
+
+
+func _cines() -> Array:
+	var n := 101 if GameData.stage_stars(100) > 0 else GameData.unlocked
+	return CINE_AT.filter(func(c): return n >= int(c[2]) and Cinema.tem(str(c[0])))
+
+
+func _rever(lista: Array) -> void:
+	var layer := Control.new()
+	layer.theme = UiKit.get_theme()
+	add_child(layer)
+	layer.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	UiKit.dim(layer, 0.55, layer.queue_free)
+	var win := UiKit.window("Cinemáticas", 760, "wood", 32)
+	UiKit.center_in(layer, win)
+	var v := UiKit.body(win)
+	v.add_theme_constant_override("separation", 12)
+	for c in lista:
+		var b := UiKit.button(str(c[1]), Vector2(600, 72), false, 25)
+		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		b.pressed.connect(func(): Cinema.toca(get_tree().root, str(c[0])))
+		v.add_child(b)
+	var x := UiKit.button("Fechar", Vector2(320, 66), true, 24)
+	x.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	x.pressed.connect(layer.queue_free)
+	v.add_child(x)
+	UiKit.pop_in(win)
 
 
 func _grid(parent: Control) -> GridContainer:

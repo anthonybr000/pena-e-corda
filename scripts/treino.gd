@@ -30,7 +30,7 @@ var chao := 900.0
 var el := "fogo"
 var cargas := 0
 var _sinal := ""
-var S := 1.35
+var S := 1.6
 
 
 static func elementos(pai: Node) -> void:
@@ -60,7 +60,7 @@ func _ready() -> void:
 	add_child(preto)
 	mundo = Node2D.new()
 	add_child(mundo)
-	chao = Lay.h() * 0.52
+	chao = Lay.h() * 0.585
 	var bg = Bg.new()
 	bg.fit(chao, Vector2(450, Lay.h() * 0.8))
 	mundo.add_child(bg)
@@ -100,19 +100,24 @@ func _ready() -> void:
 	v.add_child(fala_lbl)
 	est = Widgets.Estados.new()
 	est.lado = 56.0
-	est.position = Vector2(560, chao - 250.0 * S)
+	est.position = Vector2(560, chao - 262.0 * S)
 	est.custom_minimum_size = Vector2(260, 60)
 	est.size = Vector2(260, 60)
 	root.add_child(est)
+	# mesa de couro para os botões
+	var mesa := UiKit.panel(Vector2(868, Lay.h() - Lay.bottom() - chao - 70))
+	mesa.position = Vector2(16, chao + 54)
+	mesa.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(mesa)
 	pe = VBoxContainer.new()
 	pe.add_theme_constant_override("separation", 14)
 	pe.alignment = BoxContainer.ALIGNMENT_CENTER
 	root.add_child(pe)
-	pe.position = Vector2(60, chao + 60)
-	pe.size = Vector2(780, Lay.h() - chao - 170)
+	pe.position = Vector2(60, chao + 70)
+	pe.size = Vector2(780, Lay.h() - Lay.bottom() - chao - 170)
 	var pula := UiKit.button("Pular treino", Vector2(230, 54), false, 18)
 	pula.name = "PularTreino"
-	pula.position = Vector2(654, Lay.h() - Lay.bottom() - 74)
+	pula.position = Vector2(636, Lay.h() - Lay.bottom() - 92)
 	pula.pressed.connect(_acaba)
 	root.add_child(pula)
 	Sfx.play_music("calm")

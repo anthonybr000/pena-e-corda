@@ -1121,6 +1121,8 @@ func _details(n: int) -> void:
 		var line := tr("Saúde %d") % int(e["hp"])
 		if int(e["every"]) > 0:
 			line += "  ·  " + tr("Ataca %d a cada %d turnos") % [int(e["atk"]), int(e["every"])]
+			if GameData.unlocked >= GameData.TIPO_AT:
+				line += "  ·  " + tr("Golpe mágico" if str(e.get("tipo", "fisico")) == "magico" else "Golpe físico")
 		c.add_child(UiKit.ink(line, 17, UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT))
 		var ab := str(e.get("ability", ""))
 		if ab != "":

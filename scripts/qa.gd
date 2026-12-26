@@ -228,6 +228,11 @@ func _run() -> void:
 		print("QA done fails=%d" % fails)
 		get_tree().quit()
 		return
+	if GameData.args.has("so014"):
+		await _test_014()
+		print("QA done fails=%d" % fails)
+		get_tree().quit()
+		return
 	await _test_old_saves()
 	await _test_map_battle_settings()
 	_test_farm()
@@ -238,6 +243,7 @@ func _run() -> void:
 	await _test_011()
 	await _test_012()
 	await _test_013()
+	await _test_014()
 	await _test_dev()
 	await _test_unlocks()
 	await _test_chest()
@@ -1032,6 +1038,8 @@ func _test_reset() -> void:
 	_check(_layer_with(SettingsPanel) == null, "configurações fecham após apagar")
 
 
+const OURO_PECAS := 26        # peças de Moeda que saem numa luta comum (medido com o robô)
+
 ## --conta: quanto o jogo dá (3 estrelas, uma vez por fase) e quanto as melhorias pedem até cada fase.
 func _conta_materiais() -> void:
 	for ate in [30, 40, 50, 60, 70, 80, 90, 100]:
@@ -1070,7 +1078,13 @@ func _conta_materiais() -> void:
 					moedas += int(c[k])
 				else:
 					Meta._abre_receita(k, int(c[k]), pede, {})
-		var linha := "ate %d moedas=%d" % [ate, moedas]
+		var ganha := 0
+		for n in range(1, ate + 1):
+			ganha += GameData.ouro_fase(n, true)
+			for id in GameData.stage(n)["enemies"]:
+				ganha += GameData.ouro_inimigo(n, bool(GameData.ENEMIES[id].get("boss", false)))
+			ganha += int(OURO_PECAS * GameData.ouro_peca(n))
+		var linha := "ate %d moedas=%d/%d" % [ate, ganha, moedas]
 		for k in GameData.MATERIAL_ORDER:
 			if pede.has(k) or da.has(k):
 				linha += "  %s %d/%d" % [k, int(da.get(k, 0)), int(pede.get(k, 0))]
@@ -1341,5 +1355,221 @@ func _test_013() -> void:
 		for id in GameData.stage(n)["enemies"]:
 			ini[id] = int(ini.get(id, 0)) + 1
 	_check(ini.size() >= 11 and ini.values().max() <= 3, "0.13: fases 91 a 100 com %d inimigos diferentes" % ini.size())
+	main.goto_map({})
+	await _wait_screen(MapScreen)
+
+
+# ======================= 0.14 =======================
+
+func _luta(n: int) -> Node:
+	main.goto_battle(n)
+	await _wait_screen(Battle, 8.0)
+	await _espera(func(): return main.current.has_method("_luta_pronta") or bool(main.current.intro_done) and not main.current.board.locked, 12.0)
+	return main.current
+
+
+func _test_014() -> void:
+	GameData.settings.touch_qte = 2
+	# 1. fase 100: a Sombra nunca cai antes de Bram, nem com dano absurdo
+	for caso in ["de uma vez", "na contagem", "lobo"]:
+		main._state_010(100)
+		GameData.stars.erase("100")
+		GameData.pet = 5
+		for k in ["x100", "y100", "w100", "m100"]:
+			GameData.seen_story[k] = true
+		var b = await _luta(100)
+		if caso == "na contagem":
+			b.enemy.hp_cur = float(b.enemy.hp) * 0.4
+			await b._final_turno()
+			_check(b._golpe == 3 and not b._despertar, "0.14: 100, a contagem começa com metade da vida")
+		if caso == "lobo":
+			b.lobo_meter = 1.0
+			b.enemy.hp_cur = 5.0
+			b._on_lobo()
+			await _espera(func(): return not b.board.locked, 8.0)
+		b._damage_enemy(999999.0, true, true)
+		_check(float(b.enemy.hp_cur) == 1.0 and not b.enemy.get("dead", false) and not b.victory_pending, "0.14: 100 (%s), a Sombra fica com 1 de vida" % caso)
+		_check(not b.bram.get("dead"), "0.14: 100 (%s), Bram ainda de pé" % caso)
+		await b._final_turno()
+		_check(b.bram.get("dead") and b._despertar, "0.14: 100 (%s), Bram cai e Arch desperta" % caso)
+		_check(float(b.enemy.hp_cur) >= float(b.enemy.hp) * 0.24, "0.14: 100 (%s), a parte final tem luta" % caso)
+		b._damage_enemy(999999.0, true, true)
+		_check(b.enemy.get("dead", false) and b.victory_pending, "0.14: 100 (%s), agora ela cai" % caso)
+	# 2. bônus do lobo só em quem levou a mordida
+	main._state_010(100)
+	GameData.pet = 4
+	var b = await _luta(96)
+	b.enemy.hp_cur = 1.0
+	b.lobo_meter = 1.0
+	var primeiro: Dictionary = b.enemy
+	b._on_lobo()
+	await _espera(func(): return not is_same(primeiro, b.enemy) and not b.board.locked, 10.0)
+	_check(b.wave == 1 and b.marca_t == 0 and b.countdown == int(b.enemy.every), "0.14: a marca e o susto não passam para o próximo inimigo")
+	b.lobo_meter = 1.0
+	b._on_lobo()
+	await _espera(func(): return not b.board.locked, 8.0)
+	_check(b.marca_t == 2 and b.countdown == int(b.enemy.every) + 1, "0.14: em quem levou a mordida, valem")
+	_check(b.block >= GameData.max_hp() * 0.14, "0.14: a mordida do Guardião dá escudo")
+	# 3. o lobo não dá vida extra
+	GameData.hp = 5.0
+	b.block = 0.0
+	b.enemy["atk"] = 9999.0
+	b._struck = false
+	b._enemy_strike()
+	_check(GameData.hp <= 0.0, "0.14: o lobo não salva mais do golpe final")
+	# 4. posturas e golpe mágico
+	main._state_010(100)
+	GameData.pet = 5
+	GameData.postura = "elemental"
+	b = await _luta(96)
+	var d0: float = b.hooks.attack_damage()
+	GameData.postura = "defensiva"
+	_check(b.magico() and absf(b.hooks.attack_damage() - roundf(d0 * 0.9)) <= 1.0, "0.14: Defensiva corta 10% do golpe mágico")
+	b.enemy["tipo"] = "fisico"
+	_check(b.hooks.attack_damage() == d0, "0.14: Defensiva não vale para golpe físico")
+	b.enemy["tipo"] = "magico"
+	GameData.postura = "ofensiva"
+	var e0: float = b._elem("raio")
+	GameData.postura = "elemental"
+	_check(absf(b._elem("raio") / e0 - 1.05) < 0.001, "0.14: Elemental dá +5% aos elementos")
+	GameData.pet = 4
+	_check(b.postura() == "", "0.14: postura só com o Lobo da Serra")
+	# 5. reações: o poder consome todas as cargas, elemento por elemento
+	for pw in ["mira", "corda", "solar"]:
+		main._state_010(100)
+		GameData.pet = 5
+		GameData.tree = {"fogo": 3, "gelo": 3, "raio": 3}
+		GameData.power = pw
+		b = await _luta(98)
+		b.enemy.hp = 99999.0
+		b.enemy.hp_cur = 99999.0
+		b.burn = 4
+		b.frost = 3
+		b.raios = 4
+		b.meter = 1.0
+		GameData.hp = 100.0
+		var esc: float = b.block
+		b._on_skill()
+		var ok: bool = await _espera(func(): return not b.board.locked and b.meter < 1.0, 14.0)
+		_check(ok and b.burn == 0 and b.frost == 0 and b.raios == 0, "0.14: %s consome as cargas dos três elementos" % pw)
+		_check(float(b.enemy.hp_cur) < 99999.0 - GameData.skill_dmg() * 0.6, "0.14: %s, a reação causa dano" % pw)
+		if pw == "corda":
+			_check(int(b.laco[1]) > 0 and b.meter >= 0.25, "0.14: corda deixa o laço em chamas e devolve carga")
+		elif pw == "solar":
+			_check(GameData.hp > 100.0 and b.block > esc, "0.14: solar cura e dá escudo")
+	_check(GameData.TREE_ORDER.size() == 3 and not GameData.TREE.has("veneno"), "0.14: o Veneno saiu da árvore")
+	for el in GameData.TREE_ORDER:
+		for g in 5:
+			var a: Array = GameData.tree_info(el, g)
+			var c: Array = GameData.tree_info(el, g + 1)
+			_check(a.size() == c.size() and range(a.size()).any(func(i): return a[i][1] != c[i][1]), "0.14: %s, o grau %d melhora algum número" % [el, g + 1])
+	# 6. Flecha Solar em dobro
+	main._state_010(100)
+	GameData.tree = {}
+	GameData.pet = 0
+	GameData.power = "solar"
+	b = await _luta(97)
+	b.skill_mult = 1.0
+	b.in_flight = 1
+	var h0 := float(b.enemy.hp_cur)
+	b._skill_hit("solar")
+	_check(absf(h0 - float(b.enemy.hp_cur) - roundf(GameData.skill_dmg() * 1.6)) <= 2.0, "0.14: Flecha Solar causa o dobro em espectro")
+	# 7. conjunto 2x2
+	var m: Array = b.board.arma_quadrado(0)
+	_check(m.size() == 2, "0.14: o tutorial arma um 2x2")
+	if m.size() == 2:
+		var q0 := int(GameData.counters.get("quad", 0))
+		b.board.so_troca = m
+		b.board.try_swap(m[0], m[1])
+		await _espera(func(): return not b.board.busy and not b.board.locked or b.ended, 12.0)
+		_check(int(GameData.counters.get("quad", 0)) > q0, "0.14: quatro iguais em quadrado formam conjunto")
+	main._state_010(60)
+	GameData.pet = 2
+	b = await _luta(55)
+	b.enemy.hp = 99999.0
+	b.enemy.hp_cur = 99999.0
+	b.enemy["every"] = 0
+	var v0 := float(b.enemy.hp_cur)
+	b._on_group("Q", 0, Vector2(450, 900), 4, 1)
+	b._on_group("Q", 5, Vector2(450, 900), 4, 1)
+	await _espera(func(): return b._botes == 0, 8.0)
+	_check(v0 - float(b.enemy.hp_cur) >= roundf(GameData.skill_dmg() * 0.5 * 0.25) * 2.0 - 2.0 and b.lobo_meter < 0.05, "0.14: 2x2 de Flechas ou Patas chama o lobo, sem gastar a barra (%d)" % int(v0 - float(b.enemy.hp_cur)))
+	# 8. bolsa
+	GameData.mats = {"b_perf": 2, "b_cha": 3, "b_capa": 3, "b_isca": 3}
+	GameData.hp = GameData.max_hp() * 0.4
+	b.enemy["every"] = 3
+	b.bolsa.usados = 0
+	b.board.locked = false
+	var hp0 := GameData.hp
+	var mv: int = b.moves_used
+	b.bolsa.abre()
+	await _wait(0.2)
+	_check(b.bolsa.painel != null and b.board.locked, "0.14: a bolsa abre e o tabuleiro espera")
+	b.bolsa.usa("b_cha")
+	_check(GameData.hp > hp0 and GameData.mat("b_cha") == 2 and not b.board.locked and b.moves_used == mv, "0.14: o Chá cura no meio da luta sem gastar jogada")
+	var cd: int = b.countdown
+	b.bolsa.usa("b_isca")
+	_check(b.countdown == cd + 2, "0.14: a Isca atrasa o inimigo atual")
+	b.bolsa.usa("b_perf")
+	_check(b.board.escolhe.is_valid() and GameData.mat("b_perf") == 2, "0.14: a Perfurante espera a escolha da peça")
+	for x in b.board.W:
+		for y in b.board.H:
+			var p = b.board.grid[x][y]
+			if b.board.escolhe.is_valid() and p.kind < 9 and p.ice == 0 and p.special == 0:
+				b.board.escolhe.call(Vector2i(x, y))
+				_check(p.special in [1, 2] and GameData.mat("b_perf") == 1, "0.14: a peça tocada vira Perfurante")
+	b.bolsa.usa("b_capa")
+	_check(GameData.mat("b_capa") == 3 and b.bolsa.usados == 3, "0.14: no máximo 3 itens por luta")
+	# 9. baús de uma vez
+	main._state_010(90)
+	GameData.chests_opened = 0
+	var prontos := Meta.chests_ready()
+	var c0 := GameData.coins
+	var got := Meta.open_all()
+	_check(prontos > 5 and Meta.chests_ready() == 0 and GameData.coins == c0 + int(got["coins"]) and (got["_conta"] as Array).reduce(func(a, x): return a + x, 0) == prontos, "0.14: %d baús abertos de uma vez" % prontos)
+	# 10. missões do lugar e troca
+	for f in [12, 30, 45, 65, 80, 100]:
+		main._state_010(f)
+		GameData.quests = []
+		GameData.quest_next = 0
+		var ruins := 0
+		for i in 30:
+			Meta.fill_quests()
+			for qq in GameData.quests:
+				if not Meta.quest_ok(Meta.QUESTS[int(qq["q"]) % Meta.QUESTS.size()]["key"]):
+					ruins += 1
+			GameData.quests.remove_at(0)
+		_check(ruins == 0, "0.14: na fase %d, só pedidos do lugar" % f)
+	main._state_010(65)
+	GameData.quests = []
+	Meta.fill_quests()
+	GameData.coins = 5000
+	var antigo: Dictionary = GameData.quests[0]
+	_check(Meta.quest_troca(0) and GameData.coins == 5000 - Meta.quest_troca_custo() and not is_same(antigo, GameData.quests[0]), "0.14: trocar missão custa moedas")
+	# 11. colheita: o ouro sobe na tela na hora
+	GameData.stars["64"] = 3
+	main.goto_map({})
+	await _wait_screen(MapScreen)
+	var txt0: String = main.current.moeda_chip.lbl.text
+	Meta.quick_farm(64)
+	await _wait(0.1)
+	_check(main.current.moeda_chip.lbl.text != txt0 and main.current.moeda_chip.lbl.text == UiKit.fmt_int(GameData.coins), "0.14: o contador de moedas acompanha a colheita")
+	# 12. save antigo com Veneno: pontos, moedas e fungos voltam
+	GameData.reset_progress(false)
+	var velho := {"v": 4, "unlocked": 90, "coins": 100, "mats": {"fungo": 1}, "tree": {"fogo": 2, "veneno": 3}, "xp": 8000, "pet": 5, "quests": [{"q": 25, "base": 3}], "quest_next": 27, "seen_story": {}}
+	var fh := FileAccess.open(GameData.save_path, FileAccess.WRITE)
+	fh.store_string(JSON.stringify(velho))
+	fh.close()
+	GameData.load_game()
+	_check(GameData.coins == 100 + 600 + 1050 + 1500 and GameData.mat("fungo") == 1 + 3 + 6 + 9 and GameData.tree_spent() == 2 and GameData.tree_rank("fogo") == 2, "0.14: quem investiu em Veneno recebe tudo de volta")
+	_check(Meta.QUESTS[int(GameData.quests[0]["q"]) % Meta.QUESTS.size()]["key"] == Meta.QUESTS[25 % 19]["key"], "0.14: a missão em curso continua a mesma")
+	# 13. 95 com tochas; 96 a 100 só espectros
+	_check(int(GameData.stage(95)["tochas"]) > 0, "0.14: a 95 tem tochas")
+	var todos := true
+	for f in range(96, 101):
+		for id in GameData.stage(f)["enemies"]:
+			todos = todos and bool(GameData.ENEMIES[id].get("espectro", false))
+	_check(todos, "0.14: 96 a 100 só com espectros")
+	main._state_010(41)
 	main.goto_map({})
 	await _wait_screen(MapScreen)

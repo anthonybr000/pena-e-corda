@@ -137,7 +137,7 @@ func _arruma() -> void:
 	balao.position.x = 70.0 if absf(balao.position.x - 70.0) > 9.0 else balao.position.x
 	var bh := balao.size.y
 	# o balão fica do lado com mais espaço
-	balao.position.y = clampf(r.position.y - bh - 46.0, Lay.top() + 20.0, h) if r.position.y > h * 0.5 else clampf(r.end.y + 60.0, 0.0, h - bh - 30.0)
+	balao.position.y = clampf(r.position.y - bh - 46.0, Lay.top() + 20.0, h) if r.position.y > h * 0.5 else clampf(r.end.y + (60.0 if d.has("arrasta") else 128.0) - minf(40.0, r.size.y * 0.3), 0.0, h - bh - 30.0)
 	if d.has("arrasta"):
 		var k := fmod(t, 1.7) / 1.7
 		var e := smoothstep(0.25, 0.7, k)

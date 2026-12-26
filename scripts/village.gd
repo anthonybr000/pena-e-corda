@@ -1120,12 +1120,9 @@ func _quest_row(i: int) -> Control:
 	lado.add_child(b)
 	row.add_child(lado)
 	if not d["done"]:
-		var tb := UiKit.button(tr("Trocar  %d") % Meta.quest_troca_custo(), Vector2(200, 48), false, 17)
+		var tb := UiKit.button(tr("Trocar: %d moedas") % Meta.quest_troca_custo(), Vector2(200, 48), false, 16)
 		tb.name = "Trocar_%d" % i
 		tb.disabled = GameData.coins < Meta.quest_troca_custo()
-		var mo := Art.rect("coin00", Vector2(30, 30))
-		mo.position = Vector2(158, 12)
-		tb.add_child(mo)
 		# dois toques: o primeiro só pergunta
 		tb.pressed.connect(func():
 			if not tb.has_meta("certeza"):

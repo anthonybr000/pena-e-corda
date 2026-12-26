@@ -1410,7 +1410,7 @@ func _on_group(shape: String, kind: int, center: Vector2, count: int, combo: int
 		"Q":
 			brilhos.quadrado(center, kind)
 			var com_lobo := lobo != null and kind in [0, GameData.PATA]
-			fx.text(center + Vector2(0, -20), "Quadrado! O lobo ataca!" if com_lobo else "Quadrado!", light, 34, 0.9, Vector2(0, -60), 0.8, 0.0, Color(col, 0.35))
+			fx.text(Vector2(clampf(center.x, 230.0, 670.0) if com_lobo else center.x, center.y - 20), "Quadrado! O lobo ataca!" if com_lobo else "Quadrado!", light, 32, 0.9, Vector2(0, -60), 0.8, 0.0, Color(col, 0.35))
 			if com_lobo:
 				_bote_lobo()
 		"cor":
