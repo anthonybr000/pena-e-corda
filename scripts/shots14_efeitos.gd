@@ -22,13 +22,16 @@ func run(m, a: Array) -> void:
 	GameData.tree = {"fogo": 3, "gelo": 3, "raio": 3}
 	GameData.pet = 5
 	GameData.settings.touch_qte = 2
-	for k in ["tut_desp", "tut_vento", "tut_lobo", "tut_pedra", "tut_escuro"]:
+	for k in ["tut_desp", "tut_vento", "tut_lobo", "tut_pedra", "tut_escuro", "tut_quad", "tut_quad_lobo", "tut_bolsa", "tut_tipo", "tut_reac"]:
 		GameData.seen_story[k] = true
 	match cena:
 		"reac": await _reac(str(a[1]), str(a[2]), int(a[3]) if a.size() > 3 else 5)
 		"arco": await _arco(str(a[1]), str(a[2]), int(a[3]) if a.size() > 3 else 5)
 		"cargas": await _cargas()
 		"cena100": await _cena100(str(a[1]) if a.size() > 1 else "tudo")
+		"desp": await _desp()
+		"brilho": await _brilho(str(a[1]))
+		"tab": await _tab(str(a[1]))
 		"parado": await _parado(int(a[1]) if a.size() > 1 else 96)
 
 
@@ -195,6 +198,75 @@ func _cena100(q: String) -> void:
 			b.board.locked = false
 			b.board.auto_move()
 			await _filma("c100_tiro", 16, 3, Rect2(0, 0, 1, 1), 8, 230)
+
+
+func _brilho(q: String) -> void:
+	await _luta(96)
+	b.enemy.hp_cur = b.enemy.hp
+	await _espera(0.3)
+	var rec := Rect2(0, 0.04, 1, 0.42)
+	match q:
+		"mordida": b._morde(1.0)
+		"mordida2": b._morde(0.4)
+		"escudo": b.brilhos.escudo_lobo(b._hero_pos())
+		"b_perf":
+			rec = Rect2(0, 0.38, 1, 0.42)
+			b.board.grid[3][3].set_special(1)
+			b.brilhos.item(q, b.board.wpos(Vector2i(3, 3)))
+		"b_isca": b.brilhos.item(q, b._enemy_hit_pos())
+		_: b.brilhos.item(q, b._hero_pos())
+	await _filma("brilho_" + q, 16, 3, rec, 8)
+
+
+## Monta o desenho no tabuleiro (fundo sem nenhum conjunto pronto) e faz a troca que o completa.
+func _tab(q: String) -> void:
+	await _luta(96)
+	b.enemy.hp_cur = b.enemy.hp
+	var bd = b.board
+	for x in bd.W:
+		for y in bd.H:
+			var p = bd.grid[x][y]
+			p.set_ice(0)
+			p.set_special(0)
+			p.set_kind([1, 2, 3, 4][(x + 2 * y) % 4])
+	var pos: Array = {
+		"3": [[2, 3], [3, 3], [4, 4]], "4": [[1, 3], [2, 3], [4, 3], [3, 4]], "5": [[1, 3], [2, 3], [4, 3], [5, 3], [3, 4]],
+		"L": [[3, 1], [3, 2], [4, 3], [5, 3], [3, 4]], "Q": [[3, 3], [4, 3], [3, 4], [5, 4]],
+	}.get(q, [[2, 3], [3, 3], [4, 4]])
+	var troca: Array = {"3": [4, 4, 4, 3], "Q": [5, 4, 4, 4]}.get(q, [3, 4, 3, 3] if q in ["4", "5", "L"] else [4, 4, 4, 3])
+	for c in pos:
+		bd.grid[c[0]][c[1]].set_kind(0)
+	match q:
+		"linha": bd.grid[2][3].set_special(1)
+		"bomba": bd.grid[3][3].set_special(3)
+		"cruz", "mega", "cruz3":
+			bd.grid[4][4].set_special(3 if q != "cruz" else 2)
+			bd.grid[4][3].set_special(3 if q == "mega" else 1)
+		"cor":
+			bd.grid[4][4].set_kind(bd.COR)
+	await _espera(0.3)
+	bd.locked = false
+	if q == "cascata":
+		for c in [3, 4, 5, 6]:
+			bd.combo = c
+			bd.busy = true
+			bd.cascade.emit(c)
+			bd.juice.emit("cascade", c, bd.wpos(Vector2i(3, 3)), Vector2.ZERO)
+			await _filma("tab_cascata%d" % c, 8, 2, Rect2(0, 0.04, 1, 0.84), 8, 270)
+		return
+	bd.try_swap(Vector2i(troca[0], troca[1]), Vector2i(troca[2], troca[3]))
+	await _filma("tab_" + q, 16, 2, Rect2(0, 0.36, 1, 0.52), 8, 270)
+
+
+func _desp() -> void:
+	await _luta(96)
+	b.desp = 1.0
+	b._update_ui()
+	await _espera(0.6)
+	b._on_despertar()
+	await _filma("desp", 16, 5, Rect2(0, 0.04, 1, 0.5), 8, 270)
+	await _espera(1.0)
+	await _um("desp_fica")
 
 
 func _parado(n: int) -> void:

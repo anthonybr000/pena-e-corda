@@ -535,30 +535,14 @@ func _draw_atras() -> void:
 		var en: Vector2 = b.enemy_node.position
 		var ab := 1.0 - exp(-4.5 * asas) * cos(8.0 * asas) if asas < 1.0 else asas
 		var alfa := clampf(asas * 2.0, 0.0, 1.0) * clampf(b.enemy_node.modulate.a, 0.0, 1.0)
-		_asas(en + Vector2(26, -132) * s, 1.45 * ab, 0.045 * sin(t * 1.5), 0.42 - 0.42 * ab, Color(0.055, 0.035, 0.15, 0.90 * alfa), Color(0.46, 0.30, 1.0, -0.55 * alfa))
+		Fx.asas(_atras, en + Vector2(26, -132) * s, 186.0 * ab * s, 0.045 * sin(t * 1.5) + 0.42 - 0.42 * ab, Color(0.055, 0.035, 0.15, 0.90 * alfa), Color(0.46, 0.30, 1.0, -0.55 * alfa))
 	var anjo := _v("anjo")
 	if anjo > 0.01:
 		var h: Vector2 = b.hero.position
 		var ab2 := 1.0 - exp(-5.0 * anjo) * cos(9.0 * anjo)
 		var c2 := h + Vector2(-6, -112) * s
 		Fx.figura(_atras, "nucleo", c2, 0.0, 330.0 * s, 290.0 * s, Color(1, 0.72, 0.26, -0.8 * anjo))
-		_asas(c2, 1.32 * ab2, 0.05 * sin(t * 2.6), 0.35 - 0.35 * ab2, Color(1.0, 0.86, 0.48, -0.95 * anjo), Color(1.0, 0.62, 0.16, -0.8 * anjo))
-
-
-## Par de asas a partir das costas em c: `cor` é o corpo da pena e `halo` a mesma asa maior por trás.
-func _asas(c: Vector2, tam: float, bate_: float, dobra: float, cor: Color, halo: Color) -> void:
-	if tam < 0.02:
-		return
-	var m := 128.0 * tam * s
-	for lado in [1.0, -1.0]:
-		# a raiz da asa no desenho fica em (18, 226) de 256
-		var raiz := Vector2(18.0 / 128.0 - 1.0, 226.0 / 128.0 - 1.0) * m
-		var ang: float = (bate_ + dobra) * lado
-		_atras.draw_set_transform(c, ang, Vector2(lado, 1.0))
-		var rect := Rect2(-raiz - Vector2(m, m), Vector2(m, m) * 2.0)
-		_atras.draw_texture_rect_region(Art.tex("fx_atlas"), rect.grow(m * 0.055), Fx.REG["asa"], halo)
-		_atras.draw_texture_rect_region(Art.tex("fx_atlas"), rect, Fx.REG["asa"], cor)
-	_atras.draw_set_transform(Vector2.ZERO)
+		Fx.asas(_atras, c2, 169.0 * ab2 * s, 0.05 * sin(t * 2.6) + 0.35 - 0.35 * ab2, Color(anjo, 0.86 * anjo, 0.48 * anjo, -1.0), Color(0.8 * anjo, 0.5 * anjo, 0.13 * anjo, -1.0))
 
 
 ## Contagem enorme no céu, atrás dos personagens: cai pesada, treme com o tambor e fica apagada até a próxima.
