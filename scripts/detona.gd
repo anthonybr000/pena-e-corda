@@ -605,7 +605,7 @@ func _trovao(ps: Array[Vector2], acerta: Callable) -> void:
 	fx.bolt(ceu, chao, Color(1, 0.95, 0.6, 0.7), 0.1, 30.0)
 	Sfx.play("tick", 1.4, -4.0)
 	await _espera(0.07)
-	_contra_luz(0.10)
+	b.poderes.contra_luz(0.10, Color(1.0, 0.80, 0.30))
 	fx.trovao(ceu, chao, Color(1, 0.88, 0.32), (58.0 + 6.0 * n) * s, 0.36, 6, 52.0 * s)
 	for q in nuvem:
 		q.brilho = 0.9
@@ -643,19 +643,6 @@ func _trovao(ps: Array[Vector2], acerta: Callable) -> void:
 	Sfx.play("drum", 0.4, 0.0)
 	fx.dust(chao, 5, 130, 40, 0.8, Color(0.5, 0.48, 0.6, 0.6), 60)
 	await _espera(0.24)
-
-
-## Clarão atrás dos personagens: o inimigo vira uma silhueta preta por um instante.
-func _contra_luz(dur: float) -> void:
-	b.reacoes.silhueta = dur
-	if b.enemy_node and is_instance_valid(b.enemy_node):
-		b.enemy_node.modulate = Color(0.04, 0.03, 0.12)
-	if not bool(GameData.settings.flashes):
-		return
-	var r: ColorRect = b.poderes.breu
-	var volta := Color(0.02, 0.01, 0.06, r.color.a)
-	r.color = Color(1.0, 0.80, 0.30, 0.94)
-	_depois(dur, func(): r.color = volta)
 
 
 ## raio + corda: a carga estala no bicho e volta serpenteando pela corda até acender o arco.
@@ -768,7 +755,7 @@ func _tempestade(ps: Array[Vector2], acerta: Callable) -> void:
 	var nuvem := _nuvem(ceu, 290.0)
 	await _espera(_sobe_esferas(ps, nuvem, ceu, 290.0) + 0.04)
 	var antes := _especiais()
-	_contra_luz(0.07)
+	b.poderes.contra_luz(0.07, Color(1.0, 0.80, 0.30))
 	fx.trovao(ceu + Vector2(90, 0) * s, p + Vector2(0, 60) * s, Color(1, 0.88, 0.32), 46.0 * s, 0.3, 4, 44.0 * s)
 	fx.glow_flash(p, Color(1, 0.95, 0.6), 210 * s, 0.24)
 	fx.ring(p, Color(1, 0.92, 0.5), 200 * s, 16, 0.34)

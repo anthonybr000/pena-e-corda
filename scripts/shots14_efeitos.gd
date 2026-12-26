@@ -30,6 +30,7 @@ func run(m, a: Array) -> void:
 		"cargas": await _cargas()
 		"cena100": await _cena100(str(a[1]) if a.size() > 1 else "tudo")
 		"desp": await _desp()
+		"bau": await _bau(int(a[1]) if a.size() > 1 else 10, int(a[2]) if a.size() > 2 else 3)
 		"brilho": await _brilho(str(a[1]))
 		"tab": await _tab(str(a[1]))
 		"parado": await _parado(int(a[1]) if a.size() > 1 else 96)
@@ -256,6 +257,33 @@ func _tab(q: String) -> void:
 		return
 	bd.try_swap(Vector2i(troca[0], troca[1]), Vector2i(troca[2], troca[3]))
 	await _filma("tab_" + q, 16, 2, Rect2(0, 0.36, 1, 0.52), 8, 270)
+
+
+## Abertura com n tipos de item (vários baús somados) e a raridade dada.
+func _bau(n: int, raro: int) -> void:
+	main.goto_map({})
+	await main._wait_real(1.6)
+	var got := {"_tier": raro, "coins": 2480}
+	for k in ["palha", "pelagem", "penas", "couro", "ferro", "presa", "corda_ref", "manta", "b_perf", "b_cha", "b_capa"]:
+		if got.size() < n + 1:
+			got[k] = 3 + got.size() * 4
+	var r = load("res://scripts/reward_show.gd").open(main.current, got, true, main.tr("%d baús de uma vez") % 12, "7 Madeira, 3 Ferro, 1 Ouro, 1 Lendário")
+	while r.state != "wait":
+		await main.get_tree().process_frame
+	await _espera(0.4)
+	quadros.clear()
+	await RenderingServer.frame_post_draw
+	quadros.append(main.get_viewport().get_texture().get_image())
+	r._tap()
+	while r.state != "summary":
+		await _espera(0.55)
+		if quadros.size() < 15:
+			quadros.append(main.get_viewport().get_texture().get_image())
+		r._tap()
+	await _espera(1.2)
+	quadros.append(main.get_viewport().get_texture().get_image())
+	_monta("bau_%d_%d" % [n, raro], Rect2(0, 0, 1, 1), 8, 230)
+	await _um("bau_resumo_%d" % n)
 
 
 func _desp() -> void:

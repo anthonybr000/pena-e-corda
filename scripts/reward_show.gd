@@ -94,6 +94,9 @@ var tilt_v := 0.0
 var tier := 0
 var tier_shown := 0
 var tier_lbl: Label
+var luz: Node2D                # brilho do baú, atrás dele: halo, coluna de luz e, no lendário, asas
+var coluna := 0.0              # 0..1 depois do estouro
+var asas := 0.0
 const TIER_ART := ["chest_", "chest_f_", "chest_o_", "chest_l_"]
 const TIER_NAMES := ["Baú de Madeira", "Baú de Ferro", "Baú de Ouro", "Baú Lendário"]
 const TIER_COLORS := [Color("ffcc66"), Color("cfe3ff"), Color("ffd23a"), Color("d38bff")]
@@ -160,6 +163,10 @@ func _ready() -> void:
 	ray_mat.set_shader_parameter("aspect", Lay.h() / 900.0)
 	rays.material = ray_mat
 	root.add_child(rays)
+	luz = Node2D.new()
+	luz.material = Fx.material_lote()
+	root.add_child(luz)
+	luz.draw.connect(_draw_luz)
 	stage = Node2D.new()
 	root.add_child(stage)
 	stage.draw.connect(_draw_ground)
@@ -387,8 +394,19 @@ func _burst() -> void:
 	fx.onda(c, 420.0, 0.45)
 	fx.sparks(c, Color(1, 0.93, 0.66), 30, 1500, 0.5, Vector2(0, -1), 1.3)
 	fx.shards(c, Color("ffe08a"), 18, 1000, 13, 0.9, Vector2(0, -1), 1.1)
-	_spill(c + Vector2(0, 40), 34, 1.0)
-	_spill(c + Vector2(0, 40), 4, 1.0, true)
+	_spill(c + Vector2(0, 40), 34 + 8 * tier, 1.0)
+	_spill(c + Vector2(0, 40), 4 + tier, 1.0, true)
+	# quanto mais raro, mais luz: coluna em todos, anéis no ouro, asas e penas no lendário
+	create_tween().tween_property(self, "coluna", 1.0, 0.16).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	var col: Color = TIER_COLORS[tier]
+	for i in tier:
+		fx.ring(c, col.lightened(0.25), 300.0 + 130.0 * i, 20, 0.5 + 0.12 * i)
+	if tier >= 2:
+		fx.sparkles(c, col.lightened(0.4), 26, 330, 1.2)
+	if tier >= 3:
+		create_tween().tween_property(self, "asas", 1.0, 0.7)
+		fx.feathers(c, Color("f0dcff"), 22, 620, 18, 2.2)
+		Sfx.play("chime", 0.7, -2.0)
 	# tampa: quadros da abertura em tempo real
 	var tw := create_tween()
 	tw.tween_method(_set_frame, 5.0, float(FRAMES) - 0.01, 11.0 / FPS)
@@ -417,7 +435,10 @@ func _next_item() -> void:
 		_summary()
 		return
 	state = "item"
-	_tap_ok = t + 0.42
+	if tier_lbl and tier_lbl.modulate.a >= 1.0:
+		tier_lbl.create_tween().tween_property(tier_lbl, "modulate:a", 0.0, 0.3)
+	var muitos := items.size() > 5      # vários baús de uma vez: os itens passam sozinhos, o toque apressa
+	_tap_ok = t + (0.26 if muitos else 0.42)
 	var k: String = items[idx][0]
 	var n: int = items[idx][1]
 	var col: Color = RARITY[_cat(k)]
@@ -445,7 +466,7 @@ func _next_item() -> void:
 		me.position = from.lerp(to, e) + Vector2(sin(q * PI) * 120.0 * side, 0)
 		pic.scale = Vector2(cos((1.0 - q) * TAU * 1.0), 1.0) * lerpf(0.25, 1.12, e)
 		pic.rotation = (1.0 - e) * -0.5 * side
-	, 0.0, 1.0, 0.44)
+	, 0.0, 1.0, 0.30 if muitos else 0.44)
 	await tw.finished
 	if not is_instance_valid(me) or me != shown:
 		return
@@ -464,11 +485,15 @@ func _next_item() -> void:
 	var info: Control = me.get_meta("info")
 	info.modulate.a = 1.0
 	info.position.y += 40.0
-	info.create_tween().tween_property(info, "position:y", info.position.y - 40.0, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	var sobe := info.create_tween()
+	sobe.tween_property(info, "position:y", info.position.y - 40.0, 0.35).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	me.set_meta("sobe", sobe)
 	var lbl: Label = me.get_meta("count")
 	var steps := mini(n, 14)
 	for i in range(1, steps + 1):
 		if not is_instance_valid(lbl):
+			return
+		if me != shown:      # já foi para a fila: o resumo escreve o número certo
 			return
 		lbl.text = "×%d" % int(round(float(n) * i / steps))
 		lbl.pivot_offset = lbl.size * 0.5
@@ -479,6 +504,10 @@ func _next_item() -> void:
 		await get_tree().create_timer(0.032).timeout
 	if auto:
 		_next_item()
+	elif muitos and me == shown and state == "item":
+		await get_tree().create_timer(0.55).timeout
+		if me == shown and state == "item":
+			_next_item()
 
 
 func _item_view(k: String, col: Color) -> Control:
@@ -519,13 +548,21 @@ func _to_tray() -> void:
 	var info: Control = me.get_meta("info")
 	info.visible = false
 	Sfx.play("pop1", 1.0, -8.0)
-	_arrange(0.4, Vector2(0, Lay.top() + 200), 0.32, 132.0)
+	var total := items.size()
+	if total <= 6:
+		_arrange(0.4, Vector2(0, Lay.top() + 200), 0.32, 132.0, 6)
+	else:
+		_arrange(0.3, Vector2(0, Lay.top() + 235), 0.25, 118.0, ceili(total / 2.0), 104.0)
 
 
-func _arrange(dur: float, at: Vector2, sc: float, gap: float) -> void:
+## Arruma os itens em fileiras de até `por_linha`, centradas em `at`; a última fileira também fica no meio.
+func _arrange(dur: float, at: Vector2, sc: float, gap: float, por_linha: int, alt := 0.0) -> void:
+	var linhas := ceili(tray.size() / float(maxi(1, por_linha)))
 	for i in tray.size():
 		var me: Control = tray[i]
-		var to := Vector2(450.0 + (i - (tray.size() - 1) * 0.5) * gap, at.y)
+		var l := i / por_linha
+		var nesta := mini(por_linha, tray.size() - l * por_linha)
+		var to := Vector2(450.0 + (i - l * por_linha - (nesta - 1) * 0.5) * gap, at.y + (l - (linhas - 1) * 0.5) * alt)
 		var tw := me.create_tween().set_parallel()
 		tw.tween_property(me, "position", to, dur).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		tw.tween_property(me, "scale", Vector2(sc, sc), dur).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
@@ -536,13 +573,26 @@ func _summary() -> void:
 	tint_to = Color("ffcc66")
 	Sfx.play("win", 1.1, -4.0)
 	# a fila desce para o centro, cada um com a sua quantidade
-	var gap := minf(230.0, 840.0 / maxf(1.0, tray.size()))
-	_arrange(0.5, _focus(), minf(0.56, gap / 390.0), gap)
+	# até 4 numa fileira; mais que isso, duas ou três fileiras que cabem na largura e acima do baú
+	var n := tray.size()
+	var linhas := 1 if n <= 4 else (2 if n <= 10 else 3)
+	var col := maxi(1, ceili(n / float(linhas)))
+	var gap := minf(230.0, 840.0 / col)
+	var sc := minf(0.56, gap / 390.0)
+	if linhas == 3:
+		sc = minf(sc, 0.34)
+	_arrange(0.5, _focus() + Vector2(0, 24.0 * (linhas - 1)), sc, gap, col, 520.0 * sc)
 	for i in tray.size():
 		var me: Control = tray[i]
 		var info: Control = me.get_meta("info")
 		info.get_child(0).visible = false
-		(me.get_meta("count") as Label).text = "×%d" % int(items[i][1])
+		if me.has_meta("sobe") and (me.get_meta("sobe") as Tween).is_valid():
+			(me.get_meta("sobe") as Tween).kill()
+		var ct := me.get_meta("count") as Label
+		ct.text = "×%d" % int(items[i][1])
+		ct.pivot_offset = Vector2(ct.size.x * 0.5, 0)
+		# item menor, número ainda legível (espera acabar a contagem do último item)
+		ct.create_tween().tween_property(ct, "scale", Vector2.ONE * clampf(0.52 / sc, 1.0, 1.5), 0.15).set_delay(0.15)
 		info.visible = true
 		info.position.y = -40.0
 		info.modulate.a = 0.0
@@ -626,6 +676,41 @@ func _process(delta: float) -> void:
 		i -= 1
 	stage.queue_redraw()
 	coins.queue_redraw()
+	luz.queue_redraw()
+
+
+## Luz do baú: respira enquanto espera, vaza mais a cada tranco e vira uma coluna quando ele abre.
+func _draw_luz() -> void:
+	if body == null or state == "enter":
+		return
+	var f := _floor()
+	var c := Vector2(456, f - 190.0)
+	var p := clampf(power, 0.0, 1.4)
+	var resp := 0.5 + 0.5 * sin(t * 2.6)
+	Fx.figura(luz, "nucleo", c, 0.0, 470.0, 400.0, Color(tint, -minf(1.0, 0.45 + 0.35 * p + 0.12 * resp)))
+	Fx.figura(luz, "nucleo", Vector2(456, f + 6), 0.0, 520.0, 74.0, Color(tint, -minf(1.0, 0.7 + 0.3 * p)))
+	# aro de luz no chão, girando devagar
+	var r := 350.0 + 14.0 * resp
+	luz.draw_set_transform(Vector2(456, f + 8), 0.0, Vector2(1.0, 0.17))
+	luz.draw_texture_rect_region(Art.tex("fx_atlas"), Rect2(-r, -r, r * 2.0, r * 2.0), Fx.REG["anel"], Color(tint.lightened(0.3), -0.75 * minf(1.0, p + 0.3)))
+	luz.draw_set_transform(Vector2.ZERO)
+	# ciscos que sobem em volta
+	for i in 14:
+		var u := fmod(t * (0.22 + 0.02 * (i % 5)) + i * 0.173, 1.0)
+		var x := 456.0 + sin(i * 2.4) * 330.0 + sin(t * 1.3 + i) * 16.0
+		var tam := (16.0 + 9.0 * (i % 3)) * sin(u * PI)
+		Fx.figura(luz, "estrela", Vector2(x, f - 20.0 - 460.0 * u), t * 0.6 + i, tam, tam, Color(tint.lightened(0.45), -sin(u * PI)))
+	if coluna > 0.01:
+		var h := f - 240.0
+		for i in 5:
+			var ang := (i - 2) * 0.17 + 0.05 * sin(t * 0.8 + i * 1.7)
+			var larg := (120.0 - 18.0 * absf(i - 2)) * coluna
+			luz.draw_set_transform(Vector2(456, h + 40.0), ang, Vector2.ONE)
+			luz.draw_texture_rect_region(Art.tex("fx_atlas"), Rect2(-larg, -760.0 * coluna, larg * 2.0, 760.0 * coluna), Fx.REG["raio"], Color(tint.lightened(0.15), -(0.55 + 0.2 * sin(t * 2.0 + i))))
+		luz.draw_set_transform(Vector2.ZERO)
+	if asas > 0.01:
+		var ab := 1.0 - exp(-5.0 * asas) * cos(9.0 * asas)
+		Fx.asas(luz, Vector2(456, f - 210.0), 330.0 * ab, 0.04 * sin(t * 1.8) + 0.4 - 0.4 * ab, Color(0.93, 0.74, 1.0, -0.95), Color(0.62, 0.26, 1.0, -0.85))
 
 
 func _draw_coins() -> void:
