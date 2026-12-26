@@ -2197,7 +2197,8 @@ func _final_turno() -> void:
 		fx.converge(p, Color("bfe0ff"), 22, 300, 0.5, 8.0)
 		add_trauma(0.15 + 0.1 * (3 - _golpe))
 		Sfx.play("drum", 0.7 + 0.1 * (3 - _golpe), -2.0)
-		fx.text(p + Vector2(0, -260), str(_golpe) if _golpe > 0 else "!", Color("cfe8ff"), 90, 0.9, Vector2(0, -20), 1.6)
+		if _golpe == 0:
+			fx.text(p + Vector2(0, -260), "!", Color("cfe8ff"), 90, 0.9, Vector2(0, -20), 1.6)
 		if _golpe == 0:
 			await _cena_bram()
 	_update_ui()
@@ -2297,7 +2298,7 @@ func _sombra_desfaz() -> void:
 	slowmo(1.2, 0.3)
 	if cena100:
 		cena100.queda(p)
-	fx.feathers(p, Color("4a3a8a"), 30, 520, 18, 2.4)
+	# as penas pretas que viram neve são de cena100.queda
 	fx.shards(p, Color("e8f2ff"), 40, 600, 12, 1.4, Vector2(0, -1), 1.0)
 	fx.sparkles(p, Color.WHITE, 40, 260, 2.0)
 	if is_instance_valid(enemy_node):

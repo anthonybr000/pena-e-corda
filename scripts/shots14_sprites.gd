@@ -14,6 +14,8 @@ func run(main, args: Array) -> void:
 		"falas":
 			for k in str(args[1]).split(","):
 				await _falas(main, k)
+		"medalhas":
+			await _medalhas(main, str(args[1]).split(",") if args.size() > 1 and str(args[1]) != "" else PackedStringArray(Actor.ARQ.keys()))
 		"luta":
 			# --v14=sprites:luta:96,97: a cena da luta parada
 			for n in str(args[1]).split(","):
@@ -89,12 +91,16 @@ func _poses(main, looks: PackedStringArray, fases: PackedStringArray) -> void:
 
 
 func _falas(main, chave: String) -> void:
+	GameData.autotest = false
 	_palco(main, Color("4a6a5a"))
+	var camada := CanvasLayer.new()
+	camada.layer = 90
+	main.add_child(camada)
 	var D = load("res://scripts/dialog.gd")
 	var linhas: Array = GameData.story(chave) if GameData.has_method("story") else load("res://scripts/historia.gd").STORY[chave]
 	var d = D.new()
 	d.setup(linhas)
-	main.add_child(d)
+	camada.add_child(d)
 	for i in linhas.size():
 		if i > 0:
 			d._show(i)
@@ -103,7 +109,7 @@ func _falas(main, chave: String) -> void:
 		d.shown_chars = 9999.0
 		await main._wait_real(0.35)
 		await main._snap("f_%s_%02d" % [chave, i])
-	d.queue_free()
+	camada.queue_free()
 	await main._wait_real(0.1)
 
 
@@ -121,3 +127,24 @@ func _rede(main, n: int) -> void:
 	for k in 12:
 		await main._snap("r_%02d" % k)
 		await main._wait_real(0.075)
+
+
+## Medalhão de cada inimigo (o mesmo Portrait das janelas).
+func _medalhas(main, looks: PackedStringArray) -> void:
+	var palco := _palco(main, Color("efe0bd"))
+	var P = load("res://scripts/widgets.gd").Portrait
+	for i in looks.size():
+		var p = P.new()
+		p.look = looks[i]
+		p.size = Vector2(130, 130)
+		p.custom_minimum_size = p.size
+		p.position = Vector2(20 + (i % 6) * 146, 30 + (i / 6) * 176)
+		palco.add_child(p)
+		var l := Label.new()
+		l.text = looks[i]
+		l.add_theme_color_override("font_color", Color.BLACK)
+		l.add_theme_font_size_override("font_size", 17)
+		l.position = p.position + Vector2(0, 130)
+		palco.add_child(l)
+	await main._wait_real(0.8)
+	await main._snap("medalhas")

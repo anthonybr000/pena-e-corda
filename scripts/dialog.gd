@@ -1,6 +1,9 @@
 extends Control
 ## Caixa de diálogo da história (só nos marcos).
-## API: Dialog.new(); setup(lines: Array de [falante, texto]); sinal finished.
+## API: Dialog.new(); setup(lines: Array de [falante, texto, emoção opcional]); sinal finished.
+## Emoções: "bravo", "triste", "surpreso", "serio", "feliz", "medo", "dor". Os rostos são recortes sobre o
+## retrato parado: art/retrato_<quem>_emocoes.png, com as medidas em art/pers/retratos.json. Quem não tem
+## aquele rosto fala com o de repouso.
 ## Falante "Narrador" (ou "") vira uma linha de conto: itálico, centralizada, sem retrato.
 
 signal finished
@@ -53,6 +56,7 @@ var talk := 0.0
 var blink := 0.0
 var next_blink := 2.0
 var speaking := ""
+var emocao := ""
 var narrator := false
 
 var dim_rect: ColorRect
@@ -158,8 +162,10 @@ func _intro() -> void:
 
 func _show(i: int) -> void:
 	var prev := speaking
+	var emo_antes := emocao
 	idx = i
 	speaking = str(lines[i][0])
+	emocao = str(lines[i][2]) if (lines[i] as Array).size() > 2 else ""
 	narrator = speaking == "" or speaking == "Narrador"
 	var info: Dictionary = CAST.get(speaking, {"voice": 1.4})
 	text_lbl.text = tr(str(lines[i][1]))
@@ -178,6 +184,8 @@ func _show(i: int) -> void:
 	var dir := bool(info.get("dir", false))
 	avatar.position = Vector2(BOX_POS.x + BOX_SIZE.x - PORTRAIT - 6.0 if dir else BOX_POS.x + 6.0, BOX_POS.y - PORTRAIT + 34.0)
 	name_tab.position = Vector2(BOX_POS.x + 34.0 if dir else BOX_POS.x + BOX_SIZE.x - name_tab.size.x - 34.0, BOX_POS.y - 36.0)
+	if speaking == prev and not narrator and emocao != emo_antes:
+		_troca_rosto()
 	if speaking != prev and not narrator:
 		_pop_portrait(dir)
 		if speaking == "Lobo Alfa":
@@ -189,6 +197,12 @@ func _show(i: int) -> void:
 		text_lbl.modulate.a = 0.0
 		text_lbl.create_tween().tween_property(text_lbl, "modulate:a", 1.0, 0.4)
 	avatar.queue_redraw()
+
+
+## Mudou de humor no meio da conversa: um tranco curto, sem sair do lugar.
+func _troca_rosto() -> void:
+	avatar.scale = Vector2(1.03, 0.95)
+	avatar.create_tween().tween_property(avatar, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
 
 
 ## Quem começa a falar entra de baixo, esticado, e assenta com mola.
@@ -281,18 +295,32 @@ func _advance() -> void:
 # ---------------- retratos ----------------
 
 ## Busto em 3D (art/retrato_<quem>[_fala|_pisca].png) que sai de trás da caixa. Arch fala da
-## esquerda; os outros, da direita, virados para ele.
+## esquerda; os outros, da direita, virados para ele. A emoção troca só o pedaço do rosto que muda.
+static var _emocoes = null
+
+
+static func recortes(quem: String, emo: String) -> Dictionary:
+	if _emocoes == null:
+		var c := "res://art/pers/retratos.json"
+		var d = JSON.parse_string(FileAccess.get_file_as_string(c)) if FileAccess.file_exists(c) else null
+		_emocoes = d if d is Dictionary else {}
+	return (_emocoes.get(quem, {}) as Dictionary).get(emo, {})
+
+
 func _draw_avatar() -> void:
 	var info: Dictionary = CAST.get(speaking, {})
 	if not info.has("img"):
 		return
-	var n := "retrato_" + str(info["img"])
-	var estado := n
+	var quem := str(info["img"])
+	var n := "retrato_" + quem
+	var estado := ""
 	if talk > 0.4 and sin(t * 21.0) + sin(t * 13.7) > 0.15:
-		estado = n + "_fala"
+		estado = "fala"
 	elif blink > 0.0:
-		estado = n + "_pisca"
-	var tx := Art.tex(estado)
+		estado = "pisca"
+	var rec := recortes(quem, emocao)
+	var folha := Art.tex(n + "_emocoes") if not rec.is_empty() else null
+	var tx: Texture2D = Art.tex(n + "_" + estado) if estado != "" and folha == null else null
 	if tx == null:
 		tx = Art.tex(n)
 	if tx == null:
@@ -302,4 +330,10 @@ func _draw_avatar() -> void:
 	var fala := talk * absf(sin(t * 10.0)) * 0.02
 	avatar.draw_set_transform(Vector2(PORTRAIT * 0.5, PORTRAIT), sin(t * 1.3) * 0.012, Vector2(vira * (1.0 - resp), 1.0 + resp + fala))
 	avatar.draw_texture_rect(tx, Rect2(-PORTRAIT * 0.5, -PORTRAIT, PORTRAIT, PORTRAIT), false)
+	if folha != null:
+		# [x, y, largura, altura no retrato de 360, x, y na folha]
+		var r: Array = rec.get(estado if estado != "" else "base", rec.get("base", []))
+		if r.size() == 6:
+			var k := PORTRAIT / 360.0
+			avatar.draw_texture_rect_region(folha, Rect2(-PORTRAIT * 0.5 + r[0] * k, -PORTRAIT + r[1] * k, r[2] * k, r[3] * k), Rect2(r[4], r[5], r[2], r[3]))
 	avatar.draw_set_transform(Vector2.ZERO)
