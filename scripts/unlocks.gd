@@ -32,7 +32,7 @@ const CARDS := {
 	"loja": {"title": "A Loja da Vó Ilda", "text": "Venda o que sobra e compre o que falta, com moedas do jogo. O estoque é pequeno e volta todo dia.", "art": "ui_loja", "go": "loja"},
 	"alcor": {"title": "Alcor abriu os portões!", "text": "Os treinadores da cidade levam cada peça até o nível 10. E a Malva já está com o filhote.", "art": "c_quartel", "go": "cidade"},
 	"poder": {"title": "Novo poder: Flecha de Corda", "text": "Íris ensinou um disparo que prende o inimigo. Escolha o poder na janela de cada fase.", "art": "ui_corda", "go": ""},
-	"arvore": {"title": "Flechas Elementais", "text": "Fogo, gelo, veneno e raio. Um ponto a cada 10 níveis de Arch: aprenda com Oren, em Alcor, na aba Árvore.", "art": "it_brasa", "go": "cidade"},
+	"arvore": {"title": "Flechas Elementais", "text": "Fogo, Gelo e Raio! Oren espera em Alcor, ao pé da Árvore, para treinar o primeiro tiro com você.", "art": "it_brasa", "go": "cidade"},
 	"solar": {"title": "Novo poder: Flecha Solar", "text": "A luz do amuleto acerta espectros e a Sombra de verdade. Escolha o poder na janela de cada fase.", "art": "ui_solar", "go": ""},
 	"forja": {"title": "A Forja de Brígida", "text": "Arcos e capas com efeitos próprios. Só um de cada fica em uso: escolha o que combina com a fase.", "art": "c_forja", "go": "cidade"},
 }

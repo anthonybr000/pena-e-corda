@@ -1,6 +1,7 @@
 extends Node
 ## Controlador principal: troca de telas com transição, história nos marcos, configurações.
 
+const Cinema = preload("res://scripts/cinema.gd")
 const UiKit = preload("res://scripts/ui_kit.gd")
 const Loc = preload("res://scripts/loc.gd")
 const Battle = preload("res://scripts/battle.gd")
@@ -278,9 +279,22 @@ func goto_battle(n: int) -> void:
 		Lives.open(current if is_instance_valid(current) else self)
 		return
 	var key := "m%d" % n
+	# cinemática antes da conversa, uma vez (dá para rever em Opções)
+	var cine: String = CINE_ANTES.get(n, "")
+	if cine != "" and not GameData.seen_story.has("cine_" + cine) and not GameData.args.has("qa") and not GameData.autotest:
+		await toca_cine(cine)
 	if GameData.STORY.has(key) and not GameData.seen_story.has(key):
 		await show_story(key)
 	_switch(_make_battle.bind(n))
+
+
+const CINE_ANTES := {50: "farol", 56: "caverna", 100: "trono"}
+
+
+func toca_cine(id: String) -> void:
+	await Cinema.toca(self, id)
+	GameData.seen_story["cine_" + id] = true
+	GameData.save_game()
 
 
 func show_story(key: String) -> void:
@@ -353,7 +367,7 @@ func _auto_buy(next_stage := 0) -> void:
 	# 0.12: o robô também usa a árvore (um ramo de cada vez), a forja do Ato 2 e a Flecha Solar
 	var giro := 0
 	while GameData.tree_free() > 0 and giro < 8:
-		var el: String = GameData.TREE_ORDER[(GameData.tree_spent() + giro) % 4]
+		var el: String = GameData.TREE_ORDER[(GameData.tree_spent() + giro) % GameData.TREE_ORDER.size()]
 		if not GameData.tree_up(el):
 			giro += 1
 	for g in ["arco_cristal", "capa_neve", "arco_longo", "capa_mar"]:
@@ -661,7 +675,7 @@ func _shots_010(o: String) -> void:
 			_state_010(100)
 			GameData.stars["100"] = 3
 			GameData.awake = {"despertar": 1}
-			GameData.tree = {"fogo": 2, "gelo": 2, "veneno": 2, "raio": 2}
+			GameData.tree = {"fogo": 2, "gelo": 2, "raio": 2}
 			GameData.pet = 4
 			GameData.power = q[2]
 			GameData.settings.touch_qte = 2
@@ -681,7 +695,6 @@ func _shots_010(o: String) -> void:
 				"fogo", "gelo", "veneno", "raio":
 					b.burn = 4 if q[3] == "fogo" else 0
 					b.frost = 3 if q[3] == "gelo" else 0
-					b.venom = 4 if q[3] == "veneno" else 0
 					b.poison = 3 if q[3] == "veneno" else 0
 					b._update_ui()
 					await _wait_real(1.4)
@@ -1100,6 +1113,12 @@ func _filme(o: String) -> void:
 func _shots_run() -> void:
 	if GameData.args.has("filme"):
 		_filme(str(GameData.args.filme))
+		return
+	if GameData.args.has("v14"):
+		# --v14=<quem>:<args>: capturas da 0.14 em scripts/shots14_<quem>.gd (func run(main, args: Array))
+		var q14 := str(GameData.args.v14).split(":")
+		await load("res://scripts/shots14_%s.gd" % q14[0]).new().run(self, Array(q14).slice(1))
+		get_tree().quit()
 		return
 	if GameData.args.has("v11"):
 		await _shots_011()

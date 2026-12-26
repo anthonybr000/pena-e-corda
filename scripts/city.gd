@@ -360,7 +360,7 @@ func _painel_ramo(av: Control) -> void:
 	b.disabled = not ok
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.pressed.connect(func():
-		var alvo: Vector2 = av.get_global_rect().position + av._ponto(el, av.PASSOS[mini(3, GameData.tree_rank(el))])
+		var alvo: Vector2 = av.get_global_rect().position + av._ponto(el, av.PASSOS[mini(4, GameData.tree_rank(el))])
 		if GameData.tree_up(el):
 			_brotou = el
 			Sfx.play("upgrade")

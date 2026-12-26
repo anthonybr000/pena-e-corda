@@ -115,9 +115,9 @@ func _process(delta: float) -> void:
 	t += delta
 	var en: Node2D = b.enemy_node if b.enemy_node and is_instance_valid(b.enemy_node) else null
 	var vivo: bool = en != null and not b.enemy.is_empty() and not b.enemy.get("dead", false)
-	fogo = move_toward(fogo, clampf(b.burn / 5.0 + 0.25, 0.0, 1.0) if vivo and b.burn > 0 else 0.0, delta * 1.6)
+	fogo = move_toward(fogo, clampf((b.burn + 2 * int(b.laco[1])) / 6.0 + 0.2, 0.0, 1.0) if vivo and (b.burn > 0 or int(b.laco[1]) > 0) else 0.0, delta * 1.6)
 	gelo = move_toward(gelo, clampf(float(b.frost) / b._frost_need(), 0.0, 1.0) if vivo else 0.0, delta * 1.8)
-	veneno = move_toward(veneno, clampf(b.venom / 5.0 + 0.2, 0.0, 1.0) if vivo and b.venom > 0 else 0.0, delta * 1.8)
+	veneno = move_toward(veneno, 0.0, delta * 1.8)
 	marca = move_toward(marca, 1.0 if vivo and b.marca_t > 0 else 0.0, delta * 3.0)
 	aura = move_toward(aura, 1.0 if b.desperto() and not b.ended else 0.0, delta * 2.2)
 	if bloco > 0.0:

@@ -169,7 +169,6 @@ const STORY := {
 		["Arch", "A porta está aberta. E tem geada na escada... aqui, na praia?"],
 	],
 	"m50": [
-		["Narrador", "No alto do farol, Celeste está sentada diante da lâmpada apagada. Arch chegou tarde demais."],
 		["Arch", "Não... Ela escreveu na parede: “Ele usa a voz de quem perdemos.”"],
 		["Narrador", "Um vulto se solta da sombra da escada."],
 		["Arch", "Quem é você?!"],
@@ -217,12 +216,13 @@ const STORY := {
 		["Arch", "Não enxergo as peças. Um conjunto ao lado ilumina. E o faro do lobo clareia tudo."],
 	],
 	"m65": [
-		["Narrador", "Numa parede lisa, alguém gravou letras com a ponta de uma flecha."],
-		["Arch", "“Brasa, gelo, fungo e cristal. A caverna ensina quem escuta. — T.” É o Teodor!"],
+		["Arch", "“A caverna ensina quem escuta. — T.” É o Teodor! Ele passou por aqui."],
+		["Arch", "Três desenhos: uma flecha na brasa, uma no gelo e uma no cristal. Quero ver de perto, mas tem bicho na frente."],
 	],
 	"w65": [
-		["Arch", "Os riscos da parede são um mapa de tiro... Flecha com brasa queima. Com gelo, congela."],
-		["Narrador", "Arch aprendeu as Flechas Elementais. Um ponto de habilidade a cada 10 níveis: escolha bem, refazer custa caro."],
+		["Arch", "“A flecha pega emprestado o que a caverna tem. Cada tiro deixa uma marca. O tiro mais forte cobra todas de uma vez.”"],
+		["Arch", "Entendi! As Flechas deixam brasa, geada ou faísca no inimigo. E o poder do arco solta tudo junto!"],
+		["Narrador", "Arch aprendeu as Flechas Elementais. Oren espera em Alcor, ao pé da Árvore, para treinar com ele."],
 	],
 	"m66": [
 		["Narrador", "No fundo da caverna, os bichos nunca viram o sol. São cegos e claros como leite."],
@@ -306,14 +306,15 @@ const STORY := {
 	],
 	"m96": [
 		["Narrador", "A geleira. O vento corta e a neve congela as peças a cada golpe do inimigo."],
+		["Bram", "Daqui para cima não vive nada. O que se mexe é a Sombra vestindo a forma de quem já morreu."],
 	],
 	"m97": [
 		["Eco da Sombra", "Arch... filho... vem pra casa..."],
 		["Bram", "Não escuta! É ela. Mire no frio!"],
 	],
 	"m98": [
-		["Narrador", "Uma estátua dos Vigias, coberta de gelo, abre os olhos e fecha a passagem."],
-		["Bram", "A couraça dele é gelo puro. Flecha comum resvala. Fogo e as tochas racham!"],
+		["Narrador", "Um Vigia feito de geada se levanta do gelo e fecha a passagem. Não tem rosto, só frio."],
+		["Bram", "Era um dos nossos. Agora é só o que a Sombra guardou. Fogo e tochas racham essa couraça!"],
 	],
 	"m99": [
 		["Narrador", "Diante do Trono de Gelo, o vento para de soprar. Três vultos se levantam da neve."],
@@ -343,6 +344,11 @@ const STORY := {
 		["Narrador", "Em Alcor, uma pena cinzenta foi posta sobre a capa de Bram. E outra, nova, foi presa no capuz de Arch."],
 		["Mestre Oren", "Pena se ganha, não se pede. Você ganhou a sua, Vigia."],
 		["Mestre Oren", "Aquela luz que tomou seu corpo tem nome: Despertar. Venha à árvore, em Alcor, e eu ensino a chamá-la."],
+	],
+	# depois de aprender o Despertar, em Alcor
+	"fim2": [
+		["Mestre Oren", "Está vendo? A luz sempre foi sua. Agora você sabe chamar."],
+		["Arch", "Eu ouvi a voz do meu pai, vô. Eu vou descobrir por quê."],
 		["Narrador", "Fim do Ato 2. Obrigado por jogar até aqui! A história continua."],
 	],
 }

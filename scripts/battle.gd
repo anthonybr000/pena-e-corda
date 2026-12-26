@@ -20,6 +20,9 @@ const Flash = preload("res://scripts/flash.gd")
 const CombatFx = preload("res://scripts/combat_fx.gd")
 const Poderes = preload("res://scripts/poderes.gd")
 const Reacoes = preload("res://scripts/reacoes.gd")
+const Detona = preload("res://scripts/detona.gd")
+const Cena100 = preload("res://scripts/cena100.gd")
+const Brilhos = preload("res://scripts/brilhos.gd")
 const Meta = preload("res://scripts/meta.gd")
 ## Cor dos "estilhaços" de cada inimigo ao ser atingido (palha, pelo, penas...).
 const ENEMY_DEBRIS := {
@@ -128,9 +131,10 @@ var _cena50 := 0           # A Sombra: 0 = nada, 1 = a transformação espera o 
 var lobo_meter := 0.0      # barra do lobo: Patas enchem; cheia, o botão do lobo manda morder
 var lobo_btn               # botão do lobo (só com o lobo na luta)
 var poison := 0            # jogadas em que Arch ainda perde saúde pelo veneno do inimigo
-var venom := 0             # árvore: veneno acumulado no inimigo (ele recebe mais dano)
-var burn := 0              # árvore: queimadura no inimigo
+var burn := 0              # árvore: brasas no inimigo (queimam a cada jogada)
 var frost := 0             # árvore: geada acumulada no inimigo
+var raios := 0             # árvore: carga elétrica no inimigo
+var laco := [0.0, 0]       # Laço em Chamas: [dano por jogada, jogadas que faltam]
 var arrows_move := 0       # Flechas desta jogada (para os elementos)
 var combo_move := 0        # maior combo desta jogada (para o raio)
 var revived := false       # já voltou à luta (anúncio) nesta fase
@@ -149,6 +153,9 @@ var escudos_move := 0
 var flechas_dano := 0.0    # dano das Flechas comuns nesta jogada (galhada)
 var poderes
 var reacoes
+var detona                 # efeito das cargas consumidas pelo poder (detona.gd)
+var cena100                # efeitos da luta final (só na fase 100)
+var brilhos                # brilho extra dos conjuntos, do 2x2, do lobo e dos itens
 var est_foe                # estados do inimigo e de Arch (dano que ainda vai entrar)
 var est_arch
 var _fila := ""            # poder tocado durante a cascata: "arco", "lobo" ou "despertar"
@@ -248,6 +255,16 @@ func _ready() -> void:
 	reacoes = Reacoes.new()
 	world.add_child(reacoes)
 	reacoes.setup(self)
+	detona = Detona.new()
+	world.add_child(detona)
+	detona.setup(self)
+	brilhos = Brilhos.new()
+	world.add_child(brilhos)
+	brilhos.setup(self)
+	if n == 100:
+		cena100 = Cena100.new()
+		world.add_child(cena100)
+		cena100.setup(self)
 	hooks = BattleHooks.new()
 	add_child(hooks)
 	Sfx.play_music("battle")
@@ -682,14 +699,14 @@ func _mostra_estados(dead: bool) -> void:
 	var li := []
 	enemy_bar.previsto = []
 	if not dead:
-		if burn > 0:
+		if burn > 0 or int(laco[1]) > 0:
 			var q := _dano_fogo()
-			li.append({"id": "fogo", "art": "it_brasa", "txt": "-%d" % int(q), "cor": Color("ff8a3a")})
+			li.append({"id": "fogo", "art": "it_brasa", "txt": ("%d/%d  -%d" % [burn, GameData.carga_max("fogo"), int(q)]) if burn > 0 else "-%d ×%d" % [int(q), int(laco[1])], "cor": Color("ff8a3a")})
 			enemy_bar.previsto = [[q, Color("ff9a2a"), 1]]
 		if frost > 0:
 			li.append({"id": "gelo", "art": "it_gelo_eterno", "txt": "%d/%d" % [frost, _frost_need()], "cor": Color("8fd8ff")})
-		if venom > 0:
-			li.append({"id": "veneno", "art": "it_fungo", "txt": "+%d%%" % int(round(100.0 * _bonus_veneno())), "cor": Color("9be36a")})
+		if raios > 0:
+			li.append({"id": "raio", "art": "it_cristal", "txt": "%d/%d" % [raios, GameData.carga_max("raio")], "cor": Color("ffe85a")})
 		if marca_t > 0:
 			li.append({"id": "marca", "art": "ui_pata", "txt": "+15%", "cor": Color("6ae8ff")})
 		if int(enemy.get("couraca", 0)) > 0:
@@ -727,12 +744,17 @@ func _dano_veneno() -> float:
 
 
 func _dano_fogo() -> float:
-	var cristal := 1.3 if GameData.wears("arco_cristal") else 1.0
-	return roundf(burn * GameData.arrow_dmg() * (0.9 + 0.45 * GameData.tree_rank("fogo")) * GameData.elem_mult(enemy, "fogo") * cristal * (GameData.DESP_MULT if desp_t > 0 else 1.0))
+	return roundf((burn * GameData.brasa_dmg() * _elem("fogo") + (float(laco[0]) if int(laco[1]) > 0 else 0.0)) * (GameData.DESP_MULT if desp_t > 0 else 1.0))
 
 
-func _bonus_veneno() -> float:
-	return venom * (0.03 + 0.015 * GameData.tree_rank("veneno"))
+## Tudo o que mexe no dano de um elemento: fraqueza do bicho, Arco de Cristal e a postura elemental do lobo.
+func _elem(el: String) -> float:
+	return GameData.elem_mult(enemy, el) * (1.3 if GameData.wears("arco_cristal") else 1.0) * (1.05 if postura() == "elemental" else 1.0)
+
+
+## Postura do Lobo da Serra nesta luta ("" = o lobo não está aqui ou ainda não aprendeu).
+func postura() -> String:
+	return GameData.postura_ativa() if lobo != null else ""
 
 
 func _to_fx(screen_pos: Vector2) -> Vector2:
@@ -1352,7 +1374,8 @@ func _spawn_enemy(i: int, animated: bool) -> void:
 	countdown = int(enemy.every)
 	burn = 0
 	frost = 0
-	venom = 0
+	raios = 0
+	laco = [0.0, 0]
 	marca_t = 0
 	if reacoes:
 		reacoes.limpa()
@@ -1720,23 +1743,22 @@ func _cena_corre() -> bool:
 
 ## Geada necessária para o inimigo perder um turno (o grau de Gelo diminui).
 func _frost_need() -> int:
-	return maxi(3, 7 - GameData.tree_rank("gelo"))
+	return GameData.geada_cheia()
 
 
-## Efeitos da árvore depois da jogada (Fogo queima, Gelo atrasa, Veneno enfraquece, Raio cai do céu).
+## Depois da jogada: as Flechas deixam cargas no inimigo e cada elemento faz o seu (Fogo queima, Gelo atrasa, Raio cai do céu).
 func _elementos() -> void:
 	if not GameData.tree_open() or enemy.is_empty():
 		return
-	var cristal := 1.3 if GameData.wears("arco_cristal") else 1.0
-	var base := GameData.arrow_dmg()
 	var p := _enemy_hit_pos()
 	var r := GameData.tree_rank("fogo")
-	if r > 0:
-		if arrows_move >= 3:
-			burn = mini(burn + 1, 2 + r)
-		if burn > 0:
+	if r > 0 or int(laco[1]) > 0:
+		if r > 0 and arrows_move >= 3:
+			burn = mini(burn + 1, GameData.carga_max("fogo"))
+		if burn > 0 or int(laco[1]) > 0:
 			# _damage_enemy já dobra no Despertar
 			var d := _dano_fogo() / (GameData.DESP_MULT if desp_t > 0 else 1.0)
+			laco[1] = maxi(0, int(laco[1]) - 1)
 			hooks.racha_couraca(1)
 			fx.sparks(p, Color(1, 0.6, 0.2), 12, 520, 0.55, Vector2(0, -1), 1.0)
 			fx.glow_flash(p, Color(1, 0.55, 0.2), 120, 0.25)
@@ -1747,36 +1769,112 @@ func _elementos() -> void:
 			await get_tree().create_timer(0.2).timeout
 	r = GameData.tree_rank("gelo")
 	if r > 0 and arrows_move >= 3:
-		frost += int(round(GameData.elem_mult(enemy, "gelo") * 4.0)) / 4 if GameData.elem_mult(enemy, "gelo") >= 1.0 else (1 if moves_used % 2 == 0 else 0)
-		if GameData.elem_mult(enemy, "gelo") > 1.0:
-			frost += 1
+		var em := GameData.elem_mult(enemy, "gelo")
+		frost += 2 if em > 1.0 else (1 if em == 1.0 or moves_used % 2 == 0 else 0)
 		if frost >= _frost_need() and int(enemy.get("every", 0)) > 0:
 			frost = 0
-			countdown += 1
+			countdown += GameData.gelo_turnos()
 			reacoes.congelou()
 			fx.ring(p, Color("bfe8ff"), 170, 14, 0.5)
 			fx.shards(p, Color("dff4ff"), 16, 520, 11, 0.7)
-			fx.text(p + Vector2(0, -200), "Congelado! +1 turno", Color("bfe8ff"), 32, 1.3)
+			fx.text(p + Vector2(0, -200), "Congelado! +1 turno" if GameData.gelo_turnos() == 1 else tr("Congelado! +%d turnos") % GameData.gelo_turnos(), Color("bfe8ff"), 32, 1.3)
 			_flash_node(enemy_node, Color("bfe8ff"), 0.8, 0.5)
 			Sfx.play("ice", 0.8)
 			_refresh_intent()
-	r = GameData.tree_rank("veneno")
-	if r > 0 and arrows_move > 0:
-		var teto := 2 + r + (1 if GameData.elem_mult(enemy, "veneno") > 1.0 else 0) - (1 if GameData.elem_mult(enemy, "veneno") < 1.0 else 0)
-		if venom < teto:
-			venom += 1
-			fx.sparkles(p, Color("9be36a"), 8, 70, 0.7)
 	r = GameData.tree_rank("raio")
-	if r > 0 and combo_move >= 3:
-		var d := roundf(combo_move * base * (0.5 + 0.35 * r) * GameData.elem_mult(enemy, "raio") * cristal)
-		fx.bolt(p + Vector2(randf_range(-80, 80), -760), p, Color("fff36a"), 0.4, 30.0)
-		fx.bolt(p + Vector2(randf_range(-80, 80), -760), p, Color("fffbe0"), 0.3, 18.0)
-		fx.glow_flash(p, Color(1, 1, 0.6), 180, 0.25)
-		screen_flash(Color(1, 1, 0.8), 0.15)
-		Sfx.play("zap", 0.8)
-		reacoes.choque()
-		_damage_enemy(d, false, true, true)
+	if r > 0:
+		if arrows_move >= 3:
+			raios = mini(raios + 1, GameData.carga_max("raio"))
+		if combo_move >= 3:
+			var d := roundf(GameData.raio_dmg(combo_move) * _elem("raio"))
+			fx.bolt(p + Vector2(randf_range(-80, 80), -760), p, Color("fff36a"), 0.4, 30.0)
+			fx.bolt(p + Vector2(randf_range(-80, 80), -760), p, Color("fffbe0"), 0.3, 18.0)
+			fx.glow_flash(p, Color(1, 1, 0.6), 180, 0.25)
+			screen_flash(Color(1, 1, 0.8), 0.15)
+			Sfx.play("zap", 0.8)
+			reacoes.choque()
+			_damage_enemy(d, false, true, true)
 	_update_ui()
+
+
+func cargas(el: String) -> int:
+	return {"fogo": burn, "gelo": frost, "raio": raios}.get(el, 0)
+
+
+func _zera_cargas(el: String) -> void:
+	match el:
+		"fogo": burn = 0
+		"gelo": frost = 0
+		"raio": raios = 0
+
+
+## O poder do arco cobra todas as cargas, um elemento de cada vez. O efeito muda com o poder (GameData.REACOES).
+func _reage(poder: String) -> void:
+	for el: String in GameData.TREE_ORDER:
+		var c := cargas(el)
+		if c <= 0 or enemy.get("dead", false) or victory_pending:
+			continue
+		_zera_cargas(el)
+		GameData.count("reacao")
+		var d: Dictionary = GameData.REACOES[el][poder]
+		_update_ui()
+		await detona.reacao(el, poder, c, _reacao_bate.bind(el, poder, c))
+		await _wait_flight()
+		if not GameData.seen_story.has("reac_%s_%s" % [el, poder]):
+			GameData.seen_story["reac_%s_%s" % [el, poder]] = true
+			fx.text(_board_top() + Vector2(0, 150), str(d["desc"]), Color("fff1d6"), 26, 2.2, Vector2(0, -6), 0.8)
+
+
+## O instante em que a reação acerta (chamado por detona.gd).
+func _reacao_bate(el: String, poder: String, c: int) -> void:
+	var p := _enemy_hit_pos()
+	var cheio := GameData.reacao_dmg(el) * _elem(el) * c
+	var d: Dictionary = GameData.REACOES[el][poder]
+	fx.text(p + Vector2(0, -250), str(d["name"]) + "!", (GameData.TREE[el]["cor"] as Color).lightened(0.35), 46, 1.5, Vector2(0, -30), 1.3, -0.04, Color(GameData.TREE[el]["cor"], 0.45))
+	Vibra.ev("skill")
+	hooks.acorda()
+	var dano := cheio
+	match el + "_" + poder:
+		"fogo_mira":
+			hooks.racha_couraca(2)
+		"fogo_corda":
+			dano = cheio * 0.4
+			laco = [roundf(cheio * 0.32), 3]
+		"fogo_solar":
+			dano = cheio * 0.7
+			_cura(GameData.max_hp() * 0.025 * c)
+		"gelo_mira":
+			hooks.quebra_defesas()
+		"gelo_corda":
+			dano = cheio * 0.5
+			if c >= 2 and int(enemy.get("every", 0)) > 0:
+				countdown += 1
+				reacoes.congelou()
+				_refresh_intent()
+		"gelo_solar":
+			dano = cheio * 0.5
+			block = minf(block + GameData.max_hp() * 0.04 * c, GameData.max_hp() * 0.75)
+			shield_icon.bump()
+			_agg_text("shield", _ctrl_pos(shield_icon) + Vector2(60, -10), GameData.max_hp() * 0.04 * c, Color("a9cdff"), 30)
+		"raio_corda":
+			dano = cheio * 0.5
+			meter = minf(2.0, meter + 0.07 * c)
+			fx.text(_ctrl_pos(skill_btn) + Vector2(0, -100), "+%d%%" % (7 * c), Color("ffe85a"), 30, 1.1)
+		"raio_solar":
+			dano = cheio * 0.6
+			hooks.cria_perfurantes(maxi(1, c / 2))
+	if el == "raio":
+		reacoes.choque()
+	_damage_enemy(roundf(dano), true, true, true)
+	_update_ui()
+
+
+func _cura(v: float) -> void:
+	var antes := GameData.hp
+	GameData.hp = minf(GameData.max_hp(), GameData.hp + v)
+	if GameData.hp > antes + 0.5:
+		fx.text(_hero_pos() + Vector2(-40, -190), "+%d" % int(round(GameData.hp - antes)), Color("7dff8f"), 36, 1.2)
+		fx.sparkles(_hero_pos(), Color("7dff8f"), 14, 90, 0.9)
 
 
 ## Combinação rara: câmera lenta, fundo escurece, nome grande e, na primeira vez, a conquista secreta.
@@ -2355,6 +2453,7 @@ func _on_skill() -> void:
 	in_flight += 1
 	await poderes.solta(id, _skill_hit.bind(id))
 	await _wait_flight()
+	await _reage(id)
 	if "segura" in hero:
 		hero.segura = false
 	hero.pull = 0.0
@@ -2383,10 +2482,10 @@ func _skill_hit(id: String) -> void:
 	hooks.acorda()
 	hooks.racha_couraca(2 if solar else 1)
 	if solar:
-		# a luz do amuleto: triplo contra espectros e a Sombra, desfaz a esquiva e clareia o escuro
-		var luz_alvo := str(enemy.get("ability", "")) in ["espectral", "final", "eco"] or _enemy_id.begins_with("sombra") or _enemy_id.begins_with("eco_")
+		# a luz do amuleto: dobro contra espectros (a Sombra resiste mais), desfaz a esquiva e clareia o escuro
+		var luz_alvo := bool(enemy.get("espectro", false))
 		if luz_alvo:
-			mult_poder *= 1.6 if _enemy_id == "sombra_final" else (2.0 if _enemy_id in ["eco_cardo", "eco_grumo", "eco_teodor"] else 3.0)
+			mult_poder *= 1.6 if _enemy_id == "sombra_final" else 2.0
 		enemy["dodge"] = 0
 		board.clareia_tudo(3)
 		fx.text(p + Vector2(0, -210), "Luz do amuleto!" if not luz_alvo else "A luz queima a sombra!", Color("fff0b0"), 36, 1.4)

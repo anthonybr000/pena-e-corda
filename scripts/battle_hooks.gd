@@ -89,6 +89,11 @@ func _place_specials(k: int) -> void:
 		cand[i].set_special(1 if i % 2 == 0 else 2)  # Perfurante horizontal / vertical
 
 
+## Tempestade (raio + Flecha Solar): peças comuns viram Perfurantes no meio da luta.
+func cria_perfurantes(k: int) -> void:
+	_place_specials(k)
+
+
 func _announce(notes: Array) -> void:
 	await get_tree().create_timer(1.0).timeout
 	if not is_instance_valid(b):
@@ -206,7 +211,7 @@ func qte_id() -> String:
 	var id := str(b.enemy.get("id", "coelho"))
 	if ability() == "investida":
 		return "investida" if _charge_next() else ("javali" if id.begins_with("javali") else id)
-	id = str({"eco_cardo": "cardo", "eco_grumo": "goblin_rei", "eco_teodor": "teodor", "guarda_geada": "guarda", "guardiao_gelo": "brutamontes", "urso_branco": "urso_caverna"}.get(id, id))
+	id = str({"eco_cardo": "cardo", "eco_grumo": "goblin_rei", "eco_teodor": "teodor", "guarda_geada": "guarda", "guardiao_gelo": "brutamontes", "vigia_espectro": "brutamontes", "urso_branco": "urso_caverna", "urso_espectro": "urso_caverna", "corvo_espectro": "corvo"}.get(id, id))
 	if bool(b.enemy.get("phase2", false)):
 		var f := "alfa_furia" if id == "lobo_alfa" else id + "_furia"
 		if preload("res://scripts/qte.gd").PATTERNS.has(f):
@@ -504,8 +509,6 @@ func after_attack() -> void:
 	if int(b.st.get("nevasca", 0)) > 0 and not e.get("dead", false):
 		b.board.congela(3)
 		b.fx.text(b._board_top() + Vector2(0, 110), "Nevasca! Peças congeladas", Color("dff4ff"), 30, 1.3)
-	if b.venom > 0:
-		b.venom -= 1
 	b._update_ui()
 
 
@@ -529,8 +532,6 @@ func cancela_investida() -> void:
 func filter_damage(v: float, big: bool, crit := false) -> float:
 	var e: Dictionary = b.enemy
 	v *= damage_mult(big, crit)
-	if b.venom > 0:
-		v *= 1.0 + b._bonus_veneno()
 	if bool(e.get("boss", false)) and GameData.wears("arco_osso"):
 		v *= 1.25
 	if int(e.get("couraca", 0)) > 0:

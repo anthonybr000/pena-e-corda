@@ -10,8 +10,8 @@ signal escolheu(id: String)
 
 const TAM := Vector2(868, 690)
 const RAIZ := Vector2(434, 452)
-const PONTAS := {"fogo": [Vector2(250, 420), Vector2(104, 214)], "gelo": [Vector2(372, 300), Vector2(316, 112)], "veneno": [Vector2(496, 300), Vector2(552, 112)], "raio": [Vector2(618, 420), Vector2(764, 214)]}
-const PASSOS := [0.34, 0.56, 0.78, 1.0]
+const PONTAS := {"fogo": [Vector2(250, 420), Vector2(104, 214)], "gelo": [Vector2(434, 300), Vector2(434, 112)], "raio": [Vector2(618, 420), Vector2(764, 214)]}
+const PASSOS := [0.34, 0.5, 0.66, 0.82, 1.0]
 const SOL := Vector2(434, 300)
 const LUAS := [Vector2(150, 170), Vector2(718, 170), Vector2(150, 500), Vector2(718, 500)]
 
@@ -31,9 +31,9 @@ func _ready() -> void:
 	r.seed = 7
 	for el in PONTAS:
 		var l := []
-		for i in 44:
+		for i in 55:
 			# as folhas moram na metade de fora do galho; as primeiras nascem mais perto do tronco
-			var k := lerpf(0.30, 1.04, i / 43.0)
+			var k := lerpf(0.30, 1.04, i / 54.0)
 			l.append([k, r.randf_range(-1.0, 1.0), r.randf_range(0.7, 1.25), r.randf() * TAU, r.randf_range(26, 66)])
 		_folhas[el] = l
 
@@ -179,9 +179,9 @@ func _elementos() -> void:
 func _nos(el: String) -> void:
 	var rk := GameData.tree_rank(el)
 	var cor: Color = GameData.TREE[el]["cor"]
-	for i in 4:
+	for i in 5:
 		var p := _ponto(el, PASSOS[i])
-		var r := 27.0 if i < 3 else 52.0
+		var r := 25.0 if i < 4 else 52.0
 		var tem := i < rk
 		var prox := i == rk
 		if tem:
@@ -194,7 +194,7 @@ func _nos(el: String) -> void:
 		draw_circle(p, r, cor.darkened(0.55) if tem else Color("20263f"))
 		var ic := "it_" + str(GameData.ESSENCIA[el])
 		Art.draw(self, ic, p, r * 1.75, Color.WHITE if tem else (Color(0.75, 0.75, 0.8, 0.8) if prox else Color(0.4, 0.42, 0.5, 0.7)))
-		if i == 3 and sel == el:
+		if i == 4 and sel == el:
 			draw_arc(p, r + 12, 0, TAU, 48, Color("ffe7a0"), 5.0, true)
 	var ponta: Vector2 = PONTAS[el][1]
 	var nome := tr(str(GameData.TREE[el]["name"]))
