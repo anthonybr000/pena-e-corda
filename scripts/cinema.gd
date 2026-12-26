@@ -23,7 +23,8 @@ const CAVALGA := 0.42           # segundos do fade entre planos
 
 const RECORTE := {
 	"farol1_meio": [0.0, 450.7, 1.3333],
-	"farol3_frente": [0.0, 1214.7, 1.3333],
+	"farol1_frente": [0.0, 1372.0, 1.3333],
+	"farol3_frente": [9.3, 1213.3, 1.3333],
 	"trono1_meio": [0.0, 560.0, 1.3333],
 	"trono1_frente": [0.0, 1420.0, 1.3333],
 	"trono2_meio": [0.0, 296.0, 1.3333],

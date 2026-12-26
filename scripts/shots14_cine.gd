@@ -11,6 +11,9 @@ func run(main: Node, args: Array) -> void:
 		await _arvore(args)
 		return
 	GameData.autotest = false
+	if que == "fluxo":
+		await _fluxo()
+		return
 	GameData.settings.terms_seen = true
 	m.fade.color.a = 0.0
 	var Cinema = load("res://scripts/cinema.gd")
@@ -38,6 +41,30 @@ func run(main: Node, args: Array) -> void:
 	c.queue_free()
 
 
+## Confere sem fotos: cada cinemática termina sozinha, no toque e no "Pular", e não deixa nada para trás.
+func _fluxo() -> void:
+	RenderingServer.render_loop_enabled = false
+	var Cinema = load("res://scripts/cinema.gd")
+	for par in Cinema.ids():
+		for modo in ["sozinha", "toque", "pular"]:
+			var t0 := Engine.get_process_frames()
+			var fim := {"ok": false}
+			var nos := m.get_child_count()
+			var f := func():
+				await Cinema.toca(m, par[0])
+				fim.ok = true
+			f.call()
+			var c = m.get_child(m.get_child_count() - 1)
+			while not fim.ok and Engine.get_process_frames() - t0 < 60 * 60:
+				if modo == "toque" and is_instance_valid(c):
+					c._avanca()
+				elif modo == "pular" and Engine.get_process_frames() - t0 == 90:
+					c.pular.pressed.emit()
+				await m.get_tree().process_frame
+			await m.get_tree().process_frame
+			print("FLUXO %s %s %s %.1fs sobras=%d" % [par[0], modo, "ok" if fim.ok else "TRAVOU", (Engine.get_process_frames() - t0) / 60.0, m.get_child_count() - nos])
+
+
 func _arvore(args: Array) -> void:
 	var graus: Array = [int(args[1])] if args.size() > 1 and args[1] != "" else [0, 2, 5]
 	var extra: String = args[2] if args.size() > 2 else ""
@@ -50,7 +77,19 @@ func _arvore(args: Array) -> void:
 	for k in ["brasa", "gelo_eterno", "cristal"]:
 		GameData.mats[k] = 99
 	for g in graus:
-		GameData.tree = {"fogo": g, "gelo": g, "raio": g}
+		GameData.tree = {"fogo": g, "gelo": g, "raio": g} if extra != "flor" else {"gelo": 4, "raio": 2}
+		if extra == "flor":
+			GameData.awake = {"despertar": 1}
+			m.goto_city("arvore")
+			await m._wait_real(1.2)
+			m.current.ramo = "gelo"
+			m.current._refresh()
+			await m._wait_real(0.3)
+			m.current.find_child("Aprender", true, false).pressed.emit()
+			for q in 8:
+				await m._wait_real(0.22)
+				await m._snap("arvore_flor%d" % q)
+			return
 		GameData.tree_lock = 0
 		if extra == "despertar":
 			GameData.awake = {}

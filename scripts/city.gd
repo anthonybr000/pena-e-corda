@@ -505,9 +505,15 @@ func _aprende_grau(av: Control, el: String, b: Button) -> void:
 			var e := Art.rect("it_" + str(GameData.ESSENCIA[el]), Vector2(54, 54))
 			e.size = Vector2(54, 54)
 			e.pivot_offset = Vector2(27, 27)
-			e.top_level = true
-			e.z_index = 60
-			add_child(e)
+			var halo := Sprite2D.new()
+			halo.texture = Art.tex("fx_atlas")
+			halo.region_enabled = true
+			halo.region_rect = Rect2(896, 128, 128, 128)
+			halo.position = Vector2(27, 27)
+			halo.modulate = Color(cor, 0.95)
+			halo.show_behind_parent = true
+			e.add_child(halo)
+			fx.get_parent().add_child(e)      # a camada dos efeitos, por cima da interface
 			var a := de + Vector2(randf_range(-60, 60), randf_range(-14, 14))
 			var meio := (a + alvo) * 0.5 + Vector2(randf_range(-190, 190), randf_range(-60, 40))
 			e.global_position = a - Vector2(27, 27)
@@ -617,6 +623,10 @@ func _aprende_despertar() -> void:
 	Sfx.play("fanfare", 0.8)
 	Sfx.play("roar", 1.4, -3.0)
 	_refresh()
+	if not GameData.args.has("qa"):
+		await get_tree().create_timer(1.0).timeout
+		if not is_inside_tree():
+			return
 	# quem estiver ouvindo (o treino do Despertar) assume daqui; sem ninguém, o cartão explica
 	if not despertou.get_connections().is_empty():
 		despertou.emit()
