@@ -633,8 +633,9 @@ func enemy_stats(id: String, n: int) -> Dictionary:
 # ---------- ouro das fases (0.14: mais ouro no caminho, menos itens parados na bolsa) ----------
 
 ## Prêmio da vitória. A primeira vitória vale mais: quem só avança tem de conseguir melhorar.
+## Até a 30 quase nada muda (lá falta palha, não ouro); da 31 em diante o prêmio cresce com o preço das aulas.
 func ouro_fase(n: int, primeira: bool) -> int:
-	return 8 + 2 * n + n * n / 100 + ((18 + 2 * n + 3 * maxi(0, n - 35)) if primeira else 0)
+	return 8 + 2 * n + n * n / 100 + ((16 + n + 5 * maxi(0, n - 30)) if primeira else 0)
 
 
 ## Moedas que um inimigo solta ao cair.
