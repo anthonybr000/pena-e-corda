@@ -607,7 +607,7 @@ func region_of(n: int) -> int:
 ## Vida dos inimigos ao longo da campanha. Na estrada (21 a 35) a curva quase para, porque as peças
 ## só voltam a melhorar em Alcor; depois ela retoma.
 func hp_curve(n: int) -> float:
-	var k := 0.03 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 15) + 0.036 * clampi(n - 35, 0, 15) + 0.0418 * clampi(n - 50, 0, 20) + 0.05 * maxi(0, n - 70)
+	var k := 0.03 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 15) + 0.036 * clampi(n - 35, 0, 15) + 0.0418 * clampi(n - 50, 0, 20) + 0.058 * maxi(0, n - 70)
 	return 1.0 + k
 
 
@@ -616,7 +616,7 @@ func enemy_stats(id: String, n: int) -> Dictionary:
 	e["id"] = id
 	var hp_mult := MEDIUM_HP if MEDIUM_STAGES.has(n) else 1.0
 	e["hp"] = roundf(float(e.hp) * hp_curve(n) * hp_mult)
-	e["atk"] = roundf(float(e.atk) * (1.0 + 0.02 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 30) + 0.005 * maxi(0, n - 50)) * (1.0 if n <= 38 else (0.86 if n <= 50 else (0.82 if n <= 70 else 0.92))))
+	e["atk"] = roundf(float(e.atk) * (1.0 + 0.02 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 30) + 0.005 * maxi(0, n - 50)) * (1.0 if n <= 38 else (0.86 if n <= 50 else (0.77 if n <= 70 else 1.04))))
 	e["hp_cur"] = e.hp
 	# estado da habilidade (por inimigo, zera a cada novo inimigo)
 	e["ab_n"] = 0
