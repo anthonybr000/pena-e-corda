@@ -36,6 +36,10 @@ const RECORTE := {
 	"fim3_meio": [0.0, 1169.3, 1.3333],
 	"fim3_gente": [252.0, 968.0, 1.3333],
 	"fim3_frente": [0.0, 0.0, 1.3333],
+	"caverna1_meio": [0.0, 576.0, 1.3333],
+	"caverna1_frente": [0.0, 1017.3, 1.3333],
+	"caverna2_meio": [0.0, 0.0, 1.3333],
+	"caverna2_frente": [0.0, 0.0, 1.3333],
 }
 
 const TITULOS := [["farol", "O farol apagado"], ["caverna", "A Caverna do Eco"], ["parede", "A parede de Teodor"], ["trono", "O Trono de Gelo"], ["fim100", "Amanhecer no cume"]]
@@ -493,7 +497,7 @@ func _costas(em: Node2D, quem: String, p: Vector2, h: float, tom := Color.WHITE)
 	var raiz := Node2D.new()
 	raiz.position = p
 	em.add_child(raiz)
-	_mancha(raiz, Vector2(0, -2), Vector2(h * 0.42, h * 0.10), 0.5)
+	_mancha(raiz, Vector2(0, -3), Vector2(h * 0.46, h * 0.13), 0.8)
 	var s := Sprite2D.new()
 	s.name = "boneco"
 	s.texture = Art.tex("cine/costas_" + quem)
@@ -501,7 +505,8 @@ func _costas(em: Node2D, quem: String, p: Vector2, h: float, tom := Color.WHITE)
 	s.frame = 1
 	s.centered = false
 	var q := s.texture.get_size() if s.texture else Vector2(300, 100)
-	s.offset = Vector2(-q.x / 6.0, -q.y)
+	# a ponta do arco desce mais que os pés: o pé é que fica no chão
+	s.offset = Vector2(-q.x / 6.0, -q.y * {"arch": 0.945, "bram": 0.95}.get(quem, 0.99))
 	s.scale = Vector2(h, h) / q.y
 	s.modulate = tom
 	raiz.add_child(s)
@@ -776,6 +781,9 @@ func _p_caverna1(_x := 0) -> void:
 	var ceu := _acha("caverna1_fundo")
 	var c := _acha("caverna1_meio")
 	var fr := _acha("caverna1_frente")
+	# o capim da frente nasce abaixo da janela, na sombra
+	fr.get_node("img").position.y += 300.0
+	fr.modulate = Color(0.60, 0.56, 0.62)
 	# o hálito da caverna: um brilho de cristal que vai e vem lá dentro
 	var h := _luz(c, Vector2(-4, 130), 190, Color(0.25, 0.85, 0.95, 0.2), 0.7)
 	_cada.append(func(tt: float, _d: float):
@@ -783,7 +791,7 @@ func _p_caverna1(_x := 0) -> void:
 		ceu.get_node("img").position.x = -LADO.x * 0.5 + 10.0 * sin(tt * 0.2)
 		# o capim da frente deita no vento
 		var im: Sprite2D = fr.get_node("img")
-		im.skew = 0.045 * sin(tt * 1.9) + 0.02 * sin(tt * 4.3 + 1.0))
+		im.skew = 0.030 * sin(tt * 1.9) + 0.014 * sin(tt * 4.3 + 1.0))
 	var a := _costas(c, "arch", Vector2.ZERO, 250.0)
 	_anda(a, Vector2(136, 760), Vector2(24, 420), 0.86, 0.36, 1.25)
 	var l := _costas(c, "lobo", Vector2.ZERO, 176.0)
