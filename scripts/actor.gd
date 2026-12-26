@@ -103,6 +103,12 @@ const HEAD := {
 	"mastim": Vector2(-88, -108), "lobinho": Vector2(-78, -104), "urso": Vector2(-96, -118), "sapo": Vector2(-50, -74),
 	"caranguejo": Vector2(-20, -84), "gaivota": Vector2(-44, -134),
 }
+## Bichos do Ato 2 com corpo próprio: onde fica a cabeça de cada peça (px do desenho).
+const HEAD_PECA := {
+	"cervo": Vector2(-52, -150), "cabra": Vector2(-52, -104), "auroque_branco": Vector2(-80, -104),
+	"morcego": Vector2(-30, -120), "grilo": Vector2(-52, -66), "escorpiao": Vector2(-44, -54),
+}
+const SOMBRA_PECA := {"cervo": 62.0, "cabra": 66.0, "morcego": 40.0, "grilo": 74.0, "escorpiao": 96.0}
 const GENTE := ["batedor", "arqueiro", "armadilheiro", "brutamontes", "nico", "cardo", "guarda", "iris", "goblin", "goblin_rei", "pirata", "sombra", "sombra_alada"]
 ## Quem ataca de longe fica no lugar: a batalha desenha o que voa.
 const LONGE := ["arqueiro", "nico", "armadilheiro"]
@@ -908,7 +914,7 @@ func _olhar(delta: float) -> void:
 	# segue um ponto por um tempo, depois volta para a frente
 	if _look_timer > 0.0:
 		_look_timer -= delta
-		var hp: Vector2 = HEAD.get(look, Vector2(0, -120))
+		var hp := _head()
 		var lp := to_local(_look_pt)
 		var d := lp - Vector2(hp.x * face * big, hp.y * big)
 		d.x *= face
@@ -1155,8 +1161,12 @@ func look_at_point(p: Vector2) -> void:
 	_look_timer = 1.4
 
 
+func _head() -> Vector2:
+	return HEAD_PECA.get(peca, HEAD.get(look, Vector2(0, -120)))
+
+
 func head_point() -> Vector2:
-	var hp: Vector2 = HEAD.get(look, Vector2(0, -120))
+	var hp := _head()
 	return to_global(Vector2(hp.x * face * big, hp.y * big))
 
 
@@ -1288,7 +1298,7 @@ func _draw() -> void:
 	var alvo := look in ALVOS
 	var node_dx := fwd * face * _px * big
 	# sombra no chão: encolhe e clareia com a altura
-	var sw: float = SHADOW_W.get(look, 60.0) * big * absf(squash.x)
+	var sw: float = SOMBRA_PECA.get(peca, SHADOW_W.get(look, 60.0)) * big * absf(squash.x)
 	var fly := 0.55 if _voa() else 1.0
 	var sh := clampf(1.0 - maxf(0.0, _py) / 180.0, 0.35, 1.0) * fly
 	_ar = 1.0 if _voa() else clampf(_py / 26.0, 0.0, 1.0)
@@ -1334,7 +1344,7 @@ const ALTURA := {
 	"arch": 213.0, "oren": 240.0, "coelho": 128.0, "raposa": 134.0, "corvo": 176.0, "javali": 126.0,
 	"javali_rei": 136.0, "lobo": 144.0, "lobo_alfa": 158.0, "filhote": 116.0, "alvo": 235.0, "alvo2": 246.0,
 	"lebre": 138.0, "marmota": 108.0, "texugo": 104.0, "lince": 132.0, "leopardo": 138.0, "dente_frio": 176.0,
-	"gaviao": 168.0, "aguia": 184.0, "abutre": 180.0, "morcego": 150.0, "auroque_branco": 150.0, "cervo": 150.0,
+	"gaviao": 168.0, "aguia": 184.0, "abutre": 180.0, "morcego": 150.0, "auroque_branco": 170.0, "cervo": 140.0,
 	"cabra": 132.0, "aranha_albina": 110.0, "escorpiao": 116.0, "centopeia": 96.0, "moreia": 150.0, "polvo": 140.0,
 	"grilo": 104.0, "salamandra": 92.0,
 }
