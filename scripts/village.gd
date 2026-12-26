@@ -1100,13 +1100,13 @@ func _quest_row(i: int) -> Control:
 	v.add_theme_constant_override("separation", 2)
 	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	row.add_child(v)
-	v.add_child(UiKit.wrap(UiKit.label(str(d["text"]), 20, UiKit.CREAM, 3), 560.0))
+	v.add_child(UiKit.wrap(UiKit.label(str(d["text"]), 20, UiKit.CREAM, 3), 500.0))
 	var rwr := UiKit.hbox(8, false)
 	v.add_child(rwr)
 	for k in d["rew"]:
 		rwr.add_child(Widgets.icon(4 if k == "coins" else 0, 13, "" if k == "coins" else k))
 		rwr.add_child(UiKit.label("%d  " % int(d["rew"][k]), 18, Color("cfe8c0"), 3))
-	var bar = Widgets.bar(Vector2(560, 36), Color("43c159") if d["done"] else Color("3b8cf2"))
+	var bar = Widgets.bar(Vector2(500, 36), Color("43c159") if d["done"] else Color("3b8cf2"))
 	bar.max_v = float(d["goal"])
 	bar.set_value(float(d["prog"]), true)
 	v.add_child(bar)

@@ -120,6 +120,8 @@ func _ready() -> void:
 	pula.position = Vector2(636, Lay.h() - Lay.bottom() - 92)
 	pula.pressed.connect(_acaba)
 	root.add_child(pula)
+	pula.resized.connect(func(): pula.position.x = 866.0 - pula.size.x)      # textos longos crescem para a esquerda
+	pula.position.x = 866.0 - maxf(pula.size.x, pula.get_combined_minimum_size().x)
 	Sfx.play_music("calm")
 	if modo == "despertar":
 		_roteiro_despertar()

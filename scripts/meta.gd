@@ -562,7 +562,7 @@ static func claim_quest(i: int) -> Dictionary:
 
 ## Trocar um pedido que não interessa custa moedas (cresce com a campanha).
 static func quest_troca_custo() -> int:
-	return 40 + 2 * GameData.unlocked
+	return 15 + 5 * (GameData.unlocked / 10)
 
 
 static func quest_troca(i: int) -> bool:
