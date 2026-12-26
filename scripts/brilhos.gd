@@ -64,8 +64,8 @@ func quadrado(c: Vector2, kind: int) -> void:
 		m *= 1.0 + 0.07 * bate
 		var a := _sai(k) * (0.35 + 0.65 * desce)
 		ci.quad("casa", c, 0.0, m * 0.92, m * 0.92, Color(cor.lightened(0.25), -0.55 * a * (1.0 - k)))
-		ci.quad("selo", c, 0.0, m, m, Color(cor.lightened(0.55), a))
-		ci.quad("selo", c, 0.0, m * 1.02, m * 1.02, Color(cor.lightened(0.2), -0.8 * a)))
+		ci.quad("selo", c, 0.0, m, m, Color(cor.lightened(0.28), a))
+		ci.quad("selo", c, 0.0, m * 1.02, m * 1.02, Color(cor, -0.5 * a * (1.0 - k))))
 	# o que falta vem no instante da batida
 	_depois(0.07, func():
 		for q in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
@@ -107,12 +107,7 @@ func _no_conjunto(forma: String, kind: int, c: Vector2, n: int, combo: int) -> v
 				fx.solta("risco", c, Vector2.ZERO, 0.32, cel * 1.5, cor.lightened(0.5), {"rot": a, "soma": true, "t0": 0.2, "pico": 0.35, "t1": 1.2, "giro": 2.4, "some": 0.7, "t": -0.12})
 			Sfx.play("whoosh", 1.7, -12.0)
 		"L":
-			# o canto acende e a batida corre pelos dois braços
-			_depois(0.18, func():
-				fx.ring(c, Color(1, 0.78, 0.4), cel * 2.1, 16, 0.4)
-				fx.dust(c, 4, cel * 0.8, cel * 0.4, 0.5, Color(1, 0.86, 0.66, 0.5), 40)
-				b.board._empurra(_casa(c), 2, cel * 0.10))
-			Sfx.play("drum", 1.1, -5.0)
+			Sfx.play("drum", 1.1, -5.0)      # o resto da cena é o nascimento da Explosiva (board._birth_special)
 		"5":
 			# espiral com as cinco cores do jogo entrando na peça que nasce
 			var fases := [Color("ff5a5a"), Color("ffc247"), Color("5fdc6a"), Color("4aa8ff"), Color("b06bff")]
@@ -122,11 +117,9 @@ func _no_conjunto(forma: String, kind: int, c: Vector2, n: int, combo: int) -> v
 					var r := cel * 2.3 * (1.0 - k) * (1.0 - k) + cel * 0.2
 					var p := c + Vector2.from_angle(a) * r
 					var cc: Color = fases[i % 5]
-					ci.quad("nucleo", p, 0.0, 30.0, 30.0, Color(cc, -0.9 * minf(1.0, k * 6.0)))
-					ci.quad("faisca", p, a + PI * 0.5 + 0.5, 34.0, 9.0, Color(cc.lightened(0.4), -minf(1.0, k * 6.0))))
-			_depois(0.24, func():
-				fx.ring(c, Color(1, 0.96, 0.8), cel * 2.8, 18, 0.45)
-				b.board._empurra(_casa(c), 3, cel * 0.12))
+					var luz := minf(1.0, k * 6.0) * minf(1.0, (1.0 - k) * 3.0)
+					ci.quad("nucleo", p, 0.0, 48.0, 48.0, Color(cc, -0.9 * luz))
+					ci.quad("faisca", p, a + PI * 0.5 + 0.5, 44.0, 11.0, Color(cc.lightened(0.4), -luz)))
 			Sfx.play("chime", 1.5, -7.0)
 		"cor":
 			pass
@@ -229,9 +222,9 @@ func escudo_lobo(p: Vector2) -> void:
 		var entra := smoothstep(0.62, 1.0, k)
 		var m := 142.0 * e * s * (1.0 - 0.35 * entra)
 		var a := 1.0 - entra
-		ci.quad("nucleo", p, 0.0, m * 1.9, m * 1.9, Color(0.30, 0.66, 1.0, -0.6 * a))
-		ci.quad("lobo", p, 0.0, m * 1.05, m * 1.05, Color(0.30, 0.62, 1.0, -0.9 * a))
-		ci.quad("lobo", p, 0.0, m, m, Color(0.92, 0.98, 1.0, 0.92 * a)))
+		ci.quad("nucleo", p, 0.0, m * 2.0, m * 2.0, Color(0.16, 0.40, 0.95, -0.55 * a))
+		ci.quad("lobo", p + Vector2(0, 5) * s, 0.0, m * 1.03, m * 1.03, Color(0.05, 0.12, 0.34, 0.85 * a))
+		ci.quad("lobo", p, 0.0, m, m, Color(0.66, 0.88, 1.0, 0.94 * a)))
 	_depois(0.10, func():
 		fx.ring(p, Color("9be3ff"), 200 * s, 16, 0.42)
 		fx.sparks(p, Color("cfeeff"), 12, 620, 0.35)
@@ -286,8 +279,11 @@ func _cha(p: Vector2, s: float) -> void:
 					continue
 				var a := u * 8.5 + TAU * i / 3.0
 				var q := p + Vector2(cos(a) * 84.0, 112.0 - 235.0 * u + sin(a) * 17.0) * s
-				var r := (19.0 - 1.5 * j) * s
-				ci.quad("nucleo", q, 0.0, r * 1.7, r * 1.7, Color(0.45, 1.0, 0.55, -0.85 * sin(u * PI) * _sai(k))))
+				var r := (46.0 - 4.0 * j) * s
+				var luz := sin(u * PI) * _sai(k) * (1.0 if sin(a) > -0.2 else 0.5)
+				ci.quad("nucleo", q, 0.0, r, r, Color(0.40, 1.0, 0.50, -0.95 * luz))
+				if j == 0:
+					ci.quad("folha%d" % (i % 2 + 1), q, a + 1.2, 25.0 * s, 25.0 * s, Color(0.62, 1.0, 0.55, minf(1.0, luz * 2.0))))
 	for i in 3:
 		_depois(0.10 + 0.13 * i, func():
 			fx.feathers(p + Vector2(randf_range(-40, 40), -70 + 40 * i) * s, Color("8fe08a"), 3, 230, 11, 1.1, "folha")
@@ -329,7 +325,7 @@ func _isca(p: Vector2, s: float) -> void:
 		fx.dust(chao, 4, 60, 26, 0.6, Color(0.95, 0.88, 0.72, 0.6), 40)
 		Sfx.play("land", 1.3, -4.0)
 		for i in 3:
-			fx.ring(chao, Color("ffb7c8"), (110 + 45 * i) * s, 10, 0.5 + 0.1 * i, 16.0, 0.32), 0, 13.0, -150.0)
+			fx.ring(chao, Color("ffb7c8"), (80 + 32 * i) * s, 10, 0.5 + 0.1 * i, 16.0, 0.32), 0, 13.0, -150.0)
 	_fig(1.25, func(ci: Node2D, k: float, t: float):
 		var a := minf(1.0, k * 7.0) * _sai(k)
 		for i in 5:

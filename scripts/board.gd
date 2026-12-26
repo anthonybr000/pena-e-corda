@@ -187,37 +187,65 @@ func _marca(c: Vector2, r: float, col: Color, w: int) -> void:
 	overlay.draw_style_box(sb, Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0))
 
 
-## Aura de combo: moldura que brilha mais e muda de cor conforme a cascata cresce,
-## com um selo "COMBO xN" que pulsa a cada onda.
+## Aura de combo: faíscas correm em volta da moldura (mais e mais depressa a cada cascata) e o número
+## cresce no canto, batendo a cada onda.
 func _draw_combo_aura() -> void:
 	if _aura < 0.02:
 		return
 	var sz := board_size()
-	var col: Color = COMBO_COLS[mini(_aura_combo, COMBO_COLS.size() - 1)]
-	var pulse := 0.5 + 0.5 * sin(_time * (8.0 + _aura_combo))
-	var rect := Rect2(Vector2(-14, -14), sz + Vector2(28, 28))
-	for i in 3:
-		var g := 3.0 + i * 6.0 + pulse * 3.0 * _aura
-		var r := rect.grow(g)
-		overlay.draw_rect(r, Color(col, (0.42 - i * 0.12) * _aura), false, 5.0 - i, true)
-	if _aura_combo >= 2:
+	var n := _aura_combo
+	var col: Color = COMBO_COLS[mini(n, COMBO_COLS.size() - 1)]
+	var pulse := 0.5 + 0.5 * sin(_time * (8.0 + n))
+	var rect := Rect2(Vector2(-12, -12), sz + Vector2(24, 24))
+	var esp := 5.0 + 1.4 * mini(n, 7) + 3.0 * pulse
+	overlay.draw_rect(rect.grow(esp * 0.5), Color(col, 0.20 * _aura), false, esp * 2.6)
+	overlay.draw_rect(rect.grow(esp * 0.3), Color(col, 0.55 * _aura), false, esp)
+	overlay.draw_rect(rect, Color(1, 1, 1, 0.55 * _aura), false, 2.0)
+	var at := Art.tex("fx_atlas")
+	var volta := 2.0 * (rect.size.x + rect.size.y)
+	var qtd := mini(2 + n, 9)
+	for i in qtd:
+		var u := fposmod(_time * (0.22 + 0.05 * mini(n, 8)) + float(i) / qtd, 1.0) * volta
+		var p := _na_moldura(rect, u)
+		var d := (p - _na_moldura(rect, u - 6.0)).angle()
+		var c1 := 34.0 + 9.0 * mini(n, 7)
+		overlay.draw_set_transform(p, d, Vector2.ONE)
+		overlay.draw_texture_rect_region(at, Rect2(-c1 * 1.7, -c1 * 0.30, c1 * 2.0, c1 * 0.60), Rect2(768, 256, 128, 32), Color(col.lightened(0.35), _aura))
+		overlay.draw_texture_rect_region(at, Rect2(-c1 * 0.4, -c1 * 0.4, c1 * 0.8, c1 * 0.8), Rect2(896, 0, 128, 128), Color(1, 1, 0.94, _aura))
+	overlay.draw_set_transform(Vector2.ZERO)
+	if n >= 2:
 		if _font == null:
 			_font = UiKit.bold_font()
-		var txt := tr("COMBO x%d") % _aura_combo
-		var fs := 26 + mini(_aura_combo, 8) * 2
+		var txt := tr("COMBO x%d") % n
+		var fs := 28 + mini(n, 8) * 5
 		var w := _font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
-		var s := 1.0 + 0.45 * _aura_pop
-		var c := Vector2(sz.x - w * 0.5 - 8, -30)
-		overlay.draw_set_transform(c, -0.06, Vector2(s, s))
-		var box := Rect2(Vector2(-w * 0.5 - 14, -fs * 0.7), Vector2(w + 28, fs * 1.3))
-		var sb := StyleBoxFlat.new()
-		sb.bg_color = Color(0.08, 0.05, 0.03, 0.85 * _aura)
-		sb.border_color = Color(col, _aura)
-		sb.set_border_width_all(3)
-		sb.set_corner_radius_all(int(fs * 0.6))
-		overlay.draw_style_box(sb, box)
-		overlay.draw_string(_font, Vector2(-w * 0.5, fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col, _aura))
+		var s := 1.0 + 0.55 * _aura_pop
+		var c := Vector2(sz.x + 6.0 - (w * 0.5 + 34.0) * s, -fs * 0.55 * s - 8.0)
+		var al := minf(1.0, _aura * 2.6)
+		overlay.draw_set_transform(c, -0.05 - 0.03 * _aura_pop, Vector2(s, s))
+		# faixa inclinada com pontas de flecha
+		var h := fs * 0.66
+		var fita := PackedVector2Array([Vector2(-w * 0.5 - 30, -h), Vector2(w * 0.5 + 10, -h), Vector2(w * 0.5 + 34, 0), Vector2(w * 0.5 + 10, h), Vector2(-w * 0.5 - 30, h), Vector2(-w * 0.5 - 12, 0)])
+		overlay.draw_colored_polygon(fita, Color(0.09, 0.05, 0.10, 0.90 * al))
+		fita.append(fita[0])
+		overlay.draw_polyline(fita, Color(col, al), 4.0, true)
+		overlay.draw_string_outline(_font, Vector2(-w * 0.5, fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, 8, Color(0.13, 0.06, 0.08, al))
+		overlay.draw_string(_font, Vector2(-w * 0.5, fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(col.lerp(Color.WHITE, _aura_pop), al))
 		overlay.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## Ponto a u pixels do começo da moldura, no sentido do relógio.
+func _na_moldura(r: Rect2, u: float) -> Vector2:
+	u = fposmod(u, 2.0 * (r.size.x + r.size.y))
+	if u < r.size.x:
+		return r.position + Vector2(u, 0)
+	u -= r.size.x
+	if u < r.size.y:
+		return r.position + Vector2(r.size.x, u)
+	u -= r.size.y
+	if u < r.size.x:
+		return r.end - Vector2(u, 0)
+	return Vector2(r.position.x, r.end.y - (u - r.size.x))
 
 
 func _process(delta: float) -> void:
@@ -1419,9 +1447,32 @@ func _birth_special(p: Node2D, sp: int) -> void:
 	p.anim.parallel().tween_property(p, "z_index", 0, 0.3)
 	var pos := fx.to_local(p.global_position)
 	var col: Color = _kcol(p.kind)
-	fx.ring(pos, col.lightened(0.45), cell * 1.25, 9.0, 0.36)
+	fx.solta("casa", pos, Vector2.ZERO, 0.45, cell * 0.62, col.lightened(0.35), {"soma": true, "t0": 0.7, "pico": 0.18, "t1": 1.35, "some": 0.75})
 	fx.sparkles(pos, Color(1, 0.95, 0.7), 8, cell * 0.6)
 	fx.sparks(pos, col.lightened(0.5), 9, 620, 0.28)
+	match sp:
+		SP_LINE_H, SP_LINE_V:
+			# o risco mostra para que lado ela vai atirar
+			var ang := 0.0 if sp == SP_LINE_H else PI * 0.5
+			var d := Vector2.from_angle(ang)
+			fx.solta("risco", pos, Vector2.ZERO, 0.42, cell * 2.0, col.lightened(0.55), {"rot": ang, "soma": true, "t0": 0.15, "pico": 0.35, "t1": 1.15, "some": 0.7})
+			for q in [-1.0, 1.0]:
+				fx.solta("faisca", pos + d * q * cell * 0.4, d * q * 760.0, 0.3, 40.0, Color(1, 0.98, 0.88), {"rot": ang + (PI if q < 0.0 else 0.0), "soma": true, "arr": 4.0, "some": 0.6})
+			_empurra(p.cell, 1, cell * 0.08)
+		SP_BOMB:
+			# brasa que pulsa: o anel abre e volta, a vizinhança salta
+			fx.ring(pos, Color(1, 0.78, 0.4), cell * 1.7, 14.0, 0.4)
+			fx.ring(pos, Color(1, 0.55, 0.2), cell * 0.95, 9.0, 0.3, cell * 1.8)
+			fx.dust(pos, 4, cell * 0.8, cell * 0.36, 0.5, Color(1, 0.86, 0.66, 0.5), 40)
+			_empurra(p.cell, 2, cell * 0.11)
+			Sfx.play("thud", 0.9, -5.0)
+		SP_COLOR:
+			fx.ring(pos, Color(1, 0.96, 0.8), cell * 2.6, 18.0, 0.45)
+			for i in 10:
+				var a := TAU * i / 10.0
+				fx.solta("risco", pos + Vector2.from_angle(a) * cell * 0.7, Vector2.from_angle(a) * 420.0, 0.42, cell * 0.6, Color.from_hsv(i / 10.0, 0.5, 1.0), {"rot": a, "soma": true, "arr": 4.0, "some": 0.7})
+			_empurra(p.cell, 3, cell * 0.13)
+			Sfx.play("chime", 1.2, -4.0)
 	Sfx.play("special", 1.0 if sp != SP_BOMB else 0.8)
 
 
@@ -1433,6 +1484,10 @@ func _pop_fx(c: Vector2i, col: Color) -> void:
 			emp = Vector2(c - o).normalized() * 420.0
 			break
 	fx.quebra(wpos(c), col, emp, clampf(0.75 + 0.22 * _parts, 0.9, 1.35))
+	# a casa fica acesa um instante na cor da peça; a primeira do conjunto empurra as vizinhas (mais a cada cascata)
+	fx.solta("casa", wpos(c), Vector2.ZERO, 0.34 + 0.03 * mini(combo, 6), cell * 0.56, col.darkened(0.12), {"soma": true, "t0": 1.12, "pico": 0.12, "t1": 0.92, "some": 0.8})
+	if _pop_seq == 0:
+		_empurra(c, 1 + mini(combo / 2, 3), cell * (0.035 + 0.018 * mini(combo, 6)))
 	_pop_seq += 1
 	Sfx.pop(_pop_seq)
 
@@ -1488,6 +1543,8 @@ func _fire_fx(f: Dictionary) -> void:
 			# quem limpa a linha são duas flechas rasgando o tabuleiro
 			fx.lance(pos, a, b, col.lightened(0.25), cell * 1.15, 0.42)
 			_arrow_sweep(pos, a, b)
+			_acende_casas(_area(sp, c), c, col, 0.022)
+			fx.glow_flash(pos, col.lightened(0.45), cell * 1.5, 0.2)
 			var dir := (b - a).normalized()
 			fx.sparks(a, Color(1, 0.95, 0.8), 7, 620, 0.3, -dir, 0.5)
 			fx.sparks(b, Color(1, 0.95, 0.8), 7, 620, 0.3, dir, 0.5)
@@ -1501,7 +1558,11 @@ func _fire_fx(f: Dictionary) -> void:
 			fx.dust(pos, 9 * k, cell * 1.0, cell * 0.62, 0.75, Color(0.55, 0.40, 0.36, 0.8), 90)
 			fx.sparks(pos, Color(1, 0.7, 0.3), 22, 1250, 0.4)
 			fx.shards(pos, Color("ffd36a"), 9, 760, 14, 0.7)
-			_empurra(c, 3, cell * 0.16)
+			_acende_casas(_area(sp, c), c, Color(1, 0.62, 0.25), 0.03)
+			for i in fx._n(8.0):
+				var a: float = TAU * i / 8.0 + randf_range(-0.2, 0.2)
+				fx.solta("chama%d" % (i % 4 + 1), pos + Vector2.from_angle(a) * cell * 0.45, Vector2.from_angle(a) * cell * 5.5, 0.34, cell * 0.66, Color.WHITE, {"rot": a + PI * 0.5, "t0": 0.4, "pico": 0.25, "arr": 6.0, "some": 0.6})
+			_empurra(c, 3, cell * 0.18)
 			Sfx.play("bomb")
 			Sfx.impact(0.7, 1.0, 0.0)
 			juice.emit("bomb", 1, pos, Vector2.ZERO)
@@ -1510,6 +1571,7 @@ func _fire_fx(f: Dictionary) -> void:
 			fx.lance(pos, top, bottom, col.lightened(0.25), cell * 1.4, 0.5)
 			_arrow_sweep(pos, left, right)
 			_arrow_sweep(pos, top, bottom)
+			_acende_casas(_area(sp, c), c, col, 0.022)
 			fx.glow_flash(pos, Color(1, 0.95, 0.8), cell * 2.2, 0.28)
 			fx.sparks(pos, Color(1, 1, 0.85), 24, 1200, 0.4)
 			_empurra(c, 2, cell * 0.12)
@@ -1552,6 +1614,13 @@ func _fire_fx(f: Dictionary) -> void:
 			Sfx.play("bighit", 0.8)
 			Sfx.impact(1.0, 0.75, 0.0)
 			juice.emit("mega", 1, pos, Vector2.ZERO)
+
+
+## Mostra o alcance de uma especial: cada casa atingida acende, da mais perto para a mais longe.
+func _acende_casas(casas: Array, o: Vector2i, col: Color, passo: float) -> void:
+	for a in casas:
+		if _valid(a):
+			fx.solta("casa", wpos(a), Vector2.ZERO, 0.36, cell * 0.58, col.darkened(0.45), {"soma": true, "t": -passo * _dist(o, a), "t0": 1.2, "pico": 0.15, "t1": 0.95, "some": 0.75})
 
 
 func _arrow_sweep(from: Vector2, a: Vector2, b: Vector2) -> void:
