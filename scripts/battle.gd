@@ -2306,6 +2306,8 @@ func _sombra_desfaz() -> void:
 		tw.tween_property(enemy_node, "modulate", Color(1, 1, 1, 0.0), 1.8)
 	Sfx.play("whoosh", 0.5, -2.0)
 	await get_tree().create_timer(1.6).timeout
+	if not GameData.seen_story.has("w100") and not GameData.seen_story.has("z100"):
+		await main.show_story("z100")
 	if not GameData.seen_story.has("cine_fim100") and not GameData.args.has("qa"):
 		await main.toca_cine("fim100")
 	if not GameData.seen_story.has("w100"):

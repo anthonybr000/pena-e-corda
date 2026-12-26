@@ -1339,7 +1339,7 @@ func _test_013() -> void:
 	await _wait_screen(Battle, 8.0)
 	await _espera(func(): return main.current.intro_done)
 	b = main.current
-	for k in ["x100", "y100", "w100", "m100"]:
+	for k in ["x100", "y100", "z100", "w100", "m100"]:
 		GameData.seen_story[k] = true
 	b._despertar = true
 	b.enemy.hp_cur = 1.0
@@ -1375,7 +1375,7 @@ func _test_014() -> void:
 		main._state_010(100)
 		GameData.stars.erase("100")
 		GameData.pet = 5
-		for k in ["x100", "y100", "w100", "m100"]:
+		for k in ["x100", "y100", "z100", "w100", "m100"]:
 			GameData.seen_story[k] = true
 		var b = await _luta(100)
 		if caso == "na contagem":

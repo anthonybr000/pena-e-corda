@@ -339,9 +339,12 @@ const STORY := {
 		["Bram", "Arch... corda tensa... mão calma...", "dor"],
 		["Arch", "TIO!", "dor"],
 	],
-	"w100": [
+	# a voz vem enquanto a Sombra se desfaz, antes da cinemática do amanhecer
+	"z100": [
 		["A Sombra", "Você cresceu, Arch...", "triste"],
 		["Arch", "Essa voz... Pai?", "surpreso"],
+	],
+	"w100": [
 		["Narrador", "A Sombra se desfez em neve. O vento voltou a soprar, morno, pela primeira vez em doze anos."],
 		["Narrador", "Em Alcor, uma pena cinzenta foi posta sobre a capa de Bram. E outra, nova, foi presa no capuz de Arch."],
 		["Mestre Oren", "Pena se ganha, não se pede. Você ganhou a sua, Vigia.", "feliz"],
