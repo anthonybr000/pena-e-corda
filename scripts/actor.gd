@@ -1345,8 +1345,8 @@ const ALTURA := {
 	"javali_rei": 136.0, "lobo": 144.0, "lobo_alfa": 158.0, "filhote": 116.0, "alvo": 235.0, "alvo2": 246.0,
 	"lebre": 138.0, "marmota": 108.0, "texugo": 104.0, "lince": 132.0, "leopardo": 138.0, "dente_frio": 176.0,
 	"gaviao": 168.0, "aguia": 184.0, "abutre": 180.0, "morcego": 150.0, "auroque_branco": 170.0, "cervo": 140.0,
-	"cabra": 132.0, "aranha_albina": 110.0, "escorpiao": 116.0, "centopeia": 96.0, "moreia": 150.0, "polvo": 140.0,
-	"grilo": 104.0, "salamandra": 92.0,
+	"cabra": 132.0, "aranha_albina": 110.0, "escorpiao": 138.0, "centopeia": 96.0, "moreia": 150.0, "polvo": 140.0,
+	"grilo": 122.0, "salamandra": 92.0,
 }
 const K_PADRAO := 0.395     # px do desenho por px do quadro mestre nos personagens sem altura própria
 
@@ -1730,8 +1730,9 @@ func _osso_coelho() -> void:
 			r.perna(q[0], q[1], r.sola[q[1]] + _leg_swing(0.0) / _k * 0.6, 0.0)
 		else:
 			# no ar as pernas traseiras esticam para trás
-			r.gira(q[0], -0.75 * salto + float(q[2]))
-			r.gira(q[1], -0.55 * salto)
+			var grilo := r.tem("antena_f")          # o grilo estica a perna inteira, o coelho recolhe
+			r.gira(q[0], (0.32 if grilo else -0.75) * salto + float(q[2]))
+			r.gira(q[1], (-1.0 if grilo else -0.55) * salto)
 	for q in [["pata_d_t", PI + 0.5], ["pata_d_f", PI]]:
 		if not r.tem(q[0]):
 			continue
@@ -1745,6 +1746,12 @@ func _osso_coelho() -> void:
 	_gira_cadeia(["orelha_f1", "orelha_f2"], _c1)
 	_gira_cadeia(["orelha_t1", "orelha_t2"], _c2)
 	_gira_cadeia(["rabo"], _c3)
+	if r.tem("antena_f"):
+		# antenas do grilo: tateiam o ar sem parar e deitam para trás na ameaça e na corrida
+		var tato := 0.10 * sin(t * 2.3) + 0.05 * sin(t * 5.1)
+		var deita: float = 0.35 * ten + 0.30 * clampf(_corre, 0.0, 1.0) + 0.3 * a_hurt - _crina1.y * 0.012
+		r.gira("antena_f", tato + deita)
+		r.gira("antena_t", 0.10 * sin(t * 1.9 + 1.4) + 0.05 * sin(t * 4.7) + deita * 0.85)
 	_cara(ten)
 
 
@@ -1836,8 +1843,8 @@ func _osso_corvo() -> void:
 		r.estica(q[0] + "1", Vector2(1, 1) * (1.0 - 0.07 * (1.0 - absf(f)) * bate))
 	r.gira("cauda", clampf(_crina1.y * 0.018, -0.35, 0.35) + 0.07 * fl * bate - 0.12 * _gk)
 	r.gira("pes", clampf(_crina2.y * 0.03, -0.6, 0.6) + 0.08 * sin(t * 2.1) + 0.5 * _asa_fecha)
-	if not _moeda:
-		r.some("pes")
+	if not _moeda and r.util.has("moeda"):
+		r.some("pes")          # a moeda vai junto nos pés do corvo
 	r.gira("cabeca", _cab.y + 0.12 * a_hurt + (0.25 * _gk if _g != 2 else -0.2 * _gk) + 0.25 * _asa_fecha - _inc * 0.35 * _fwd())
 	_vira_cabeca()
 	var grasna := _gk * absf(sin(_gt * 9.0)) if _g == 0 and _gt >= 0.0 else 0.0
@@ -1956,7 +1963,25 @@ func _osso_caranguejo() -> void:
 	r.gira("garra_f", 0.5 * ten + 0.25 * bate - 0.55 * a_jaw * (1.0 - ten) + 0.05 * sin(t * 1.4) + 0.4 * (_gk if _g == 0 else 0.0))
 	r.gira("garra_t", 0.4 * ten - 0.25 * bate - 0.4 * a_jaw * (1.0 - ten) - 0.05 * sin(t * 1.2) + 0.4 * (_gk if _g == 1 else 0.0))
 	r.gira("cabeca", _cab.y * 0.6 + 0.06 * sin(t * 2.1))
+	if r.tem("ferrao"):
+		_cauda_escorpiao(ten)
 	_cara(ten)
+
+
+## Cauda do escorpião: balança em onda; arma para trás na ameaça e chicoteia por cima no golpe.
+func _cauda_escorpiao(ten: float) -> void:
+	var r := _rig
+	var lead := attack_lead()
+	var bote := 0.0
+	if _atk >= 0.0:
+		var ida := smoothstep(lead - 0.16, lead, _atk)
+		var fim := smoothstep(lead + 0.12, lead + 0.45, _atk)
+		bote = ida * (1.0 - fim)
+	var arma_k := ten * (1.0 - bote)
+	for i in 4:
+		var onda: float = 0.045 * sin(t * 1.7 - i * 0.7)
+		r.gira("cauda%d" % (i + 1), onda + 0.10 * arma_k - 0.30 * bote - _crina1.y * 0.006 + 0.10 * a_hurt)
+	r.gira("ferrao", 0.10 * sin(t * 1.7 - 3.0) + 0.28 * arma_k - 0.10 * bote)
 
 
 # ---------------- filhote e Oren ----------------
