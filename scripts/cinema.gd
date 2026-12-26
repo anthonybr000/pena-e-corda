@@ -36,6 +36,11 @@ const RECORTE := {
 	"fim3_meio": [0.0, 1169.3, 1.3333],
 	"fim3_gente": [252.0, 968.0, 1.3333],
 	"fim3_frente": [0.0, 0.0, 1.3333],
+	"parede_frente": [188.0, 1398.7, 1.3333],
+	"caverna1_meio": [0.0, 576.0, 1.3333],
+	"caverna1_frente": [0.0, 1017.3, 1.3333],
+	"caverna2_meio": [0.0, 0.0, 1.3333],
+	"caverna2_frente": [0.0, 0.0, 1.3333],
 }
 
 const TITULOS := [["farol", "O farol apagado"], ["caverna", "A Caverna do Eco"], ["parede", "A parede de Teodor"], ["trono", "O Trono de Gelo"], ["fim100", "Amanhecer no cume"]]
@@ -52,9 +57,9 @@ const CENAS := {
 		{"c": [["caverna2_fundo", 0.1], ["caverna2_meio", 0.55], ["caverna2_frente", 1.0]], "cam": [[-10, -170, 1.12], [8, 110, 1.0]], "dur": 7.6, "txt": "A Caverna do Eco. Em algum lugar lá embaixo, Teodor guarda o sol.", "faz": "caverna2", "som": [[0.6, "note4", 0.5, -14.0], [1.9, "note2", 0.5, -16.0], [3.4, "chime", 0.45, -14.0], [5.2, "drum", 0.45, -9.0]]},
 	],
 	"parede": [
-		{"c": [["parede_fundo", 0.1], ["parede_frente", 0.9]], "cam": [[0, 110, 1.0], [0, -40, 1.06]], "dur": 7.2, "txt": "Brasa. Gelo. Cristal.", "faz": "parede1", "som": [[0.2, "whoosh", 0.4, -14.0]]},
-		{"c": [["parede_fundo", 0.1]], "cam": [[-30, -40, 1.22], [30, -60, 1.28]], "dur": 6.2, "txt": "Cada flecha deixa uma marca.", "faz": "parede2", "som": []},
-		{"c": [["parede_fundo", 0.1]], "cam": [[0, -10, 1.30], [0, -40, 1.10]], "dur": 7.6, "txt": "O tiro mais forte cobra todas de uma vez.", "faz": "parede3", "som": []},
+		{"c": [["parede_fundo", 0.1], ["parede_frente", 0.9]], "cam": [[0, 150, 1.0], [0, 60, 1.06]], "dur": 7.2, "txt": "Brasa. Gelo. Cristal.", "faz": "parede1", "som": [[0.2, "whoosh", 0.4, -14.0]]},
+		{"c": [["parede_fundo", 0.1]], "cam": [[-26, 0, 1.10], [30, -20, 1.24]], "dur": 6.2, "txt": "Cada flecha deixa uma marca.", "faz": "parede2", "som": []},
+		{"c": [["parede_fundo", 0.1]], "cam": [[0, 10, 1.12], [0, -20, 1.0]], "dur": 7.6, "txt": "O tiro mais forte cobra todas de uma vez.", "faz": "parede3", "som": []},
 	],
 	"trono": [
 		{"c": [["trono1_fundo", 0.0], ["trono1_meio", 0.45], ["trono1_frente", 1.0]], "cam": [[20, 190, 1.0], [-6, -90, 1.14]], "dur": 6.4, "txt": "Doze anos depois, um Vigia volta ao cume.", "faz": "trono1", "som": [[0.1, "whoosh", 0.35, -8.0], [1.8, "whoosh", 0.3, -9.0], [2.4, "drum", 0.5, -10.0], [3.6, "whoosh", 0.4, -10.0], [4.4, "drum", 0.5, -8.0]]},
@@ -493,7 +498,7 @@ func _costas(em: Node2D, quem: String, p: Vector2, h: float, tom := Color.WHITE)
 	var raiz := Node2D.new()
 	raiz.position = p
 	em.add_child(raiz)
-	_mancha(raiz, Vector2(0, -2), Vector2(h * 0.42, h * 0.10), 0.5)
+	_mancha(raiz, Vector2(0, -3), Vector2(h * 0.46, h * 0.13), 0.8)
 	var s := Sprite2D.new()
 	s.name = "boneco"
 	s.texture = Art.tex("cine/costas_" + quem)
@@ -501,7 +506,8 @@ func _costas(em: Node2D, quem: String, p: Vector2, h: float, tom := Color.WHITE)
 	s.frame = 1
 	s.centered = false
 	var q := s.texture.get_size() if s.texture else Vector2(300, 100)
-	s.offset = Vector2(-q.x / 6.0, -q.y)
+	# a ponta do arco desce mais que os pés: o pé é que fica no chão
+	s.offset = Vector2(-q.x / 6.0, -q.y * {"arch": 0.945, "bram": 0.95}.get(quem, 0.99))
 	s.scale = Vector2(h, h) / q.y
 	s.modulate = tom
 	raiz.add_child(s)
@@ -776,6 +782,9 @@ func _p_caverna1(_x := 0) -> void:
 	var ceu := _acha("caverna1_fundo")
 	var c := _acha("caverna1_meio")
 	var fr := _acha("caverna1_frente")
+	# o capim da frente nasce abaixo da janela, na sombra
+	fr.get_node("img").position.y += 300.0
+	fr.modulate = Color(0.60, 0.56, 0.62)
 	# o hálito da caverna: um brilho de cristal que vai e vem lá dentro
 	var h := _luz(c, Vector2(-4, 130), 190, Color(0.25, 0.85, 0.95, 0.2), 0.7)
 	_cada.append(func(tt: float, _d: float):
@@ -783,7 +792,7 @@ func _p_caverna1(_x := 0) -> void:
 		ceu.get_node("img").position.x = -LADO.x * 0.5 + 10.0 * sin(tt * 0.2)
 		# o capim da frente deita no vento
 		var im: Sprite2D = fr.get_node("img")
-		im.skew = 0.045 * sin(tt * 1.9) + 0.02 * sin(tt * 4.3 + 1.0))
+		im.skew = 0.030 * sin(tt * 1.9) + 0.014 * sin(tt * 4.3 + 1.0))
 	var a := _costas(c, "arch", Vector2.ZERO, 250.0)
 	_anda(a, Vector2(136, 760), Vector2(24, 420), 0.86, 0.36, 1.25)
 	var l := _costas(c, "lobo", Vector2.ZERO, 176.0)
@@ -960,18 +969,18 @@ func _parede_base() -> Node2D:
 ## 1) três desenhos acendem, um a um.
 func _p_parede1(_x := 0) -> void:
 	var c := _parede_base()
-	var linhas := [[-520.0, BRASA, _d_brasa(Vector2(-10, -520), 1.0), "charge", 0.9], [-300.0, GELO, _d_gelo(Vector2(-10, -300), 1.0), "ice", 1.0], [-80.0, FAISCA, _d_cristal(Vector2(-10, -80), 1.0), "zap", 1.0]]
+	var linhas := [[-370.0, BRASA, _d_brasa(Vector2(-10, -370), 1.35), "charge", 0.9], [-110.0, GELO, _d_gelo(Vector2(-10, -110), 1.35), "ice", 1.0], [150.0, FAISCA, _d_cristal(Vector2(-10, 150), 1.35), "zap", 1.0]]
 	for i in 3:
 		var y: float = linhas[i][0]
 		var cor: Color = linhas[i][1]
 		var t0 := 0.9 + 1.55 * i
-		var fl := _risca(c, _d_flecha(Vector2(-218, y), 170), cor)
+		var fl := _risca(c, _d_flecha(Vector2(-236, y), 180), cor)
 		var de := _risca(c, linhas[i][2], cor)
-		var fl2 := _risca(c, _d_flecha(Vector2(206, y), 190), cor)
+		var fl2 := _risca(c, _d_flecha(Vector2(224, y), 200), cor)
 		fl.k = 1.0
 		de.k = 1.0
 		fl2.k = 1.0
-		var lz := _luz(c, Vector2(-10, y), 330, Color(cor, 0.0), 0.62)
+		var lz := _luz(c, Vector2(-10, y), 400, Color(cor, 0.0), 0.66)
 		var ouviu := {"ok": false}
 		_cada.append(func(tt: float, _d: float):
 			if tt > t0 + 0.35 and not ouviu.ok:
@@ -994,24 +1003,24 @@ func _p_parede1(_x := 0) -> void:
 ## 2) cada flecha chega e deixa a sua marca no alvo.
 func _p_parede2(_x := 0) -> void:
 	var c := _parede_base()
-	var alvo := _risca(c, _d_alvo(Vector2(150, -230), 1.25), Color(0.95, 0.85, 1.0))
+	var alvo := _risca(c, _d_alvo(Vector2(140, -40), 1.75), Color(0.95, 0.85, 1.0))
 	alvo.k = 1.0
 	alvo.luz = 0.16
 	var cores := [BRASA, GELO, FAISCA]
-	var ds := [_d_brasa(Vector2(96, -286), 0.52), _d_gelo(Vector2(206, -276), 0.52), _d_cristal(Vector2(150, -176), 0.52)]
+	var ds := [_d_brasa(Vector2(62, -118), 0.74), _d_gelo(Vector2(222, -108), 0.74), _d_cristal(Vector2(140, 44), 0.74)]
 	for i in 3:
 		var cor: Color = cores[i]
 		var t0 := 0.7 + 1.25 * i
-		var y := -330.0 + 100.0 * i
+		var y := -118.0 + 80.0 * i
 		var fl := _risca(c, _d_flecha(Vector2.ZERO, 190), cor)
 		fl.k = 1.0
 		fl.luz = 1.0
 		var de := _risca(c, ds[i], cor)
-		var lz := _luz(c, Vector2(150, -230), 300, Color(cor, 0.0))
+		var lz := _luz(c, Vector2(140, -40), 420, Color(cor, 0.0))
 		var foi := {"ok": false}
 		_cada.append(func(tt: float, _d: float):
 			var k := clampf((tt - t0) / 0.42, 0.0, 1.0)
-			fl.position = Vector2(lerpf(-640, 40, k * k), y)
+			fl.position = Vector2(lerpf(-640, 10, k * k), y)
 			fl.modulate.a = 1.0 - _s(tt, t0 + 0.42, t0 + 0.62)
 			fl.visible = tt > t0 and fl.modulate.a > 0.01
 			if k >= 1.0 and not foi.ok:
@@ -1034,8 +1043,8 @@ func _p_parede2(_x := 0) -> void:
 ## 3) o arco grande puxa as três marcas; o alvo estoura.
 func _p_parede3(_x := 0) -> void:
 	var c := _parede_base()
-	var A := Vector2(-180, -230)
-	var B := Vector2(230, -230)
+	var A := Vector2(-190, -30)
+	var B := Vector2(222, -30)
 	var alvo := _risca(c, _d_alvo(B, 1.05), Color(0.95, 0.85, 1.0))
 	alvo.k = 1.0
 	alvo.luz = 0.2
@@ -1061,6 +1070,16 @@ func _p_parede3(_x := 0) -> void:
 	var cor3 := []
 	for i in 3:
 		cor3.append(_luz(c, B, 460, Color(cores[i], 0.0)))
+	# onde havia um alvo fica um estouro riscado na pedra, com as três cores
+	var estouro := []
+	for i in 3:
+		var raios := []
+		for q in 5:
+			var d := Vector2.from_angle(TAU * (q * 3 + i) / 15.0 - 0.3)
+			raios.append([_torto(_linha(B + d * 44.0, B + d * (150.0 if q % 2 == 0 else 112.0), 5), 1.6), 9.0])
+		var g := _risca(c, raios, cores[i])
+		g.luz = 1.0
+		estouro.append(g)
 	var esti := Estilhacos.new()
 	esti.position = B
 	esti.cores = cores
@@ -1123,6 +1142,11 @@ func _p_parede3(_x := 0) -> void:
 			cor3[i].position = B + Vector2.from_angle(TAU * i / 3.0 - 0.6) * 70.0 * (1.0 - exp(-ex * 3.0))
 		if tt > BATE:
 			esti.anda(d)
+			for i in 3:
+				estouro[i].k = _s(tt, BATE + 0.02, BATE + 0.30)
+				estouro[i].luz = 0.72 + 0.28 * exp(-ex * 1.4)
+				estouro[i].pisca = sin(tt * 3.0 + i * 2.0)
+				estouro[i].queue_redraw()
 		palco.position = Vector2(randf_range(-1, 1), randf_range(-1, 1)) * 13.0 * exp(-ex * 5.0) if tt > BATE and GameData.settings.get("shake", true) else Vector2.ZERO)
 
 
