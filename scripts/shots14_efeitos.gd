@@ -1,0 +1,129 @@
+extends RefCounted
+## Capturas dos efeitos da 0.14. Cada cena vira uma folha de contato (vários quadros numa imagem só).
+##   --shots=/pasta --fixed-fps 30 --v14=efeitos:reac:fogo:mira[:cargas]   só a reação
+##   --v14=efeitos:arco:fogo:mira      o poder inteiro (preparação, tiro e reação)
+##   --v14=efeitos:cargas              cargas dos três elementos no inimigo
+##   --v14=efeitos:cena100:entrada|metade|bram|desperta|queda
+##   --v14=efeitos:brilho:quadrado|mordida|mordida2|escudo|b_perf|b_cha|b_capa|b_isca
+##   --v14=efeitos:tab:3|4|L|5|linha|bomba|cruz|mega|cor|cascata
+##   --v14=efeitos:desp | bau[:n] | parado[:fase]   (parado: para medir com --perf)
+
+var main
+var b
+var quadros: Array[Image] = []
+
+
+func run(m, a: Array) -> void:
+	main = m
+	var cena := str(a[0]) if a.size() > 0 else "cargas"
+	main._state_010(100)
+	GameData.stars["100"] = 3
+	GameData.awake = {"despertar": 1}
+	GameData.tree = {"fogo": 3, "gelo": 3, "raio": 3}
+	GameData.pet = 5
+	GameData.settings.touch_qte = 2
+	for k in ["tut_desp", "tut_vento", "tut_lobo", "tut_pedra", "tut_escuro"]:
+		GameData.seen_story[k] = true
+	match cena:
+		"reac": await _reac(str(a[1]), str(a[2]), int(a[3]) if a.size() > 3 else 5)
+		"arco": await _arco(str(a[1]), str(a[2]), int(a[3]) if a.size() > 3 else 5)
+		"cargas": await _cargas()
+		"parado": await _parado(int(a[1]) if a.size() > 1 else 96)
+
+
+func _luta(n: int, poder := "mira") -> void:
+	GameData.power = poder
+	main.goto_battle(n)
+	RenderingServer.render_loop_enabled = false
+	while not is_instance_valid(main.current) or main.current.get("intro_done") != true:
+		await main.get_tree().process_frame
+	b = main.current
+	b._demo = true
+	RenderingServer.render_loop_enabled = true
+	b.board.idle_t = -1000.0
+
+
+## Passa o tempo sem desenhar (sem placa de vídeo, desenhar é o que demora). Precisa de --fixed-fps e só vale
+## porque o jogo não tem partículas de GPU.
+func _espera(seg: float) -> void:
+	RenderingServer.render_loop_enabled = false
+	await main._wait_real(seg)
+	RenderingServer.render_loop_enabled = true
+	for i in 3:
+		await RenderingServer.frame_post_draw
+
+
+## Guarda um quadro a cada `passo` quadros do jogo e monta a folha.
+func _filma(nome: String, n: int, passo: int, rec := Rect2(0, 0, 1, 0.52), col := 0, larg := 270) -> void:
+	quadros.clear()
+	for i in n:
+		await RenderingServer.frame_post_draw
+		quadros.append(main.get_viewport().get_texture().get_image())
+		for k in passo:
+			await main.get_tree().process_frame
+	_monta(nome, rec, col if col > 0 else n, larg)
+
+
+func _monta(nome: String, rec: Rect2, col: int, larg: int) -> void:
+	var tam := Vector2(quadros[0].get_size())
+	var r := Rect2i(Rect2(rec.position * tam, rec.size * tam))
+	var alt := int(larg * r.size.y / float(r.size.x))
+	var lin := ceili(quadros.size() / float(col))
+	var folha := Image.create(col * (larg + 4), lin * (alt + 4), false, Image.FORMAT_RGB8)
+	for i in quadros.size():
+		var q := quadros[i].get_region(r)
+		q.convert(Image.FORMAT_RGB8)
+		q.resize(larg, alt, Image.INTERPOLATE_BILINEAR)
+		folha.blit_rect(q, Rect2i(0, 0, larg, alt), Vector2i((i % col) * (larg + 4), (i / col) * (alt + 4)))
+	folha.save_png(str(GameData.args.shots).path_join(nome + ".png"))
+
+
+func _poe(el: String, c: int) -> void:
+	b.burn = c if el in ["fogo", "todos"] else 0
+	b.frost = mini(c, 5) if el in ["gelo", "todos"] else 0
+	b.raios = c if el in ["raio", "todos"] else 0
+	b._update_ui()
+
+
+func _reac(el: String, poder: String, c: int) -> void:
+	await _luta(96, poder)
+	b.enemy.hp_cur = b.enemy.hp
+	_poe(el, c)
+	if poder == "corda":
+		b.poderes.aperto = 1.0
+		b._corda_t = 2
+	await _espera(0.9)
+	b.meter = 0.0
+	_cronometra(poder)
+	await _filma("reac_%s_%s" % [el, poder], 16, 3, Rect2(0, 0.04, 1, 0.42 if poder != "solar" or el != "raio" else 0.9), 8)
+
+
+func _cronometra(poder: String) -> void:
+	var t0: float = b.game_time
+	await b._reage(poder)
+	print("PERF reacao ", poder, " durou ", snappedf(b.game_time - t0, 0.01), " s")
+
+
+func _arco(el: String, poder: String, c: int) -> void:
+	await _luta(96, poder)
+	b.enemy.hp_cur = b.enemy.hp
+	_poe(el, c)
+	await _espera(0.6)
+	b.meter = 1.0
+	b._on_skill()
+	await _filma("arco_%s_%s" % [el, poder], 24, 4, Rect2(0, 0.04, 1, 0.42), 8)
+
+
+func _cargas() -> void:
+	await _luta(96)
+	for k in 3:
+		_poe("todos", [2, 4, 5][k])
+		await _espera(0.7)
+		quadros.append(main.get_viewport().get_texture().get_image())
+	_monta("cargas", Rect2(0, 0.04, 1, 0.42), 3, 520)
+
+
+func _parado(n: int) -> void:
+	await _luta(n)
+	_poe("todos", 5)
+	await main._wait_real(8.0)
