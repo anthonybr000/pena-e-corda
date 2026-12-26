@@ -3,7 +3,7 @@ extends CanvasLayer
 ## Toque completa a legenda e depois passa o plano; "Pular" encerra.
 ## Uso: await Cinema.toca(pai, "farol"). Ids: farol, caverna, parede, trono, fim100 (ver ids()).
 ##
-## Cada plano: "c" = camadas do fundo para a frente [imagem, profundidade 0..1]; "cam" = [de, até], cada um
+## Cada plano: "c" = camadas do fundo para a frente [imagem, profundidade 0..1, ou -1 = presa no alto]; "cam" = [de, até], cada um
 ## [x, y, zoom] em pixels da imagem a partir do centro; "dur" = segundos; "txt" = legenda; "faz" = função
 ## _p_<nome>(plano) que põe bonecos e luzes; "som" = [[segundo, nome, tom, volume]...].
 ## As imagens são quadros de LADO pixels; as com transparência vêm recortadas e RECORTE diz de onde.
@@ -32,6 +32,10 @@ const RECORTE := {
 	"trono3_asa": [461.3, 797.3, 1.3333],
 	"fim1_corpo": [0.0, 625.3, 1.3333],
 	"fim2_meio": [393.3, 893.3, 1.3333],
+	"fim3_montes": [0.0, 166.7, 1.3333],
+	"fim3_meio": [0.0, 1169.3, 1.3333],
+	"fim3_gente": [252.0, 968.0, 1.3333],
+	"fim3_frente": [0.0, 0.0, 1.3333],
 }
 
 const TITULOS := [["farol", "O farol apagado"], ["caverna", "A Caverna do Eco"], ["parede", "A parede de Teodor"], ["trono", "O Trono de Gelo"], ["fim100", "Amanhecer no cume"]]
@@ -60,7 +64,7 @@ const CENAS := {
 	"fim100": [
 		{"c": [["fim1_fundo", 0.0]], "cam": [[0, 60, 1.10], [0, -70, 1.0]], "dur": 7.0, "txt": "E a neve preta, enfim, ficou branca.", "faz": "fim1", "som": [[0.8, "chime", 0.45, -10.0], [2.2, "whoosh", 0.3, -8.0], [4.4, "chime", 0.6, -12.0]]},
 		{"c": [["fim2_fundo", 0.1], ["fim2_meio", 0.7]], "cam": [[-20, -90, 1.0], [14, 50, 1.14]], "dur": 7.4, "txt": "Descansa, tio.", "faz": "fim2", "som": [[1.0, "note4", 0.5, -9.0], [2.2, "note2", 0.5, -9.0], [3.6, "note0", 0.5, -8.0]]},
-		{"c": [["fim3_fundo", 0.0], ["fim3_meio", 0.45], ["fim3_gente", 0.5], ["fim3_frente", 1.0]], "cam": [[0, 180, 1.12], [0, -40, 1.0]], "dur": 8.6, "txt": "Pela primeira vez em doze anos, amanheceu quente no cume.", "faz": "fim3", "som": [[0.6, "note0", 1.0, -10.0], [1.3, "note2", 1.0, -10.0], [2.0, "note4", 1.0, -9.0], [3.0, "chime", 0.8, -8.0], [5.0, "chime", 1.0, -12.0]]},
+		{"c": [["fim3_fundo", 0.0], ["fim3_montes", 0.12], ["fim3_meio", 0.45], ["fim3_gente", 0.5], ["fim3_frente", -1.0]], "cam": [[0, 180, 1.12], [0, -40, 1.0]], "dur": 8.6, "txt": "Pela primeira vez em doze anos, amanheceu quente no cume.", "faz": "fim3", "som": [[0.6, "note0", 1.0, -10.0], [1.3, "note2", 1.0, -10.0], [2.0, "note4", 1.0, -9.0], [3.0, "chime", 0.8, -8.0], [5.0, "chime", 1.0, -12.0]]},
 	],
 }
 
@@ -264,6 +268,12 @@ func _filma() -> void:
 	var c := janela.get_center()
 	for q in _camadas:
 		var d: float = q[1]
+		if d < 0.0:
+			# presa no alto da janela (gelo que pende da beirada), só cresce um pouco
+			var se := base * lerpf(1.06, 1.0, k)
+			(q[0] as Node2D).scale = Vector2(se, se)
+			(q[0] as Node2D).position = Vector2(c.x + 10.0 * sin(t * 0.3), janela.position.y + LADO.y * 0.5 * se - 6.0)
+			continue
 		var s: float = base * (1.0 + (z - 1.0) * lerpf(0.55, 1.5, d) + 0.03 * d)
 		var f := meio + (foco - meio) * lerpf(0.5, 1.45, d)
 		# nunca mostra a borda da imagem
@@ -667,7 +677,7 @@ func _p_farol4(_x := 0) -> void:
 		corpo.scale = Vector2(1.0, 1.0) * lerpf(0.8, 1.12, e)
 		corpo.modulate.a = _s(tt, 4.0, 4.9)
 		aura.position = corpo.position + Vector2(10, -20)
-		aura.modulate.a = 0.34 * _s(tt, 4.2, 5.4)
+		aura.modulate.a = 0.75 * _s(tt, 4.2, 5.4)
 		olhos.abre = _s(tt, 5.2, 5.5) * (1.0 - _s(fmod(tt, 9.0), 6.35, 6.4) + _s(fmod(tt, 9.0), 6.45, 6.55))
 		olhos.queue_redraw()
 		for i in fumo.size():
@@ -1453,7 +1463,7 @@ class Sol extends Node2D:
 
 ## Gotas que engordam na ponta dos pingentes e caem.
 class Pingos extends Node2D:
-	const DE := [Vector2(-352, -640), Vector2(-262, -668), Vector2(-150, -700), Vector2(60, -704), Vector2(196, -660), Vector2(292, -640), Vector2(368, -650)]
+	const DE := [Vector2(-253, -724), Vector2(-196, -732), Vector2(-140, -700), Vector2(60, -717), Vector2(183, -657), Vector2(240, -697), Vector2(316, -673), Vector2(379, -659)]
 	var g := []
 
 	func anda(d: float, forca: float) -> void:
