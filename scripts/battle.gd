@@ -1608,7 +1608,7 @@ func _enemy_defeated() -> void:
 	var luto := n == 100     # a Sombra cai, mas Bram também caiu: ninguém comemora
 	var sobrio: bool = n in GameData.SEM_FESTA       # vitórias que a história não comemora
 	if not luto:
-		fx.text(p + Vector2(0, -130), "EXPULSO!" if boss else "Derrotado!", Color("ffe08a"), 60 if boss else 48, 1.6, Vector2(0, -40), 1.3, -0.05, Color(1, 0.75, 0.2, 0.4))
+		fx.text(p + Vector2(0, -130), GameData.FIM_TXT.get(n, "EXPULSO!" if boss else "Derrotado!") if wave + 1 >= st.enemies.size() else "Derrotado!", Color("ffe08a"), 60 if boss else 48, 1.6, Vector2(0, -40), 1.3, -0.05, Color(1, 0.75, 0.2, 0.4))
 	fx.text(p + Vector2(0, 40), "+%d %s" % [amt, tr(GameData.MATERIALS[drop].name)], GameData.MATERIALS[drop].color.lightened(0.3), 26, 1.6, Vector2(0, -30), 0.5)
 	Sfx.play("bighit", 0.8)
 	Sfx.play("drum", 0.9, -2.0)
@@ -1622,7 +1622,11 @@ func _enemy_defeated() -> void:
 	_refresh_intent()
 	var en := enemy_node
 	var used_actor := false
-	if en.has_method("defeat"):
+	if GameData.FIM_TXT.has(n) and wave + 1 >= st.enemies.size():
+		# Íris, Teodor e Bram não fogem: param de lutar e a conversa vem depois
+		_rende(en)
+		used_actor = true
+	elif en.has_method("defeat"):
 		var d = en.defeat(boss)
 		used_actor = d != null
 	if not used_actor:
@@ -1652,6 +1656,21 @@ func _enemy_defeated() -> void:
 		tw2.tween_callback(_spawn_enemy.bind(wave + 1, true))
 	else:
 		victory_pending = true
+
+
+## Quem para de lutar sem fugir: sente o golpe, baixa a guarda e fica.
+func _rende(en: Node2D) -> void:
+	en.hurt(1.0)
+	en.anticipate(false)
+	var tw := en.create_tween()
+	tw.tween_interval(0.35)
+	tw.tween_property(en, "squash", Vector2(1.05, 0.88), 0.4).set_trans(Tween.TRANS_SINE)
+	if n == 70:
+		# o frio sai de Teodor
+		var p := _enemy_hit_pos()
+		fx.feathers(p, Color("dff2ff"), 22, 260, 13, 2.0)
+		fx.sparkles(p, Color("eaf8ff"), 30, 170, 1.6)
+		tw.tween_property(en, "modulate", Color(0.86, 0.92, 1.05), 0.8)
 
 
 ## Fim da fase 100: Arch vai até o tio e se ajoelha, o lobo deita ao lado. A música cala.

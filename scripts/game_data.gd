@@ -393,6 +393,8 @@ const BOTE := 0.25            # conjunto 2x2 de Flechas ou Patas: parte da mordi
 const TIPO_AT := 66           # a partir daqui a luta mostra se o golpe é físico ou mágico
 ## Vitórias sem festa: Teodor descansa (70), o tio revela quem é (75), e na véspera do fim ninguém ri (99).
 const SEM_FESTA := [70, 75, 99]
+## Quem não foge no fim da luta, e o que aparece no lugar de "Expulso!".
+const FIM_TXT := {35: "Basta!", 70: "Em paz", 75: "Basta!"}
 const POSTURA_AT := 5         # estágio do lobo que libera
 const POSTURAS := {
 	"ofensiva": {"name": "Ofensiva", "icon": "ui_post_ofensiva", "desc": "A mordida causa 25% mais dano."},

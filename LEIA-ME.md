@@ -1,4 +1,19 @@
-# Pena & Corda — versão Godot 0.13 (fases 1 a 100)
+# Pena & Corda — versão Godot 0.14 (fases 1 a 100)
+
+## O que há de novo na 0.14.0
+- **Fase 100:** a Sombra (`sombra_final`) trava em 1 de vida até o Golpe do Inverno derrubar Bram (`_damage_enemy`, `_final_turno`); no Despertar ela volta a pelo menos 25%. Efeitos em `cena100.gd`. Teste em `_test_014`.
+- **Elementos** (`GameData.TREE`, `REACOES`, `tree_info`): só Fogo, Gelo e Raio, 5 graus. As Flechas deixam cargas em quem as levou; o poder do arco consome todas (`battle.gd`, `_reage` e `_reacao_bate`), um elemento de cada vez, com efeito diferente por poder (`detona.gd`). Um elemento não reage com outro. Quem tinha Veneno recebe pontos, moedas e fungos de volta (`load_game`).
+- **Lobo:** marca e susto só em quem levou a mordida; o Guardião dá escudo de 15% (não há mais vida extra); o Lobo da Serra tem três posturas (`POSTURAS`, em Alcor, aba Curandeira).
+- **Golpe físico ou mágico** (`tipo` em `ENEMIES`), à vista da fase 66 em diante. **Flecha Solar** em dobro contra espectros (`espectro`).
+- **Conjunto 2x2** (`board.gd`, forma `"Q"`): da fase 5 em diante. De Flechas ou Patas, o lobo dá um bote (`_bote_lobo`, 25% da mordida).
+- **Bolsa na luta** (`bolsa.gd`): até 3 itens por luta, sem gastar jogada.
+- **Baús de uma vez** (`Meta.open_all`), **missões do lugar** (`Meta.quest_ok`) e **trocar missão** por moedas.
+- **Tutoriais em que o jogador faz:** `foco.gd` (buraco de luz sobre o que tocar) e `treino.gd` (campo de treino dos elementos e do Despertar). O "Obrigado por jogar" (`fim2`) vem depois do treino do Despertar.
+- **Cinemáticas** (`cinema.gd`, `art/cine/`): farol (50), caverna (56), parede de Teodor (65), Trono de Gelo (100) e o amanhecer. Dá para rever em Opções.
+- **Árvore nova** (`arvore_ui.gd`): mostra em números o que cada grau melhora.
+- **Rostos:** falas com emoção (3º campo em `historia.gd`), inimigos com cara de inimigo. Mastim, Armadilheiro, morcego, cervo, cabra, auroque, grilo, escorpião, Teodor e espectros refeitos.
+- **Economia:** mais ouro nas fases (`ouro_fase`, `ouro_inimigo`, `ouro_peca`), menos fungo, cristal, couro, concha e gelo eterno.
+- Testes: `-- --qa --so014` (só a 0.14). Capturas: `-- --shots=/pasta --v14=regras:bolsa` (e `sprites`, `efeitos`, `cine`).
 
 ## O que há de novo na 0.13.0
 - **Despertar** (`GameData.AWAKE`, `battle.gd`, `widgets.DespBar`): aprendido em Alcor com o ponto da fase 100 (1 ponto a cada 100 fases). Um fio dourado enche com a saúde perdida (70% da saúde máxima enche tudo; escudo não conta; cura não esvazia). Cheio, vira botão: 3 jogadas com o dobro de dano causado e recebido, sem gastar jogada. Sinergias: Certeiro devolve 40% da carga, Corda prende +1 turno, Solar cura 15%, barra do lobo em dobro.
