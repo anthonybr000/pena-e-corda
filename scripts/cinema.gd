@@ -30,6 +30,8 @@ const RECORTE := {
 	"trono2_penas": [45.3, 1061.3, 1.3333],
 	"trono3_corpo": [170.7, 708.0, 1.3333],
 	"trono3_asa": [461.3, 797.3, 1.3333],
+	"fim1_corpo": [0.0, 625.3, 1.3333],
+	"fim2_meio": [393.3, 893.3, 1.3333],
 }
 
 const TITULOS := [["farol", "O farol apagado"], ["caverna", "A Caverna do Eco"], ["parede", "A parede de Teodor"], ["trono", "O Trono de Gelo"], ["fim100", "Amanhecer no cume"]]
@@ -674,13 +676,13 @@ func _p_farol4(_x := 0) -> void:
 			fumo[i].modulate.a = 0.55 * corpo.modulate.a)
 
 
-## Texto cavado na parede: sombra em cima, lasca clara embaixo, e um risco de brilho onde a ponta passa.
+## Texto raspado na parede: risco claro com sombra fina, e um ponto de brilho onde a ponta passa.
 class Riscado extends Node2D:
 	var texto := ""
 	var fonte: Font
 	var largura := 600.0
 	var k := 0.0
-	var tam := 62
+	var tam := 66
 	var _linhas: Array = []
 
 	func _quebra() -> void:
@@ -726,9 +728,10 @@ class Riscado extends Node2D:
 					var h := fposmod(sin(i * 12.9) * 4375.5, 1.0) - 0.5
 					var p := Vector2(x, y + h * 9.0)
 					draw_set_transform(p, h * 0.13, Vector2(1.0, 1.0 + h * 0.10))
-					draw_string(fonte, Vector2(2.5, 3.5), ch, 0, -1, tam, Color(0.86, 0.74, 0.84, 0.50 * a))
-					draw_string(fonte, Vector2(-1.5, -2.0), ch, 0, -1, tam, Color(0.04, 0.02, 0.08, 0.75 * a))
-					draw_string(fonte, Vector2.ZERO, ch, 0, -1, tam, Color(0.15, 0.10, 0.20, a))
+					# pedra recém-raspada: risco claro, com a sombra fina da borda do corte
+					draw_string(fonte, Vector2(-2.0, -2.5), ch, 0, -1, tam, Color(0.06, 0.03, 0.10, 0.80 * a))
+					draw_string(fonte, Vector2(1.5, 2.5), ch, 0, -1, tam, Color(0.10, 0.06, 0.14, 0.45 * a))
+					draw_string(fonte, Vector2.ZERO, ch, 0, -1, tam, Color(Color("e8dcc4"), a))
 					if a < 1.0:
 						draw_circle(Vector2(w * a, -tam * 0.35 * a), 5.0, Color(1.0, 0.9, 0.7, 0.9))
 					draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
@@ -1289,7 +1292,7 @@ void fragment() {
 	float vivo = smoothstep(0.0, 0.05, d);
 	float borda = 1.0 - smoothstep(0.0, 0.14, d);
 	c.rgb = mix(c.rgb, vec3(0.86, 0.90, 1.0), borda * step(0.001, corte));
-	COLOR = vec4(c.rgb, c.a * vivo) * COLOR;
+	COLOR = vec4(c.rgb, c.a * vivo);
 }"
 
 
@@ -1298,6 +1301,12 @@ func _p_fim1(_x := 0) -> void:
 	_aurora(c, -640.0, 380.0, 0.30)
 	# o céu clareia atrás dela
 	var alva := _luz(c, Vector2(0, 40), 760, Color(1.0, 0.62, 0.52, 0.0), 0.5)
+	# neve nova cobre a marca escura que ela deixa no chão
+	var neves := []
+	for q in [[Vector2(0, 436), Vector2(330, 110)], [Vector2(-130, 440), Vector2(250, 100)], [Vector2(130, 436), Vector2(250, 100)], [Vector2(-60, 434), Vector2(250, 100)], [Vector2(70, 430), Vector2(250, 100)], [Vector2(0, 436), Vector2(400, 120)], [Vector2(190, 428), Vector2(200, 80)], [Vector2(-190, 440), Vector2(200, 80)]]:
+		var nv := _mancha(c, q[0], q[1], 0.0)
+		nv.modulate = Color(0.30, 0.36, 0.72, 0.0)
+		neves.append(nv)
 	var corpo := _figura("fim1_corpo")
 	var mat_ := ShaderMaterial.new()
 	var sh := Shader.new()
@@ -1319,10 +1328,12 @@ func _p_fim1(_x := 0) -> void:
 	_cada.append(func(tt: float, d: float):
 		var k := _s(tt, 1.7, 5.4)
 		mat_.set_shader_parameter("corte", k)
+		for nv in neves:
+			nv.modulate.a = 0.96 * _s(tt, 4.0, 6.2)
 		olhos.abre = 1.0 - _s(tt, 1.2, 1.9)
 		olhos.queue_redraw()
 		pai.modulate.a = 0.55 * _s(tt, 1.5, 3.0) * (1.0 - _s(tt, 4.4, 6.0))
-		alva.modulate.a = 0.36 * _s(tt, 2.6, dur)
+		alva.modulate.a = 0.62 * _s(tt, 2.6, dur)
 		neve.vira = _s(tt, 2.0, 5.2)
 		neve.vel.y = lerpf(130.0, 46.0, _s(tt, 1.6, 4.0))
 		flocos.k = k
@@ -1369,7 +1380,7 @@ func _p_fim2(_x := 0) -> void:
 	var sol := _luz(c, Vector2(-92, -580), 330, Color(1.0, 0.78, 0.46, 0.4))
 	var feixe := _feixe(c, Vector2(-150, -560), Vector2(-30, -560), Vector2(360, 480), Vector2(-420, 520), Color(1.0, 0.82, 0.56, 0.0))
 	# o calor chega primeiro na pena
-	var pena := _luz(c, Vector2(-150, 60), 120, Color(1.0, 0.84, 0.5, 0.0), 0.6)
+	var pena := _luz(c, Vector2(40, 88), 130, Color(1.0, 0.84, 0.5, 0.0), 0.6)
 	_cada.append(func(tt: float, _d: float):
 		sol.modulate.a = 0.30 + 0.25 * _s(tt, 0.0, dur)
 		feixe.modulate.a = 1.0
