@@ -63,6 +63,9 @@ var dragging := false
 var collect_to_spawn := 0
 var collect_on_board := 0
 var ice_total := 0
+var quadrados := true       # 2x2 de peças iguais também forma conjunto
+var so_troca := []          # tutorial: a única troca aceita agora [de, para]
+var escolhe := Callable()   # item da bolsa: o próximo toque escolhe uma peça (recebe a casa)
 var tochas := 0             # quantas tochas a fase tem
 var cipos := 0              # cipós no começo (0 = a fase não tem)
 var pedras := 0             # pedras no começo (0 = a fase não tem)
@@ -457,6 +460,8 @@ func _randomize_kinds(only_normal: bool) -> void:
 				options.erase(_k(x - 1, y))
 			if y >= 2 and _k(x, y - 1) == _k(x, y - 2):
 				options.erase(_k(x, y - 1))
+			if quadrados and x >= 1 and y >= 1 and _k(x - 1, y) == _k(x, y - 1) and _k(x - 1, y) == _k(x - 1, y - 1):
+				options.erase(_k(x - 1, y))
 			if options.is_empty():
 				options = kinds.duplicate()
 			p.set_kind(_sorteia(options))
@@ -515,7 +520,45 @@ func _score_at(c: Vector2i) -> int:
 		s += r.y
 	if r.x >= 3 and r.y >= 3:
 		s += 4
+	if s == 0 and quadrados and _quad_em(c):
+		s = 4 if _k(c.x, c.y) in [0, PATA] else 3
 	return s
+
+
+## A casa c faz parte de um 2x2 de peças iguais?
+func _quad_em(c: Vector2i) -> bool:
+	var k := _k(c.x, c.y)
+	if k < 0:
+		return false
+	for d in [Vector2i(-1, -1), Vector2i(0, -1), Vector2i(-1, 0), Vector2i(0, 0)]:
+		var o: Vector2i = c + d
+		if _k(o.x, o.y) == k and _k(o.x + 1, o.y) == k and _k(o.x, o.y + 1) == k and _k(o.x + 1, o.y + 1) == k:
+			return true
+	return false
+
+
+## Para o tutorial: arruma o tabuleiro para que uma troca só feche um 2x2 da peça `kind`. Devolve [de, para] ou [].
+func arma_quadrado(kind: int) -> Array:
+	for tenta in 60:
+		var o := Vector2i(rng.randi_range(1, W - 3), rng.randi_range(2, H - 3))
+		var fora := o + Vector2i(2, 1)          # a quarta peça espera ao lado
+		var casas := [o, o + Vector2i(1, 0), o + Vector2i(0, 1), o + Vector2i(1, 1), fora]
+		if not casas.all(func(c): return _valid(c) and grid[c.x][c.y] != null and grid[c.x][c.y].kind < COLLECT and grid[c.x][c.y].ice == 0 and grid[c.x][c.y].special == SP_NONE):
+			continue
+		var antes := casas.map(func(c): return grid[c.x][c.y].kind)
+		var outra: int = kinds[(kinds.find(kind) + 1) % kinds.size()]
+		for c in [casas[0], casas[1], casas[2], fora]:
+			grid[c.x][c.y].set_kind(kind)
+		grid[casas[3].x][casas[3].y].set_kind(outra)
+		if find_groups().is_empty():
+			_swap_grid(casas[3], fora)
+			var gs := find_groups()
+			_swap_grid(casas[3], fora)
+			if gs.size() == 1 and _shape(gs[0]) == "Q":
+				return [fora, casas[3]]
+		for i in casas.size():
+			grid[casas[i].x][casas[i].y].set_kind(antes[i])
+	return []
 
 
 func _movable(c: Vector2i) -> bool:
@@ -643,6 +686,13 @@ func find_groups() -> Array:
 					cells.append(Vector2i(x, i))
 				runs.append({"cells": cells, "h": false, "kind": k})
 			y = e + 1
+	# quadrado 2x2: quatro peças iguais juntas (0.14)
+	if quadrados:
+		for x in W - 1:
+			for y in H - 1:
+				var k := _k(x, y)
+				if k >= 0 and _k(x + 1, y) == k and _k(x, y + 1) == k and _k(x + 1, y + 1) == k:
+					runs.append({"cells": [Vector2i(x, y), Vector2i(x + 1, y), Vector2i(x, y + 1), Vector2i(x + 1, y + 1)], "h": true, "q": true, "kind": k})
 	var groups := []
 	for r in runs:
 		var hits := []
@@ -653,22 +703,26 @@ func find_groups() -> Array:
 				if g["cs"].has(c):
 					hits.append(g)
 					break
-		var ng := {"cs": {}, "kind": r["kind"], "has_h": false, "has_v": false, "max_len": 0, "runs": []}
+		var ng := {"cs": {}, "kind": r["kind"], "has_h": false, "has_v": false, "quad": false, "max_len": 0, "runs": []}
 		for g in hits:
 			for c in g["cs"]:
 				ng["cs"][c] = true
 			ng["has_h"] = ng["has_h"] or g["has_h"]
 			ng["has_v"] = ng["has_v"] or g["has_v"]
+			ng["quad"] = ng["quad"] or g["quad"]
 			ng["max_len"] = maxi(ng["max_len"], g["max_len"])
 			ng["runs"].append_array(g["runs"])
 			groups.erase(g)
 		for c in r["cells"]:
 			ng["cs"][c] = true
-		if r["h"]:
+		if r.has("q"):
+			ng["quad"] = true
+		elif r["h"]:
 			ng["has_h"] = true
+			ng["max_len"] = maxi(ng["max_len"], r["cells"].size())
 		else:
 			ng["has_v"] = true
-		ng["max_len"] = maxi(ng["max_len"], r["cells"].size())
+			ng["max_len"] = maxi(ng["max_len"], r["cells"].size())
 		ng["runs"].append(r)
 		groups.append(ng)
 	return groups
@@ -681,7 +735,7 @@ func _shape(g: Dictionary) -> String:
 		return "L"
 	if g["max_len"] == 4:
 		return "4"
-	return "3"
+	return "Q" if g["quad"] else "3"
 
 
 func _suitable_pivot(c: Vector2i) -> bool:
@@ -781,6 +835,10 @@ func _unhandled_input(event: InputEvent) -> void:
 				return
 			_clear_hint()
 			idle_t = 0.0
+			if escolhe.is_valid():
+				escolhe.call(c)
+				get_viewport().set_input_as_handled()
+				return
 			if sel != NONE and sel != c and absi(sel.x - c.x) + absi(sel.y - c.y) == 1:
 				var s := sel
 				sel = NONE
@@ -861,6 +919,12 @@ func try_swap(a: Vector2i, b: Vector2i) -> void:
 		return
 	_clear_hint()
 	idle_t = 0.0
+	if not so_troca.is_empty() and not (a in so_troca and b in so_troca):
+		busy = true
+		await _anim_nope(pa, pb, a, b)
+		busy = false
+		return
+	so_troca = []
 	if not _movable(a) or not _movable(b):
 		var frozen = pa if not _movable(a) else pb
 		frozen.kill_anim()
@@ -1000,6 +1064,10 @@ func _process_wave(groups: Array, swapped: Array) -> void:
 		match shape:
 			"3":
 				_em_sequencia(clear, cells, swapped)
+			"Q":
+				# as quatro fecham juntas
+				for c in cells:
+					_set_min(clear, c, 0.05)
 			"4", "5", "L":
 				if RANK[shape] > RANK[biggest]:
 					biggest = shape

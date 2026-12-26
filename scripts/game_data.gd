@@ -379,15 +379,20 @@ const PET := [
 		"cost": {"coins": 500, "erva_lua": 8, "mel": 4}},
 	{"name": "Lobo Jovem", "look": "lobinho", "scale": 0.86, "every": 3, "dmg": 0.5, "desc": "Morde mais forte e assusta: o inimigo ataca 1 turno depois.",
 		"cost": {"coins": 900, "presa": 10, "mel": 5, "ferro": 6}},
-	{"name": "Lobo Guardião", "look": "lobinho", "scale": 1.0, "every": 2, "dmg": 0.6, "desc": "Uma vez por fase, salva Arch do golpe final.",
+	{"name": "Lobo Guardião", "look": "lobinho", "scale": 1.0, "every": 2, "dmg": 0.6, "desc": "Depois de morder, volta e protege: Arch ganha escudo de 15% da saúde.",
 		"cost": {"coins": 1600, "presa": 16, "erva_lua": 6, "concha": 10}},
 	{"name": "Lobo do Eco", "look": "lobinho", "scale": 1.08, "every": 2, "dmg": 0.68, "req": 66, "desc": "A mordida marca o inimigo: ele recebe 15% mais dano por 2 jogadas.",
 		"cost": {"coins": 2600, "presa": 18, "seda": 10, "fungo": 10}},
-	{"name": "Lobo da Serra", "look": "lobinho", "scale": 1.16, "every": 2, "dmg": 0.75, "req": 86, "desc": "A mordida quebra guarda, couraça e esquiva. E a barra dele enche em dobro no Despertar.",
+	{"name": "Lobo da Serra", "look": "lobinho", "scale": 1.16, "every": 2, "dmg": 0.75, "req": 86, "desc": "A mordida quebra guarda, couraça e esquiva. E ele aprende três posturas: Ofensiva, Defensiva e Elemental.",
 		"cost": {"coins": 3600, "presa": 24, "gelo_eterno": 12, "chifre": 10}},
 ]
 
 ## O Lobo da Serra luta em uma destas posturas (troca livre, fora da luta).
+const PET_ESCUDO := 0.15      # Lobo Guardião: escudo dado a Arch a cada mordida (parte da saúde)
+const BOTE := 0.25            # conjunto 2x2 de Flechas ou Patas: parte da mordida
+const TIPO_AT := 66           # a partir daqui a luta mostra se o golpe é físico ou mágico
+## Vitórias sem festa: Teodor descansa (70), o tio revela quem é (75), e na véspera do fim ninguém ri (99).
+const SEM_FESTA := [70, 75, 99]
 const POSTURA_AT := 5         # estágio do lobo que libera
 const POSTURAS := {
 	"ofensiva": {"name": "Ofensiva", "icon": "ui_post_ofensiva", "desc": "A mordida causa 25% mais dano."},
@@ -623,6 +628,23 @@ func enemy_stats(id: String, n: int) -> Dictionary:
 	e["couraca"] = int(e.get("couraca", 0))
 	e["phase2"] = bool(e.get("ja", false))
 	return e
+
+
+# ---------- ouro das fases (0.14: mais ouro no caminho, menos itens parados na bolsa) ----------
+
+## Prêmio da vitória. A primeira vitória vale mais: quem só avança tem de conseguir melhorar.
+func ouro_fase(n: int, primeira: bool) -> int:
+	return 10 + 3 * n + ((25 + 4 * n) if primeira else 0)
+
+
+## Moedas que um inimigo solta ao cair.
+func ouro_inimigo(n: int, chefe: bool) -> int:
+	return (16 + n) if chefe else (8 + n / 5)
+
+
+## Quanto vale cada peça de Moeda juntada.
+func ouro_peca(n: int) -> float:
+	return 1.0 + 0.02 * maxi(0, n - 10)
 
 
 ## Toda fase rende palha; da 6 em diante, o dobro (as cordas pedem cada vez mais).
@@ -1360,7 +1382,7 @@ func _read_save(path: String) -> Variant:
 
 func save_game() -> void:
 	var d := {
-		"v": 4, "unlocked": unlocked, "stars": stars, "coins": coins, "mats": mats,
+		"v": 5, "unlocked": unlocked, "stars": stars, "coins": coins, "mats": mats,
 		"upgrades": upgrades, "hp": hp, "seen_story": seen_story, "best_combo": best_combo, "act_done": act_done,
 		"stars_spent": stars_spent, "buildings": buildings, "counters": counters, "quests": quests,
 		"quest_next": quest_next, "chests_opened": chests_opened, "streak": streak, "next_booster": next_booster,
@@ -1468,6 +1490,8 @@ func load_game() -> void:
 		_migra_v3()
 	if _num(d, "v", 1) < 4:
 		_migra_v4()
+	if _num(d, "v", 1) < 5:
+		_migra_v5()
 	hp = clampf(float(d["hp"]) if _is_num(d.get("hp")) else max_hp(), 1.0, max_hp())
 
 
@@ -1498,6 +1522,17 @@ func _migra_v4() -> void:
 		act_done = false
 		unlocked = maxi(unlocked, 51)
 		seen_story.erase("w50")
+
+
+## Saves de antes da 0.14: a lista de missões cresceu (os pedidos em curso continuam os mesmos) e o cartão das
+## Flechas Elementais volta a aparecer, porque os elementos mudaram.
+func _migra_v5() -> void:
+	const Q := preload("res://scripts/meta.gd").QUESTS
+	for q in quests:
+		q["q"] = (int(q["q"]) / 19) * Q.size() + int(q["q"]) % 19
+	quest_next = (quest_next / 19) * Q.size() + quest_next % 19
+	if act_done:
+		seen_story.erase("fim2")
 
 
 func _is_num(v) -> bool:

@@ -37,6 +37,7 @@ func _ready() -> void:
 	b.board.group_formed.connect(func(shape, _k, _c, _n, _combo): if shape != "3": revela())
 	b.board.tocha_acesa.connect(func(_p, _f): GameData.count("tocha"))
 	b.board.cipo_cortado.connect(func(_p): GameData.count("cipo"))
+	b.board.pedra_quebrada.connect(func(_p, _f): GameData.count("pedra"))
 	_apply_start()
 
 
@@ -131,6 +132,8 @@ func attack_damage() -> float:
 		"duelista":
 			if b.escudos_move > 0:
 				dmg *= 0.5
+	if b.postura() == "defensiva" and b.magico():
+		dmg *= 0.9
 	if b.desp_t > 0:
 		dmg *= GameData.DESP_MULT
 	return roundf(dmg)
@@ -632,6 +635,7 @@ func _on_group(shape: String, _kind: int, _c: Vector2, _count: int, _combo: int)
 		"4": GameData.count("perf")
 		"5": GameData.count("expl")
 		"L": GameData.count("rajada")
+		"Q": GameData.count("quad")
 
 
 func _on_cascade(c: int) -> void:

@@ -73,9 +73,42 @@ const QUESTS := [
 	{"key": "k_goblin", "goal": 3, "text": "Espante %d Goblins", "rew": {"ferro": 4}},
 	{"key": "cipo", "goal": 15, "text": "Corte %d cipós", "rew": {"erva_lua": 2, "coins": 50}},
 	{"key": "streak3", "goal": 1, "text": "Vença 3 fases seguidas (%d vez)", "rew": {"b_perf": 1, "coins": 40}},
+	# 0.14: pedidos dos lugares do Ato 2 e das novidades
+	{"key": "quad", "goal": 5, "text": "Forme %d quadrados 2x2", "rew": {"coins": 60, "b_cha": 1}},
+	{"key": "k_gaivota", "goal": 3, "text": "Espante %d Gaivotas Gulosas", "rew": {"penas": 4, "coins": 40}},
+	{"key": "k_lebre", "goal": 3, "text": "Espante %d Lebres-do-Campo", "rew": {"pelagem": 4, "coins": 60}},
+	{"key": "pedra", "goal": 8, "text": "Quebre %d pedras", "rew": {"ferro": 4, "coins": 60}},
+	{"key": "k_morcego", "goal": 3, "text": "Espante %d Morcegos", "rew": {"couro": 4, "coins": 80}},
+	{"key": "mordida", "goal": 5, "text": "Mande o lobo morder %d vezes", "rew": {"presa": 3, "coins": 80}},
+	{"key": "k_salamandra", "goal": 2, "text": "Espante %d Salamandras", "rew": {"brasa": 2, "coins": 100}},
+	{"key": "reacao", "goal": 4, "text": "Solte as cargas de um elemento %d vezes", "rew": {"coins": 160}},
+	{"key": "k_lobo_geada", "goal": 4, "text": "Espante %d Lobos de Geada", "rew": {"presa": 4, "coins": 120}},
+	{"key": "k_moreia", "goal": 2, "text": "Espante %d Moreias", "rew": {"concha": 5, "coins": 120}},
+	{"key": "k_cabra", "goal": 3, "text": "Espante %d Cabras-Montesas", "rew": {"chifre": 3, "coins": 140}},
+	{"key": "k_leopardo", "goal": 2, "text": "Espante %d Leopardos-das-Neves", "rew": {"pelagem": 6, "coins": 160}},
 ]
 
-const QUEST_AT := {"k_batedor": 24, "tocha": 37, "k_goblin": 39, "cipo": 42}
+const QUEST_AT := {"k_batedor": 24, "tocha": 37, "k_goblin": 39, "cipo": 42, "quad": 5, "pedra": 57, "mordida": 38, "reacao": 68}
+## Quantas fases antes e depois da atual o pedido pode citar.
+const QUEST_PERTO := [10, 5]
+
+
+## O pedido combina com o ponto da campanha? Bicho, gelo, tocha, cipó, pedra e bolota têm de existir por perto.
+static func quest_ok(key: String) -> bool:
+	if GameData.unlocked < int(QUEST_AT.get(key, 1)):
+		return false
+	var campo: String = {"ice": "ice", "bolota": "collect", "tocha": "tochas", "cipo": "cipos", "pedra": "pedras"}.get(key, "")
+	if not key.begins_with("k_") and campo == "":
+		if key == "mordida":
+			return GameData.pet > 0
+		return key != "reacao" or GameData.tree_spent() > 0
+	var bicho := key.substr(2)
+	for n in range(maxi(1, GameData.unlocked - QUEST_PERTO[0]), mini(GameData.stages.size(), GameData.unlocked + QUEST_PERTO[1]) + 1):
+		var st := GameData.stage(n)
+		if campo != "" and int(st[campo]) > 0 or campo == "" and (st["enemies"] as Array).has(bicho):
+			return true
+	return false
+
 
 # ---------------- baús de progresso (ordem fixa, um a cada CHEST_STEP estrelas) ----------------
 const CHEST_STEP := 6
@@ -479,13 +512,19 @@ static func _quest_def(idx: int) -> Dictionary:
 
 ## Mantém as vagas de missão cheias (ordem fixa).
 static func fill_quests() -> void:
+	# pedido que ficou para trás e ainda não andou dá lugar a outro
+	for i in range(GameData.quests.size() - 1, -1, -1):
+		var q: Dictionary = GameData.quests[i]
+		var k: String = QUESTS[int(q["q"]) % QUESTS.size()]["key"]
+		if not quest_ok(k) and int(GameData.counters.get(k, 0)) <= int(q["base"]):
+			GameData.quests.remove_at(i)
 	while GameData.quests.size() < quest_slots():
 		var idx := GameData.quest_next
 		GameData.quest_next += 1
-		# pedidos de lugares que ainda não foram alcançados ficam para a próxima volta
-		if GameData.unlocked < int(QUEST_AT.get(QUESTS[idx % QUESTS.size()]["key"], 1)):
-			continue
+		# pedidos de outros lugares ficam para a próxima volta
 		var key: String = QUESTS[idx % QUESTS.size()]["key"]
+		if not quest_ok(key) or GameData.quests.any(func(o): return QUESTS[int(o["q"]) % QUESTS.size()]["key"] == key):
+			continue
 		GameData.quests.append({"q": idx, "base": int(GameData.counters.get(key, 0))})
 
 
@@ -519,6 +558,22 @@ static func claim_quest(i: int) -> Dictionary:
 	GameData.save_game()
 	GameData.data_changed.emit()
 	return d["rew"]
+
+
+## Trocar um pedido que não interessa custa moedas (cresce com a campanha).
+static func quest_troca_custo() -> int:
+	return 40 + 2 * GameData.unlocked
+
+
+static func quest_troca(i: int) -> bool:
+	if i < 0 or i >= GameData.quests.size() or quest_info(i)["done"] or GameData.coins < quest_troca_custo():
+		return false
+	GameData.coins -= quest_troca_custo()
+	GameData.quests.remove_at(i)
+	fill_quests()
+	GameData.save_game()
+	GameData.data_changed.emit()
+	return true
 
 
 # ======================= baús =======================
@@ -618,6 +673,29 @@ static func open_chest() -> Dictionary:
 	return out
 
 
+## Abre todos os baús acumulados. Cada um sorteia a sua raridade; devolve a soma, a maior raridade ("_tier")
+## e quantos vieram de cada uma ("_conta").
+static func open_all() -> Dictionary:
+	var out := {}
+	var conta := [0, 0, 0, 0]
+	while chests_ready() > 0:
+		var c := open_chest()
+		if c.is_empty():
+			break
+		conta[int(c["_tier"])] += 1
+		for k in c:
+			if k != "_tier":
+				out[k] = int(out.get(k, 0)) + int(c[k])
+	if out.is_empty():
+		return {}
+	var t := 3
+	while t > 0 and conta[t] == 0:
+		t -= 1
+	out["_tier"] = t
+	out["_conta"] = conta
+	return out
+
+
 ## Baú do Dia (7º dia do calendário): chance maior de subir de raridade.
 static func open_daily_chest() -> Dictionary:
 	var tier := roll_tier(0.12)
@@ -660,7 +738,7 @@ static func quick_farm(n: int) -> Dictionary:
 	if s <= 0 or GameData.lives_now() <= 0:
 		return {}
 	GameData.use_life()
-	var out := {"coins": 8 + 2 * n}
+	var out := {"coins": GameData.ouro_fase(n, false)}
 	var loot := GameData.stage_loot(n, s)
 	for k in loot:
 		if int(loot[k]) > 0:

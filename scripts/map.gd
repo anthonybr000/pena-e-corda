@@ -60,6 +60,7 @@ var bau_btn: Button
 var coin_lbl: Label
 var mats_box: HBoxContainer
 var drawer: Node2D
+var moeda_chip
 var play_btn: Button
 var vila_btn: Button
 var arch: Node2D
@@ -591,7 +592,10 @@ func _build_ui() -> void:
 	res.size = Vector2(504, 60)
 	root.add_child(res)
 	if Unlocks.has("vila"):
-		res.add_child(Widgets.chip(4, UiKit.fmt_int(GameData.coins), "", "", UiKit.GOLD, 24))
+		moeda_chip = Widgets.chip(4, UiKit.fmt_int(GameData.coins), "", "", UiKit.GOLD, 24)
+		res.add_child(moeda_chip)
+		# colheita, loja e baús mexem nas moedas com o mapa aberto: o contador acompanha na hora
+		GameData.data_changed.connect(_moedas)
 	res.add_child(Widgets.chip(Widgets.IC_STAR, str(GameData.total_stars()), "", "", UiKit.GOLD, 24))
 	var cfg := UiKit.round_button("", 80.0, "ui_config")
 	cfg.position = Vector2(806, y0 + 10)
@@ -635,6 +639,14 @@ func _build_ui() -> void:
 	if vila_btn:
 		km[KEY_V] = _key.bind(vila_btn)
 	UiKit.keys(self, km)
+
+
+func _moedas() -> void:
+	if is_instance_valid(moeda_chip):
+		var novo := UiKit.fmt_int(GameData.coins)
+		if moeda_chip.lbl.text != novo:
+			moeda_chip.lbl.text = novo
+			moeda_chip.icon_node.bump()
 
 
 ## Botão quadrado do rodapé: desenho grande, nome curto embaixo e aviso no canto.
@@ -705,8 +717,31 @@ func _open_bau() -> void:
 	ob.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	ob.pressed.connect(_do_open_bau if n_ready > 0 else _close_popup)
 	v.add_child(ob)
-	UiKit.keys(popup, {KEY_ENTER: ob, KEY_ESCAPE: ob})
+	if n_ready > 1:
+		var todos := UiKit.button(tr("Abrir todos (%d)") % n_ready, Vector2(440, 70), false, 26)
+		todos.name = "AbrirTodos"
+		todos.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		todos.pressed.connect(_do_open_todos)
+		v.add_child(todos)
+	UiKit.keys(popup, {KEY_ENTER: ob, KEY_ESCAPE: ob} if n_ready <= 0 else {KEY_ENTER: ob})
 	UiKit.pop_in(win)
+
+
+## Todos os baús acumulados de uma vez: uma abertura só, com a soma e a maior raridade.
+func _do_open_todos() -> void:
+	var got := Meta.open_all()
+	_close_popup()
+	if got.is_empty():
+		return
+	var conta: Array = got["_conta"]
+	got.erase("_conta")
+	var partes := []
+	for i in 4:
+		if int(conta[i]) > 0:
+			partes.append("%d %s" % [int(conta[i]), tr(Meta.CHEST_TIERS[i])])
+	var r = RewardShow.open(self, got, true, tr("%d baús de uma vez") % conta.reduce(func(a, x): return a + x, 0), ", ".join(partes))
+	r.auto = GameData.args.has("qa")
+	r.closed.connect(func(): main.goto_map({}))
 
 
 func _wiggle(c: Control) -> void:
@@ -882,7 +917,7 @@ func _maybe_tip() -> void:
 
 func _stage_rewards(n: int) -> Dictionary:
 	var first := GameData.stage_stars(n) == 0
-	var coins := 8 + 2 * n + ((15 + n) if first else 0)
+	var coins := GameData.ouro_fase(n, first)
 	return {"coins": coins, "first": first}
 
 

@@ -1083,7 +1083,7 @@ func _build_missoes(first: bool) -> void:
 	qv.add_theme_constant_override("separation", 8)
 	qp.add_child(qv)
 	qv.add_child(UiKit.label("Missões de Oren", 26, UiKit.GOLD, 4))
-	qv.add_child(UiKit.wrap(UiKit.label("Pedidos curtos, sempre na mesma ordem. Conclua jogando qualquer fase (as já vencidas também valem).", 15, Color(1, 1, 1, 0.65)), 800.0))
+	qv.add_child(UiKit.wrap(UiKit.label("Pedidos curtos, sempre do lugar onde Arch está. Não gostou de um? Troque por algumas moedas.", 15, Color(1, 1, 1, 0.65)), 800.0))
 	for i in GameData.quests.size():
 		qv.add_child(_quest_row(i))
 	if GameData.bld("campo") < 1:
@@ -1114,7 +1114,29 @@ func _quest_row(i: int) -> Control:
 	b.disabled = not bool(d["done"])
 	b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	b.pressed.connect(_claim.bind(i, row))
-	row.add_child(b)
+	var lado := VBoxContainer.new()
+	lado.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	lado.add_theme_constant_override("separation", 6)
+	lado.add_child(b)
+	row.add_child(lado)
+	if not d["done"]:
+		var tb := UiKit.button(tr("Trocar  %d") % Meta.quest_troca_custo(), Vector2(200, 48), false, 17)
+		tb.name = "Trocar_%d" % i
+		tb.disabled = GameData.coins < Meta.quest_troca_custo()
+		var mo := Art.rect("coin00", Vector2(30, 30))
+		mo.position = Vector2(158, 12)
+		tb.add_child(mo)
+		# dois toques: o primeiro só pergunta
+		tb.pressed.connect(func():
+			if not tb.has_meta("certeza"):
+				tb.set_meta("certeza", true)
+				tb.text = tr("Confirmar?")
+				UiKit.toast(self, tr("Trocar este pedido por outro? O progresso dele se perde."), tb.get_global_rect().get_center() + Vector2(-140, -70))
+				return
+			if Meta.quest_troca(i):
+				Sfx.play("coin", 0.8)
+			_refresh())
+		lado.add_child(tb)
 	return row
 
 

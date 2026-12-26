@@ -73,9 +73,14 @@ func _build_tab(first: bool) -> void:
 			_build_equip(first)
 			if Unlocks.has("poder"):
 				content.add_child(_poderes())
-		"cura": _build_cura(first)
+		"cura":
+			_build_cura(first)
+			if GameData.postura_ativa() != "":
+				_build_posturas()
 		"forja": _build_forja(first)
-		"arvore": _build_arvore(first)
+		"arvore":
+			_build_arvore(first)
+			_ensina_arvore.call_deferred()
 
 
 ## Quem atende no prédio: retrato e uma frase.
@@ -473,8 +478,117 @@ func _process(delta: float) -> void:
 	scene.queue_redraw()
 
 
+const Foco = preload("res://scripts/foco.gd")
+const Treino = preload("res://scripts/treino.gd")
+var _ensinando := false
+
+
 func _welcome() -> void:
-	pass
+	if has_signal("despertou"):
+		connect("despertou", _depois_do_despertar)
+	if GameData.postura_ativa() != "" and not GameData.seen_story.has("tut_postura") and tab == "treino" and not _mudo():
+		await get_tree().create_timer(0.6).timeout
+		if not is_inside_tree() or not tab_btns.has("cura"):
+			return
+		await Foco.passo(self, {"txt": tr("O Lobo da Serra aprendeu posturas de luta! Toque na Curandeira para ver."), "alvo": func() -> Rect2: return tab_btns["cura"].get_global_rect(), "feito": func() -> bool: return tab == "cura"})
+
+
+func _mudo() -> bool:
+	return GameData.autotest or GameData.args.has("qa") and not GameData.args.has("tut")
+
+
+## Posturas do Lobo da Serra: uma de cada vez, troca livre aqui.
+func _build_posturas() -> void:
+	var p := UiKit.panel(Vector2(CARD_W, 0))
+	p.name = "Posturas"
+	content.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	v.add_child(UiKit.label("Postura do lobo", 24, UiKit.GOLD, 4))
+	for id: String in GameData.POSTURAS:
+		var d: Dictionary = GameData.POSTURAS[id]
+		var on := GameData.postura == id
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		v.add_child(h)
+		h.add_child(Art.rect(str(d["icon"]) if Art.tex(str(d["icon"])) else "ui_pata", Vector2(86, 86)))
+		var t2 := VBoxContainer.new()
+		t2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		t2.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(t2)
+		t2.add_child(UiKit.label(str(d["name"]), 22, UiKit.GOLD if on else UiKit.CREAM, 4))
+		t2.add_child(UiKit.wrap(UiKit.label(str(d["desc"]), 17, Color(1, 1, 1, 0.8), 3), 480.0))
+		var b := UiKit.button("Em uso" if on else "Usar", Vector2(180, 62), not on, 20)
+		b.name = "Post_" + id
+		b.disabled = on
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.pressed.connect(func():
+			GameData.postura = id
+			GameData.save_game()
+			Sfx.play("roar", 1.5, -6.0)
+			_refresh())
+		h.add_child(b)
+	if not GameData.seen_story.has("tut_postura") and not _mudo():
+		_ensina_postura.call_deferred(p)
+
+
+func _ensina_postura(p: Control) -> void:
+	if _ensinando:
+		return
+	_ensinando = true
+	GameData.seen_story["tut_postura"] = true
+	GameData.save_game()
+	await get_tree().create_timer(0.35).timeout
+	if is_instance_valid(p):
+		scroller.ensure_control_visible(p)
+		await get_tree().create_timer(0.3).timeout
+	var antes := GameData.postura
+	if is_instance_valid(p):
+		await Foco.passo(self, {"txt": tr("Escolha como o lobo luta. Dá para trocar quando quiser, sempre aqui. Toque em Usar!"), "alvo": func() -> Rect2: return p.get_global_rect() if is_instance_valid(p) else Rect2(16, 800, 860, 300), "feito": func() -> bool: return GameData.postura != antes})
+	_ensinando = false
+
+
+## Árvore: na primeira visita, o treino com Oren; depois a mão mostra onde aprender. No fim do Ato 2, o Despertar.
+func _ensina_arvore() -> void:
+	if _ensinando or _mudo() or tab != "arvore":
+		return
+	if GameData.awake_free() > 0 and pagina == "despertar" and not GameData.seen_story.has("tut_desp_btn"):
+		_ensinando = true
+		await get_tree().create_timer(0.5).timeout
+		var bd := content.find_child("Despertar", true, false) as Button
+		if bd:
+			GameData.seen_story["tut_desp_btn"] = true
+			scroller.ensure_control_visible(bd)
+			await get_tree().create_timer(0.3).timeout
+			if is_instance_valid(bd):
+				await Foco.passo(self, {"txt": tr("Você ganhou um ponto do Despertar. Toque aqui para aprender!"), "alvo": func() -> Rect2: return bd.get_global_rect() if is_instance_valid(bd) else Rect2(200, 1200, 480, 80), "feito": func() -> bool: return GameData.awake.has("despertar")})
+		_ensinando = false
+		return
+	if pagina != "elementos" or GameData.seen_story.has("treino_elem"):
+		return
+	_ensinando = true
+	GameData.seen_story["treino_elem"] = true
+	GameData.save_game()
+	await get_tree().create_timer(0.5).timeout
+	await Treino.elementos(self)
+	await get_tree().create_timer(0.3).timeout
+	var ba := content.find_child("Aprender", true, false) as Button
+	if ba and not ba.disabled:
+		scroller.ensure_control_visible(ba)
+		await get_tree().create_timer(0.3).timeout
+		var gasto := GameData.tree_spent()
+		if is_instance_valid(ba):
+			await Foco.passo(self, {"txt": tr("Escolha um galho e aprenda o primeiro grau. A tabela mostra o quanto você melhora."), "alvo": func() -> Rect2: return ba.get_global_rect() if is_instance_valid(ba) else Rect2(600, 1200, 230, 72), "feito": func() -> bool: return GameData.tree_spent() > gasto})
+	_ensinando = false
+
+
+## Aprendeu o Despertar: treina o toque e só então o jogo se despede do Ato 2.
+func _depois_do_despertar() -> void:
+	if not _mudo():
+		await Treino.despertar(self)
+	if not GameData.seen_story.has("fim2") and not GameData.args.has("qa"):
+		await main.show_story("fim2")
 
 
 func _unhandled_input(event: InputEvent) -> void:

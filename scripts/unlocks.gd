@@ -7,6 +7,7 @@ const STEPS := [
 	{"key": "defesa", "at": 4},      # vida de Arch, escudo e ervas (o 1º bicho que ataca)
 	{"key": "disparo", "at": 3},     # Disparo Certeiro
 	{"key": "bau", "at": 4},         # baús de estrelas, no mapa
+	{"key": "quadrado", "at": 5},    # conjunto 2x2 (ensinado na luta)
 	{"key": "vila", "at": 5},        # Vila, com a aba Equipamento
 	{"key": "toques", "at": 6},      # desafios de toque na defesa
 	{"key": "obras", "at": 7},       # Vila: construções

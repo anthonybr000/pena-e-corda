@@ -24,6 +24,8 @@ const Detona = preload("res://scripts/detona.gd")
 const Cena100 = preload("res://scripts/cena100.gd")
 const Brilhos = preload("res://scripts/brilhos.gd")
 const Meta = preload("res://scripts/meta.gd")
+const Bolsa = preload("res://scripts/bolsa.gd")
+const Foco = preload("res://scripts/foco.gd")
 ## Cor dos "estilhaços" de cada inimigo ao ser atingido (palha, pelo, penas...).
 const ENEMY_DEBRIS := {
 	"alvo": Color("e3c46a"), "alvo_movel": Color("e3c46a"), "coelho": Color("d8c8b0"),
@@ -125,7 +127,8 @@ var _struck := false
 var _demo := false
 var lobo: Node2D           # o companheiro, nas batalhas difíceis
 var _lobo_t := 0           # turnos até a próxima mordida
-var _lobo_salvou := false
+var _botes := 0            # ataques do lobo pedidos por conjuntos 2x2
+var _alvo_jogada := {}     # quem estava na luta quando a jogada começou
 var _tochas_ok := false    # já acendeu todas ao menos uma vez
 var _cena50 := 0           # A Sombra: 0 = nada, 1 = a transformação espera o fim da jogada, 2 = já foi
 var lobo_meter := 0.0      # barra do lobo: Patas enchem; cheia, o botão do lobo manda morder
@@ -155,6 +158,7 @@ var poderes
 var reacoes
 var detona                 # efeito das cargas consumidas pelo poder (detona.gd)
 var cena100                # efeitos da luta final (só na fase 100)
+var bolsa: Node            # itens usados no meio da luta (bolsa.gd)
 var brilhos                # brilho extra dos conjuntos, do 2x2, do lobo e dos itens
 var est_foe                # estados do inimigo e de Arch (dano que ainda vai entrar)
 var est_arch
@@ -300,6 +304,8 @@ func _intro() -> void:
 		add_shake(8)
 	await get_tree().create_timer(board.intro_duration() + 0.3).timeout
 	intro_done = true
+	if cena100:
+		cena100.entrada()
 	# novidades do Ato 2: uma janelinha na primeira vez
 	if not GameData.autotest:
 		if lobo_btn:
@@ -312,8 +318,94 @@ func _intro() -> void:
 			await _qte_tutorial("tut_desp", "O Despertar", "O fio dourado enche quando você perde saúde. Cheio, toque nele: por 3 jogadas, dobro de dano causado e recebido.", "ui_despertar")
 		if int(st.escuro) > 0:
 			await _qte_tutorial("tut_escuro", "Escuridão!", "As casas escuras escondem a peça. Um conjunto do lado ilumina por alguns turnos. O faro do lobo clareia tudo.", "ui_pata")
+	board.quadrados = Unlocks.has("quadrado")
 	board.locked = false
 	_coach()
+	_tutoriais14()
+
+
+## 0.14: cada novidade é ensinada com o jogador fazendo, na primeira luta em que ela aparece. Uma por luta.
+func _tutoriais14() -> void:
+	if GameData.autotest or GameData.args.has("qa") and not GameData.args.has("tut"):
+		return
+	if n == 100 or board.locked:
+		return
+	if lobo and Unlocks.has("quadrado") and not GameData.seen_story.has("tut_quad_lobo"):
+		await _ensina_quadrado("tut_quad_lobo", 0, "Quadrado de Flechas ou Patas chama o lobo: ele ataca junto! Arraste e veja.")
+	elif Unlocks.has("quadrado") and not GameData.seen_story.has("tut_quad") and not GameData.seen_story.has("tut_quad_lobo"):
+		await _ensina_quadrado("tut_quad", 0, "Novidade: quatro peças iguais em quadrado também formam conjunto. Arraste esta aqui!")
+	elif bolsa and not GameData.seen_story.has("tut_bolsa"):
+		await _ensina_bolsa()
+	elif GameData.unlocked >= GameData.TIPO_AT and magico() and int(enemy.get("every", 0)) > 0 and not GameData.seen_story.has("tut_tipo"):
+		await _ensina_tipo()
+
+
+func _visto(key: String) -> void:
+	GameData.seen_story[key] = true
+	GameData.save_game()
+
+
+func _ensina_quadrado(key: String, kind: int, txt: String) -> void:
+	var m: Array = board.arma_quadrado(kind)
+	if m.is_empty():
+		return
+	_visto(key)
+	board.so_troca = m
+	var a: Vector2 = board.to_global(board.cpos(m[0]))
+	var c: Vector2 = board.to_global(board.cpos(m[1]))
+	var meia: Vector2 = Vector2.ONE * float(board.cell) * 0.5
+	var area := Rect2(a - meia, meia * 2.0).merge(Rect2(c - meia, meia * 2.0))
+	await Foco.passo(self, {"txt": tr(txt), "alvo": func() -> Rect2: return area, "arrasta": [a, c], "folga": 6.0, "feito": func() -> bool: return board.so_troca.is_empty()})
+	board.so_troca = []
+
+
+func _ensina_bolsa() -> void:
+	_visto("tut_bolsa")
+	if bolsa.total() == 0:
+		GameData.add_mat("b_capa", 1)
+		bolsa.atualiza()
+		fx.text(_board_top() + Vector2(0, 40), "Presente da Vó Ilda: 1 Capa de Lã", Color("bfe9a0"), 30, 2.0)
+	await Foco.passo(self, {"txt": tr("Agora a bolsa vai com você para a luta. Toque nela!"), "alvo": func() -> Rect2: return bolsa.btn.get_global_rect(), "feito": func() -> bool: return bolsa.painel != null})
+	if bolsa.painel == null:
+		return
+	await get_tree().create_timer(0.5).timeout
+	if bolsa.painel == null:
+		return
+	var it: Button = null
+	for k in ["b_capa", "b_isca", "b_perf", "b_cha"]:
+		var x := bolsa.painel.find_child("Item_" + k, true, false) as Button
+		if x and not x.disabled:
+			it = x
+			break
+	if it == null:
+		return
+	await Foco.passo(self, {"txt": tr("Escolha um item. Ele faz efeito na hora e não gasta jogada."), "alvo": func() -> Rect2: return it.get_global_rect() if is_instance_valid(it) else Rect2(450, 800, 1, 1), "feito": func() -> bool: return bolsa.painel == null})
+
+
+func _ensina_tipo() -> void:
+	_visto("tut_tipo")
+	board.locked = true
+	await Foco.passo(self, {"txt": tr("Golpe mágico! Bichos de gelo, fogo e sombra batem com magia; os outros, com força. Toque para ver."), "alvo": func() -> Rect2: return Rect2(count_lbl.get_global_rect().position, Vector2(330, 34))})
+	var g = Guide.open(self, [{"title": "Físico ou mágico?", "art": Art.rect("ui_magico" if Art.tex("ui_magico") else "ui_gelo", Vector2(170, 170)), "text": "O escudo segura os dois. Mas algumas proteções valem só para um: a postura Defensiva do Lobo da Serra, por exemplo, corta golpes mágicos.", "ok": "Entendi!"}])
+	await g.closed
+	if not ended:
+		board.locked = false
+
+
+## Primeira vez com o arco cheio e cargas no inimigo: o jogador solta a reação com o próprio dedo.
+func _ensina_reacao() -> void:
+	if GameData.autotest or GameData.args.has("qa") and not GameData.args.has("tut") or GameData.seen_story.has("tut_reac") or meter < CHEIO or ended:
+		return
+	var maior := ""
+	for el: String in GameData.TREE_ORDER:
+		if cargas(el) >= 2 and (maior == "" or cargas(el) > cargas(maior)):
+			maior = el
+	if maior == "" or enemy.get("dead", false):
+		return
+	_visto("tut_reac")
+	var feito := [false]
+	skill_btn.fired.connect(func(): feito[0] = true, CONNECT_ONE_SHOT)
+	await Foco.passo(self, {"txt": tr({"fogo": "O inimigo está cheio de brasas e o arco está pronto. Toque no arco para explodir todas!", "gelo": "O inimigo está coberto de geada e o arco está pronto. Toque no arco para estilhaçar tudo!", "raio": "O inimigo está carregado de raio e o arco está pronto. Toque no arco para soltar o trovão!"}[maior]), "alvo": func() -> Rect2: return skill_btn.get_global_rect(), "feito": func() -> bool: return feito[0]})
 
 
 ## Uma frase por fase, só na primeira vez: o jogo ensina uma coisa de cada vez.
@@ -486,6 +578,22 @@ func _build_ui() -> void:
 	pb.tooltip_text = "Pausa (Esc)"
 	pb.pressed.connect(toggle_pause)
 	tr.add_child(pb)
+	# bolsa de itens
+	if Unlocks.has("consumiveis"):
+		var bb := UiKit.button("", Vector2(84, 62), false, 20)
+		bb.name = "Bolsa"
+		var bi := Art.rect("ui_bolsa" if Art.tex("ui_bolsa") else "it_b_cha", Vector2(64, 64))
+		bi.position = Vector2(10, 5)
+		bb.add_child(bi)
+		var dot := UiKit.badge_dot()
+		bb.add_child(dot)
+		dot.position = Vector2(54, -12)
+		bb.set_meta("dot", dot)
+		tr.add_child(bb)
+		tr.move_child(bb, pb.get_index())
+		bolsa = Bolsa.new()
+		add_child(bolsa)
+		bolsa.setup.call_deferred(self, bb)
 
 	# habilidade (progresso radial; Espaço dispara)
 	skill_btn = Widgets.SkillButton.new()
@@ -663,7 +771,11 @@ func _update_ui() -> void:
 		count_lbl.text = ""
 		var pv := _enemy_ability_preview()
 		if not dead and int(enemy.every) > 0:
-			count_lbl.text = tr("Golpe %d") % (int(pv["dmg"]) if int(pv["dmg"]) > 0 else int(enemy.atk))
+			var gd := int(pv["dmg"]) if int(pv["dmg"]) > 0 else int(enemy.atk)
+			if GameData.unlocked >= GameData.TIPO_AT:
+				count_lbl.text = (tr("Golpe mágico %d") if magico() else tr("Golpe físico %d")) % gd
+			else:
+				count_lbl.text = tr("Golpe %d") % gd
 			if bool(pv["warn"]):
 				count_lbl.text += " · " + tr(str(pv["text"]))
 		if _golpe > 0:
@@ -750,6 +862,10 @@ func _dano_fogo() -> float:
 ## Tudo o que mexe no dano de um elemento: fraqueza do bicho, Arco de Cristal e a postura elemental do lobo.
 func _elem(el: String) -> float:
 	return GameData.elem_mult(enemy, el) * (1.3 if GameData.wears("arco_cristal") else 1.0) * (1.05 if postura() == "elemental" else 1.0)
+
+
+func magico() -> bool:
+	return str(enemy.get("tipo", "fisico")) == "magico"
 
 
 ## Postura do Lobo da Serra nesta luta ("" = o lobo não está aqui ou ainda não aprendeu).
@@ -955,7 +1071,7 @@ func _kind_value(kind: int) -> float:
 		1: return GameData.shield_val()
 		2: return GameData.herb_val()
 		3: return GameData.feather_charge()
-		4: return 1.0
+		4: return GameData.ouro_peca(n)
 		5: return GameData.paw_charge()
 	return 0.0
 
@@ -1001,6 +1117,8 @@ func _on_cleared(entries: Array) -> void:
 			in_flight += 1
 			_hero_shoot(0.8)
 			fx.orb(list[0].pos, _enemy_hit_pos(), Color("ffe27a"), 0.08, 0.36, _land.bind(0, ouro, true), 1, 14.0)
+			if cena100:
+				cena100.tiro_desperto(list[0].pos)
 		var plan := []
 		for i in n_orbs:
 			var e: Dictionary = list[int(i * list.size() / float(n_orbs))]
@@ -1019,7 +1137,7 @@ func _on_cleared(entries: Array) -> void:
 ## Peggle: se uma das flechas desta jogada vai ser letal, a câmera desacelera e
 ## aproxima um instante antes de ela chegar.
 func _plan_final_blow(arrivals: Array, per: float) -> void:
-	if enemy.is_empty() or enemy.get("dead", false) or _final_armed:
+	if enemy.is_empty() or enemy.get("dead", false) or _final_armed or (_enemy_id == "sombra_final" and not _despertar):
 		return
 	arrivals.sort()
 	var hp_left := float(enemy.hp_cur) - _incoming
@@ -1181,6 +1299,9 @@ func _damage_enemy(v: float, big: bool, crit := false, puro := false) -> void:
 		enemy.hp_cur = 1.0
 		if _cena50 == 0:
 			_cena50 = 1
+	if _enemy_id == "sombra_final" and not _despertar and enemy.hp_cur < 1.0:
+		# fase 100: nada derruba a Sombra antes do Golpe do Inverno e do sacrifício de Bram
+		enemy.hp_cur = 1.0
 	total_damage += v
 	enemy_bar.set_value(enemy.hp_cur)
 	var lethal: bool = enemy.hp_cur <= 0.0
@@ -1286,6 +1407,12 @@ func _on_group(shape: String, kind: int, center: Vector2, count: int, combo: int
 		"5":
 			fx.text(center + Vector2(0, -20), "Peça de cores!", Color("fff0b0"), 42, 1.0, Vector2(0, -50), 1.1, -0.04, Color(1, 0.8, 1.0, 0.4))
 			fx.sparkles(center, Color("ffd9f0"), 14, 90, 0.9)
+		"Q":
+			brilhos.quadrado(center, kind)
+			var com_lobo := lobo != null and kind in [0, GameData.PATA]
+			fx.text(center + Vector2(0, -20), "Quadrado! O lobo ataca!" if com_lobo else "Quadrado!", light, 34, 0.9, Vector2(0, -60), 0.8, 0.0, Color(col, 0.35))
+			if com_lobo:
+				_bote_lobo()
 		"cor":
 			fx.text(center + Vector2(0, -20), tr("Todas as %s!") % tr(PLURAL[mini(kind, PLURAL.size() - 1)]), light, 42, 0.95, Vector2(0, -50), 1.1, -0.04, Color(col, 0.4))
 		_:
@@ -1311,6 +1438,7 @@ func _on_cascade(c: int) -> void:
 
 
 func _on_move() -> void:
+	_alvo_jogada = enemy
 	turn_start_hp = GameData.hp
 	moves_used += 1
 	arrows_move = 0
@@ -1478,6 +1606,7 @@ func _enemy_defeated() -> void:
 	fx.sparks(p, Color(1, 0.95, 0.7), 20 * k, 800, 0.45)
 	fx.dust(_to_fx(ENEMY_POS), 10 * k, 120, 34, 0.9)
 	var luto := n == 100     # a Sombra cai, mas Bram também caiu: ninguém comemora
+	var sobrio: bool = n in GameData.SEM_FESTA       # vitórias que a história não comemora
 	if not luto:
 		fx.text(p + Vector2(0, -130), "EXPULSO!" if boss else "Derrotado!", Color("ffe08a"), 60 if boss else 48, 1.6, Vector2(0, -40), 1.3, -0.05, Color(1, 0.75, 0.2, 0.4))
 	fx.text(p + Vector2(0, 40), "+%d %s" % [amt, tr(GameData.MATERIALS[drop].name)], GameData.MATERIALS[drop].color.lightened(0.3), 26, 1.6, Vector2(0, -30), 0.5)
@@ -1485,9 +1614,11 @@ func _enemy_defeated() -> void:
 	Sfx.play("drum", 0.9, -2.0)
 	if not luto:
 		Sfx.play("fanfare", 1.0, -2.0)
-	for i in (8 if not boss else 16):
+	var ouro := GameData.ouro_inimigo(n, boss)
+	var bolsas := 8 if not boss else 16
+	for i in bolsas:
 		in_flight += 1
-		fx.orb(p, _ctrl_pos(coin_icon), Color("f2c037"), 0.35 + i * 0.05, 0.6, _bonus_coin.bind(i), 0, 10.0)
+		fx.orb(p, _ctrl_pos(coin_icon), Color("f2c037"), 0.35 + i * 0.05, 0.6, _bonus_coin.bind(i, ouro / bolsas + (1 if i < ouro % bolsas else 0)), 0, 10.0)
 	_refresh_intent()
 	var en := enemy_node
 	var used_actor := false
@@ -1507,6 +1638,9 @@ func _enemy_defeated() -> void:
 			tw.tween_callback(_poof.bind(p))
 	if luto:
 		_luto()
+	elif sobrio and wave + 1 >= st.enemies.size():
+		hero.mood = -0.6
+		hero.look_at_point(enemy_node.global_position)
 	elif hero.has_method("celebrate") and wave + 1 >= st.enemies.size():
 		var twc := create_tween()
 		twc.tween_interval(0.5)
@@ -1553,9 +1687,9 @@ func _poof(p: Vector2) -> void:
 	Sfx.play("whoosh", 0.8, -6.0)
 
 
-func _bonus_coin(i := 0) -> void:
+func _bonus_coin(i := 0, v := 1) -> void:
 	in_flight = maxi(0, in_flight - 1)
-	coins_gained += 1
+	coins_gained += v
 	coin_icon.bump()
 	Sfx.play("coin", 1.05 + 0.04 * mini(i, 14), -10.0, 0.03)
 	_update_ui()
@@ -1625,6 +1759,7 @@ func _on_settled(_c: int) -> void:
 		fx.text(_ctrl_pos(hp_bar) + Vector2(0, -60), "Saúde baixa! Junte Ervas e Escudos", Color("ff8a7a"), 26, 1.6)
 	await board.garante_jogada()
 	board.locked = false
+	_ensina_reacao()
 
 
 ## Depois da jogada e antes do inimigo: tochas atiram, cipós crescem, o lobo morde.
@@ -1748,7 +1883,8 @@ func _frost_need() -> int:
 
 ## Depois da jogada: as Flechas deixam cargas no inimigo e cada elemento faz o seu (Fogo queima, Gelo atrasa, Raio cai do céu).
 func _elementos() -> void:
-	if not GameData.tree_open() or enemy.is_empty():
+	# as cargas ficam em quem levou as flechas, não no próximo da fila
+	if not GameData.tree_open() or enemy.is_empty() or not is_same(_alvo_jogada, enemy):
 		return
 	var p := _enemy_hit_pos()
 	var r := GameData.tree_rank("fogo")
@@ -2028,9 +2164,16 @@ func _final_turno() -> void:
 		edge_flash(Color(0.6, 0.8, 1.0), 0.7, 0.6)
 		Sfx.play("charge", 0.5)
 		fx.text(_board_top() + Vector2(0, 40), "GOLPE DO INVERNO", Color("cfe8ff"), 58, 2.2, Vector2(0, -10), 1.4, 0.0, Color(0.4, 0.6, 1, 0.5))
-		fx.text(_board_top() + Vector2(0, 110), "Impossível defender! Acabe com ela antes!", Color("ffd0d0"), 28, 2.2)
+		fx.text(_board_top() + Vector2(0, 110), "Impossível defender! Ela não cai enquanto o frio crescer!", Color("ffd0d0"), 26, 2.4)
+		cena100.metade()
+		if float(enemy.hp_cur) <= 1.5:
+			# caiu da metade ao fim de uma vez só: o golpe vem agora
+			await get_tree().create_timer(1.2).timeout
+			_golpe = 0
+			await _cena_bram()
 	elif _golpe > 0:
-		_golpe -= 1
+		_golpe = _golpe - 1 if float(enemy.hp_cur) > 1.5 else 0
+		cena100.contagem(_golpe)
 		var p := _enemy_hit_pos()
 		fx.converge(p, Color("bfe0ff"), 22, 300, 0.5, 8.0)
 		add_trauma(0.15 + 0.1 * (3 - _golpe))
@@ -2072,6 +2215,7 @@ func _cena_bram() -> void:
 
 func _golpe_em_bram() -> void:
 	var p := _to_fx(bram.position + Vector2(0, -140) * ACTOR_S) if bram else _hero_pos()
+	cena100.golpe_em_bram(p)
 	hitstop(0.25)
 	add_trauma(1.0, Vector2(-1, 0.2))
 	screen_flash(Color(0.85, 0.92, 1.0), 1.0)
@@ -2109,6 +2253,14 @@ func _desperta() -> void:
 	fx.text(_board_top() + Vector2(0, 124), "Cada conjunto vira um disparo!", Color("fff0c0"), 30, 2.4)
 	hero.modulate = Color(1.25, 1.12, 0.72)
 	GameData.hp = maxf(GameData.hp, GameData.max_hp() * 0.6)
+	cena100.despertar(hp_pos)
+	# a parte final não pode acabar num tiro só: a Sombra puxa o frio de volta
+	if float(enemy.hp_cur) < float(enemy.hp) * 0.25:
+		enemy.hp_cur = roundf(float(enemy.hp) * 0.25)
+		enemy_bar.set_value(enemy.hp_cur)
+		var ps := _enemy_hit_pos()
+		fx.converge(ps, Color("bfe0ff"), 30, 340, 0.6, 9.0)
+		fx.text(ps + Vector2(0, -230), "Ela puxa o frio de volta!", Color("cfe8ff"), 30, 2.0)
 	meter = 2.0
 	enemy["every"] = 2
 	countdown = 3
@@ -2124,6 +2276,8 @@ func _sombra_desfaz() -> void:
 	board.locked = true
 	var p := _enemy_hit_pos()
 	slowmo(1.2, 0.3)
+	if cena100:
+		cena100.queda(p)
 	fx.feathers(p, Color("4a3a8a"), 30, 520, 18, 2.4)
 	fx.shards(p, Color("e8f2ff"), 40, 600, 12, 1.4, Vector2(0, -1), 1.0)
 	fx.sparkles(p, Color.WHITE, 40, 260, 2.0)
@@ -2132,6 +2286,8 @@ func _sombra_desfaz() -> void:
 		tw.tween_property(enemy_node, "modulate", Color(1, 1, 1, 0.0), 1.8)
 	Sfx.play("whoosh", 0.5, -2.0)
 	await get_tree().create_timer(1.6).timeout
+	if not GameData.seen_story.has("cine_fim100") and not GameData.args.has("qa"):
+		await main.toca_cine("fim100")
 	if not GameData.seen_story.has("w100"):
 		await main.show_story("w100")
 
@@ -2165,9 +2321,19 @@ func _on_lobo() -> void:
 	_update_ui()
 	if GameData.pet >= 5:
 		hooks.quebra_defesas()
+	var mordido := enemy
+	GameData.count("mordida")
 	await _morde()
+	if GameData.pet >= 3:
+		# Lobo Guardião: volta e protege Arch
+		var esc := roundf(GameData.max_hp() * GameData.PET_ESCUDO)
+		block = minf(block + esc, GameData.max_hp() * 0.75)
+		brilhos.escudo_lobo(_hero_pos())
+		_agg_text("shield", _ctrl_pos(shield_icon) + Vector2(60, -10), esc, Color("a9cdff"), 30)
+		shield_icon.bump()
 	await _wait_flight()
-	if not enemy.get("dead", false):
+	# marca, susto e o resto só valem para quem levou a mordida (o próximo inimigo já pode estar em cena)
+	if is_same(mordido, enemy) and not enemy.get("dead", false):
 		hooks.acorda()
 		if GameData.pet >= 4:
 			marca_t = 2
@@ -2190,19 +2356,36 @@ func _on_lobo() -> void:
 	board.locked = false
 
 
-func _morde() -> void:
+## Conjunto 2x2 de Flechas ou Patas: o lobo salta e dá um bote curto. Não gasta a barra, não marca nem assusta.
+func _bote_lobo() -> void:
+	_botes += 1
+	if _botes > 1 or lobo == null:
+		return
+	while _botes > 0 and not ended and is_instance_valid(lobo):
+		in_flight += 1       # a jogada espera o lobo voltar
+		if not enemy.get("dead", false):
+			await _morde(GameData.BOTE)
+		_botes -= 1
+		in_flight = maxi(0, in_flight - 1)
+	_botes = 0
+
+
+## parte = 1 na mordida da barra cheia; menor no bote do 2x2.
+func _morde(parte := 1.0) -> void:
 	var d: Dictionary = GameData.PET[GameData.pet - 1]
+	var forte := parte >= 1.0
+	var quem := enemy
 	world.move_child(lobo, enemy_node.get_index())
-	Sfx.play("roar", 1.7 - 0.25 * GameData.pet, -5.0)
+	Sfx.play("roar", (1.7 if forte else 1.9) - 0.2 * GameData.pet, -5.0 if forte else -9.0)
 	lobo.anticipate(true)
-	await get_tree().create_timer(0.22).timeout
+	await get_tree().create_timer(0.22 if forte else 0.10).timeout
 	lobo.anticipate(false)
 	var hit := func():
-		var p := _enemy_hit_pos()
-		fx.shards(p, Color("e6eefc"), 14, 520, 11, 0.6, Vector2(1, -0.3), 1.0)
-		fx.ring(p, Color("dfe8ff"), 150, 12, 0.34)
-		Sfx.play("slash", 0.9)
-		_damage_enemy(roundf(GameData.skill_dmg() * float(d["dmg"])), true, true)
+		if not is_same(quem, enemy) or enemy.get("dead", false):
+			return
+		brilhos.mordida(_enemy_hit_pos(), forte)
+		Sfx.play("slash", 0.9 if forte else 1.15)
+		_damage_enemy(roundf(GameData.skill_dmg() * float(d["dmg"]) * parte * (1.25 if postura() == "ofensiva" else 1.0)), forte, true)
 	lobo.hit_frame.connect(hit, CONNECT_ONE_SHOT)
 	var dur: float = lobo.play_attack()
 	await get_tree().create_timer(dur + 0.05).timeout
@@ -2307,13 +2490,6 @@ func _enemy_strike() -> void:
 		edge_flash(Color(0.35, 0.6, 1.0), float(jb["flash"]) * 2.0)
 	if dmg > 0.0:
 		var jh := Juice.ev("hurt")
-		if lobo and GameData.pet >= 3 and not _lobo_salvou and dmg >= GameData.hp:
-			_lobo_salvou = true
-			dmg = maxf(0.0, GameData.hp - GameData.max_hp() * 0.2)
-			GameData.hp = maxf(GameData.hp, GameData.max_hp() * 0.2 + 0.01)
-			fx.text(hp_pos + Vector2(40, -250), "O Guardião salvou você!", Color("cfe2ff"), 36, 1.8)
-			fx.ring(hp_pos, Color("cfe2ff"), 240, 18, 0.5)
-			Sfx.play("roar", 0.8, 0.0)
 		_perde_vida(minf(dmg, GameData.hp))
 		GameData.hp = maxf(0.0, GameData.hp - dmg)
 		for k in 3:
@@ -2626,7 +2802,7 @@ func _fecha_fase() -> void:
 	GameData.tally_add(n, 0, game_time)
 	GameData.loss_row.erase(str(n))
 	var first := GameData.stage_stars(n) == 0
-	var reward_coins := coins_gained + 8 + 2 * n + ((15 + n) if first else 0)
+	var reward_coins := coins_gained + GameData.ouro_fase(n, first)
 	var heal := mh * 0.15
 	var hp_before := GameData.hp
 	GameData.hp = minf(mh, GameData.hp + heal)
@@ -2882,7 +3058,7 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, _healed: float
 		rays.create_tween().tween_method(func(v): rm.set_shader_parameter("power", v), 0.0, 1.15, 0.5)
 	var titulo := "Vitória!"
 	if act_end:
-		titulo = "Fim do Ato 2!"
+		titulo = "A Sombra caiu!"
 	elif n == 50:
 		titulo = "A Sombra escapou..."
 	var panel := UiKit.window(titulo if win else "Quase!", 780, ("wood" if n == 100 else "gold") if win else "danger", 48)
@@ -3037,6 +3213,8 @@ func _leave(params: Dictionary) -> void:
 		return
 	_leaving = true
 	var key := "w%d" % n
+	if n == 65 and params.has("unlocked") and not GameData.seen_story.has("cine_parede") and not GameData.args.has("qa") and not GameData.autotest:
+		await main.toca_cine("parede")
 	if params.has("unlocked") and GameData.STORY.has(key) and not GameData.seen_story.has(key):
 		await main.show_story(key)
 	else:
@@ -3047,7 +3225,7 @@ func _leave(params: Dictionary) -> void:
 		GameData.save_game()
 		await Opiniao.open(self, n, true).closed
 	if params.get("cidade", false):
-		main.goto_city()
+		main.goto_city("arvore" if GameData.awake_free() > 0 else "")
 	else:
 		main.goto_map(params)
 
