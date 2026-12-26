@@ -24,6 +24,12 @@ const CAVALGA := 0.42           # segundos do fade entre planos
 const RECORTE := {
 	"farol1_meio": [0.0, 450.7, 1.3333],
 	"farol3_frente": [0.0, 1214.7, 1.3333],
+	"trono1_meio": [0.0, 560.0, 1.3333],
+	"trono1_frente": [0.0, 1420.0, 1.3333],
+	"trono2_meio": [0.0, 296.0, 1.3333],
+	"trono2_penas": [45.3, 1061.3, 1.3333],
+	"trono3_corpo": [170.7, 708.0, 1.3333],
+	"trono3_asa": [461.3, 797.3, 1.3333],
 }
 
 const TITULOS := [["farol", "O farol apagado"], ["caverna", "A Caverna do Eco"], ["parede", "A parede de Teodor"], ["trono", "O Trono de Gelo"], ["fim100", "Amanhecer no cume"]]
@@ -47,7 +53,7 @@ const CENAS := {
 	"trono": [
 		{"c": [["trono1_fundo", 0.0], ["trono1_meio", 0.45], ["trono1_frente", 1.0]], "cam": [[20, 190, 1.0], [-6, -90, 1.14]], "dur": 6.4, "txt": "Doze anos depois, um Vigia volta ao cume.", "faz": "trono1", "som": [[0.1, "whoosh", 0.35, -8.0], [1.8, "whoosh", 0.3, -9.0], [2.4, "drum", 0.5, -10.0], [3.6, "whoosh", 0.4, -10.0], [4.4, "drum", 0.5, -8.0]]},
 		{"c": [["trono2_fundo", 0.0], ["trono2_meio", 0.3], ["trono2_penas", 0.85]], "cam": [[0, 250, 1.24], [0, -130, 1.0]], "dur": 6.8, "txt": "Seis subiram. Um desceu.", "faz": "trono2", "som": [[0.3, "ice", 0.5, -12.0], [1.6, "chime", 0.4, -10.0], [3.6, "drum", 0.42, -7.0]]},
-		{"c": [["trono3_fundo", 0.05]], "cam": [[0, 40, 1.02], [0, -90, 1.20]], "dur": 7.0, "txt": "A Sombra estava esperando.", "faz": "trono3", "som": [[0.4, "drum", 0.42, -8.0], [1.5, "drum", 0.42, -5.0], [2.3, "ice", 0.4, -4.0], [3.5, "whoosh", 0.28, -2.0], [3.7, "roar", 0.6, -4.0]]},
+		{"c": [["trono3_fundo", 0.05]], "cam": [[0, -90, 1.62], [0, -30, 1.0]], "dur": 7.0, "txt": "A Sombra estava esperando.", "faz": "trono3", "som": [[0.4, "drum", 0.42, -8.0], [1.5, "drum", 0.42, -5.0], [2.3, "ice", 0.4, -4.0], [3.5, "whoosh", 0.28, -2.0], [3.7, "roar", 0.6, -4.0]]},
 	],
 	"fim100": [
 		{"c": [["fim1_fundo", 0.0]], "cam": [[0, 60, 1.10], [0, -70, 1.0]], "dur": 7.0, "txt": "E a neve preta, enfim, ficou branca.", "faz": "fim1", "som": [[0.8, "chime", 0.45, -10.0], [2.2, "whoosh", 0.3, -8.0], [4.4, "chime", 0.6, -12.0]]},
@@ -179,6 +185,7 @@ func _abre(i: int) -> void:
 	_txt = tr(str(p["txt"]))
 	_letra = 0
 	legenda.text = _txt
+	_equilibra()
 	legenda.visible_characters = 0
 	legenda.modulate.a = 1.0
 	# a leitura nunca é cortada: no mínimo o tempo das letras e mais dois segundos
@@ -192,6 +199,20 @@ func _abre(i: int) -> void:
 	preto.color.a = 1.0
 	var tw := create_tween()
 	tw.tween_property(preto, "color:a", 0.0, CAVALGA + (0.5 if i == 0 else 0.0))
+
+
+## Linhas de tamanho parecido: nada de uma palavra sozinha embaixo.
+func _equilibra() -> void:
+	var f := legenda.label_settings.font
+	var fs := legenda.label_settings.font_size
+	var larg := Lay.W - 110.0
+	var alt := f.get_multiline_string_size(_txt, HORIZONTAL_ALIGNMENT_CENTER, larg, fs).y
+	if alt > fs * 1.9:
+		while larg > 300.0 and f.get_multiline_string_size(_txt, HORIZONTAL_ALIGNMENT_CENTER, larg - 20.0, fs).y <= alt:
+			larg -= 20.0
+		larg += 12.0
+	legenda.size.x = larg
+	legenda.position.x = (Lay.W - larg) * 0.5
 
 
 ## Uma imagem inteira vira uma camada; os filhos dela usam pixels da imagem, com (0,0) no centro.
@@ -529,7 +550,7 @@ func _p_farol1(_x := 0) -> void:
 	_anda(a, Vector2(-86, 640), Vector2(-14, 370), 1.0, 0.52, 1.25)
 	var l := _costas(chao, "lobo", Vector2(40, 590), 176.0, Color(1.0, 0.88, 0.95))
 	_anda(l, Vector2(66, 668), Vector2(58, 392), 1.0, 0.52, 1.7, 0.35)
-	var q := _chuvisco("poeira", 46, Color(0.78, 0.88, 1.0, 0.8), Vector2(-26, 16), Vector2(2, 6), true)
+	var q := _chuvisco("poeira", 46, Color(0.78, 0.88, 1.0, 0.8), Vector2(-26, 16), Vector2(4, 9), true)
 	q.balanco = 40.0
 
 
@@ -562,7 +583,7 @@ func _p_farol2(_x := 0) -> void:
 		arch.position = onde.call(0.02 + 0.60 * tt / dur)
 		lobo.position = onde.call(0.22 + 0.62 * tt / dur)
 		lobo.position.y += 6.0)
-	var g := _chuvisco("neve", 34, Color(0.86, 0.94, 1.0, 0.8), Vector2(6, 62), Vector2(2, 6))
+	var g := _chuvisco("neve", 34, Color(0.86, 0.94, 1.0, 0.8), Vector2(6, 62), Vector2(4, 10))
 	g.balanco = 14.0
 
 
@@ -586,7 +607,7 @@ func _p_farol3(_x := 0) -> void:
 		var im: Sprite2D = fr.get_node("img")
 		im.rotation = 0.012 * sin(tt * 1.1)
 		fr.modulate = Color(0.92, 0.92, 1.0).lerp(Color(0.74, 0.76, 0.95), _s(tt, 0.0, 2.5)))
-	_chuvisco("poeira", 40, Color(0.85, 0.92, 1.0, 0.75), Vector2(-5, 9), Vector2(2, 5), true, 22.0)
+	_chuvisco("poeira", 40, Color(0.85, 0.92, 1.0, 0.75), Vector2(-5, 9), Vector2(3, 8), true, 22.0)
 
 
 func _p_farol4(_x := 0) -> void:
@@ -1135,18 +1156,18 @@ func _p_trono1(_x := 0) -> void:
 	var ceu := _acha("trono1_fundo")
 	var c := _acha("trono1_meio")
 	_aurora(ceu, -620.0, 330.0, 0.55)
-	var lua := _luz(ceu, Vector2(120, -440), 330, Color(0.75, 0.85, 1.0, 0.34))
-	_cada.append(func(tt: float, _d: float): lua.modulate.a = 0.30 + 0.05 * sin(tt * 1.2))
+	var lua := _luz(ceu, Vector2(120, -440), 420, Color(0.60, 0.74, 1.0, 0.15))
+	_cada.append(func(tt: float, _d: float): lua.modulate.a = 0.13 + 0.03 * sin(tt * 1.2))
 	var b := _costas(c, "bram", Vector2.ZERO, 300.0, Color(0.80, 0.84, 1.10))
-	_anda(b, Vector2(132, 700), Vector2(62, 330), 0.92, 0.50, 1.05, 0.5)
+	_anda(b, Vector2(132, 700), Vector2(50, 150), 0.92, 0.38, 1.05, 0.5)
 	var a := _costas(c, "arch", Vector2.ZERO, 262.0, Color(0.80, 0.90, 1.12))
-	_anda(a, Vector2(-40, 664), Vector2(-22, 306), 0.92, 0.50, 1.15)
+	_anda(a, Vector2(-40, 664), Vector2(-26, 122), 0.92, 0.38, 1.15)
 	var l := _costas(c, "lobo", Vector2.ZERO, 184.0, Color(0.84, 0.90, 1.10))
-	_anda(l, Vector2(-196, 652), Vector2(-92, 296), 0.92, 0.50, 1.55, 0.25)
+	_anda(l, Vector2(-196, 652), Vector2(-86, 116), 0.92, 0.38, 1.55, 0.25)
 	# nevasca: dois planos de neve e riscos de vento
-	_chuvisco("neve", 70, Color(0.90, 0.95, 1.0, 0.9), Vector2(-330, 250), Vector2(2, 8), false, 34.0)
-	_chuvisco("neve", 14, Color(0.92, 0.96, 1.0, 0.55), Vector2(-640, 420), Vector2(12, 26), false, 50.0)
-	_chuvisco("vento", 8, Color(0.88, 0.94, 1.0, 0.26), Vector2(-760, 250), Vector2(2.5, 5.0), false, 0.0)
+	_chuvisco("neve", 70, Color(0.90, 0.95, 1.0, 0.9), Vector2(-330, 250), Vector2(5, 14), false, 34.0)
+	_chuvisco("neve", 14, Color(0.92, 0.96, 1.0, 0.55), Vector2(-640, 420), Vector2(18, 40), false, 50.0)
+	_chuvisco("vento", 8, Color(0.88, 0.94, 1.0, 0.34), Vector2(-760, 250), Vector2(3.5, 8.0), false, 0.0)
 
 
 ## Cortinas de aurora: faixas verticais que ondulam (um polígono só por cortina).
@@ -1199,11 +1220,11 @@ func _p_trono2(_x := 0) -> void:
 			var k := _s(tt, t0, t0 + 0.3)
 			var some := _s(tt, 3.6, 4.6)
 			g.modulate = Color(0.75, 0.88, 1.0, 0.42 * k * (1.0 - some)) if not ultima else Color(0.75, 0.88, 1.0).lerp(Color(1.0, 0.82, 0.45), some) * Color(1, 1, 1, 0.5 * k))
-	_chuvisco("neve", 54, Color(0.90, 0.95, 1.0, 0.9), Vector2(-60, 90), Vector2(2, 8))
-	_chuvisco("neve", 10, Color(0.92, 0.96, 1.0, 0.40), Vector2(-110, 150), Vector2(12, 24), false, 40.0)
+	_chuvisco("neve", 54, Color(0.90, 0.95, 1.0, 0.9), Vector2(-60, 90), Vector2(4, 12))
+	_chuvisco("neve", 10, Color(0.92, 0.96, 1.0, 0.40), Vector2(-110, 150), Vector2(16, 32), false, 40.0)
 
 
-const PENAS_X := [Vector2(-300, 300), Vector2(-205, 350), Vector2(-80, 420), Vector2(80, 420), Vector2(205, 350), Vector2(300, 300)]
+const PENAS_X := [Vector2(-300, 385), Vector2(-212, 405), Vector2(-78, 435), Vector2(98, 435), Vector2(204, 405), Vector2(303, 385)]
 
 
 ## No trono: escuro, dois olhos, e as asas se abrem.
@@ -1223,14 +1244,14 @@ func _p_trono3(_x := 0) -> void:
 		asas.append([raiz, q])
 	var corpo := _figura("trono3_corpo")
 	c.add_child(corpo)
-	var halo := _luz(c, Vector2(0, -170), 300, Color(0.45, 0.28, 1.0, 0.0))
+	var halo := _luz(c, Vector2(0, -90), 330, Color(0.45, 0.28, 1.0, 0.0))
 	c.move_child(halo, 3)
 	var olhos := OlhosBrancos.new()
-	olhos.position = Vector2(0, -118)
-	olhos.scale = Vector2(0.86, 0.86)
+	olhos.position = Vector2(0, -46)
+	olhos.scale = Vector2(0.98, 0.98)
 	c.add_child(olhos)
-	var neve := _chuvisco("neve", 50, Color(0.86, 0.92, 1.0, 0.85), Vector2(-50, 90), Vector2(2, 8))
-	var negra := _chuvisco("neve", 44, Color(0.05, 0.03, 0.10, 0.9), Vector2(30, 120), Vector2(4, 13), false, 40.0)
+	var neve := _chuvisco("neve", 50, Color(0.86, 0.92, 1.0, 0.85), Vector2(-50, 90), Vector2(4, 12))
+	var negra := _chuvisco("neve", 44, Color(0.05, 0.03, 0.10, 0.9), Vector2(30, 120), Vector2(6, 18), false, 40.0)
 	negra.forca = 0.0
 	_cada.append(func(tt: float, _d: float):
 		olhos.abre = _s(tt, 2.2, 2.42) * (1.0 - _s(tt, 2.95, 3.0) + _s(tt, 3.06, 3.14))
@@ -1242,12 +1263,12 @@ func _p_trono3(_x := 0) -> void:
 		var passa := 0.10 * exp(-maxf(0.0, tt - 4.25) * 2.4) * sin(maxf(0.0, tt - 4.25) * 6.0)
 		for a in asas:
 			var q: float = a[1]
-			var abre: float = lerpf(0.98, 0.0, k) + 0.16 * ante - passa + 0.03 * sin(tt * 1.7) * k
+			var abre: float = lerpf(0.98, -0.30, k) + 0.16 * ante - passa + 0.03 * sin(tt * 1.7) * k
 			(a[0] as Node2D).rotation = abre * q
 			(a[0] as Node2D).scale = Vector2(q * lerpf(0.52, 1.0, k), lerpf(0.86, 1.0, k))
 		corpo.modulate = Color(0.55, 0.55, 0.75).lerp(Color.WHITE, _s(tt, 2.2, 3.6))
 		for a in asas:
-			(a[0] as Node2D).modulate = corpo.modulate
+			(a[0] as Node2D).modulate = corpo.modulate * Color(1.55, 1.45, 1.75)
 		halo.modulate.a = 0.5 * _s(tt, 2.2, 4.2)
 		negra.forca = _s(tt, 3.5, 4.6)
 		neve.forca = 1.0 - 0.8 * _s(tt, 3.5, 4.6)
@@ -1293,7 +1314,7 @@ func _p_fim1(_x := 0) -> void:
 	var flocos := Desfaz.new()
 	flocos.position = Vector2(0, -20)
 	c.add_child(flocos)
-	var neve := _chuvisco("neve", 86, Color(0.05, 0.04, 0.10, 0.95), Vector2(-26, 96), Vector2(3, 11), false, 40.0)
+	var neve := _chuvisco("neve", 86, Color(0.05, 0.04, 0.10, 0.95), Vector2(-26, 96), Vector2(5, 16), false, 40.0)
 	neve.cor2 = Color(0.96, 0.98, 1.0, 0.95)
 	_cada.append(func(tt: float, d: float):
 		var k := _s(tt, 1.7, 5.4)
@@ -1358,7 +1379,7 @@ func _p_fim2(_x := 0) -> void:
 		var im: Sprite2D = g.get_node("img")
 		im.scale.y = _esc_y("fim2_meio") * (1.0 + 0.006 * sin(tt * 1.9))
 		im.position.y = _pos_y("fim2_meio") - 0.006 * sin(tt * 1.9) * im.texture.get_size().y * _esc_y("fim2_meio"))
-	var n := _chuvisco("neve", 46, Color(1.0, 0.97, 0.95, 0.9), Vector2(-10, 40), Vector2(2, 7))
+	var n := _chuvisco("neve", 46, Color(1.0, 0.97, 0.95, 0.9), Vector2(-10, 40), Vector2(4, 12))
 	n.balanco = 34.0
 
 
