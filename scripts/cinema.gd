@@ -63,7 +63,7 @@ const CENAS := {
 	],
 	"trono": [
 		{"c": [["trono1_fundo", 0.0], ["trono1_meio", 0.45], ["trono1_frente", 1.0]], "cam": [[20, 190, 1.0], [-6, -90, 1.14]], "dur": 6.4, "txt": "Doze anos depois, um Vigia volta ao cume.", "faz": "trono1", "som": [[0.1, "whoosh", 0.35, -8.0], [1.8, "whoosh", 0.3, -9.0], [2.4, "drum", 0.5, -10.0], [3.6, "whoosh", 0.4, -10.0], [4.4, "drum", 0.5, -8.0]]},
-		{"c": [["trono2_fundo", 0.0], ["trono2_meio", 0.3], ["trono2_penas", 0.85]], "cam": [[0, 250, 1.24], [0, -130, 1.0]], "dur": 6.8, "txt": "Seis subiram. Um desceu.", "faz": "trono2", "som": [[0.3, "ice", 0.5, -12.0], [1.6, "chime", 0.4, -10.0], [3.6, "drum", 0.42, -7.0]]},
+		{"c": [["trono2_fundo", 0.0], ["trono2_meio", 0.3], ["trono2_penas", 0.85]], "cam": [[0, 250, 1.24], [0, -70, 1.0]], "dur": 6.8, "txt": "Seis subiram. Um desceu.", "faz": "trono2", "som": [[0.3, "ice", 0.5, -12.0], [1.6, "chime", 0.4, -10.0], [3.6, "drum", 0.42, -7.0]]},
 		{"c": [["trono3_fundo", 0.05]], "cam": [[0, -90, 1.62], [0, -30, 1.0]], "dur": 7.0, "txt": "A Sombra estava esperando.", "faz": "trono3", "som": [[0.4, "drum", 0.42, -8.0], [1.5, "drum", 0.42, -5.0], [2.3, "ice", 0.4, -4.0], [3.5, "whoosh", 0.28, -2.0], [3.7, "roar", 0.6, -4.0]]},
 	],
 	"fim100": [
@@ -644,7 +644,8 @@ func _p_farol4(_x := 0) -> void:
 	var r := Riscado.new()
 	r.texto = tr("“Ele usa a voz de quem perdemos.”")
 	r.fonte = UiKit.bold_font()
-	r.position = Vector2(-300, -560)
+	# no alto da janela, qualquer que seja a altura da tela
+	r.position = Vector2(-300, maxf(-560.0, 150.0 - janela.size.y * 0.5 / (janela.size.x * 1.07 / LADO.x)))
 	r.largura = 600.0
 	c.add_child(r)
 	c.move_child(r, 1)
@@ -661,21 +662,29 @@ func _p_farol4(_x := 0) -> void:
 	vao.position = Vector2(236, 480)
 	c.add_child(vao)
 	var fumo: Array = []
-	for i in 7:
-		var m := _mancha(vao, Vector2(0, 0), Vector2(150, 190), 0.0)
+	for i in 5:
+		var m := _mancha(vao, Vector2(0, 0), Vector2(190, 230), 0.0)
 		m.modulate = Color(0.03, 0.02, 0.07, 0.0)
 		fumo.append(m)
 	var corpo := Node2D.new()
 	vao.add_child(corpo)
-	for par in [[Vector2(0, -150), 74.0, 84.0], [Vector2(0, -20), 120.0, 150.0], [Vector2(0, 120), 150.0, 190.0]]:
-		var m := _mancha(corpo, par[0], Vector2(par[1], par[2]), 1.0)
-		m.modulate = Color(0.02, 0.015, 0.05, 1.0)
+	# o mesmo vulto do cume, quase só contorno
+	var vulto := _figura("fim1_corpo")
+	vulto.position = vulto.position * 0.66 + Vector2(0, -76)
+	vulto.scale *= 0.66
+	vulto.modulate = Color(0.56, 0.52, 0.66)
+	# as asas somem em fumaça nas pontas
+	var sm := ShaderMaterial.new()
+	sm.shader = Shader.new()
+	sm.shader.code = "shader_type canvas_item;\nvoid fragment() {\n\tCOLOR.a *= smoothstep(0.02, 0.26, UV.x) * smoothstep(0.02, 0.26, 1.0 - UV.x) * smoothstep(0.0, 0.22, 1.0 - UV.y);\n}\n"
+	vulto.material = sm
+	corpo.add_child(vulto)
 	# contorno frio por trás, para o vulto se destacar do breu
-	var aura := _luz(vao, Vector2.ZERO, 250, Color(0.40, 0.28, 0.95, 0.0), 1.35)
+	var aura := _luz(vao, Vector2.ZERO, 420, Color(0.34, 0.24, 0.85, 0.0), 1.25)
 	vao.move_child(aura, 0)
 	var olhos := OlhosBrancos.new()
 	olhos.position = Vector2(0, -150)
-	olhos.scale = Vector2(1.05, 1.05)
+	olhos.scale = Vector2(0.80, 0.80)
 	corpo.add_child(olhos)
 	_cada.append(func(tt: float, _d: float):
 		var e := _s(tt, 4.0, 5.6)
@@ -683,13 +692,13 @@ func _p_farol4(_x := 0) -> void:
 		corpo.scale = Vector2(1.0, 1.0) * lerpf(0.8, 1.12, e)
 		corpo.modulate.a = _s(tt, 4.0, 4.9)
 		aura.position = corpo.position + Vector2(10, -20)
-		aura.modulate.a = 0.75 * _s(tt, 4.2, 5.4)
+		aura.modulate.a = 0.22 * _s(tt, 4.2, 5.4)
 		olhos.abre = _s(tt, 5.2, 5.5) * (1.0 - _s(fmod(tt, 9.0), 6.35, 6.4) + _s(fmod(tt, 9.0), 6.45, 6.55))
 		olhos.queue_redraw()
 		for i in fumo.size():
 			var a := TAU * i / fumo.size() + tt * 0.5
 			fumo[i].position = corpo.position + Vector2(cos(a) * 90.0, sin(a) * 150.0)
-			fumo[i].modulate.a = 0.55 * corpo.modulate.a)
+			fumo[i].modulate.a = 0.45 * corpo.modulate.a)
 
 
 ## Texto raspado na parede: risco claro com sombra fina, e um ponto de brilho onde a ponta passa.
