@@ -7,6 +7,8 @@ extends Node2D
 ##   solar — Flecha Solar: a flecha sobe, o amuleto abre um sol em cima do inimigo e uma coluna de luz desce.
 
 const Art = preload("res://scripts/art.gd")
+const Fx = preload("res://scripts/fx.gd")
+const BREU := Color(0.02, 0.01, 0.06)
 
 var b: Node2D               # a batalha
 var fx: Node2D
@@ -23,6 +25,7 @@ var sol := 0.0              # tamanho do sol
 var coluna := 0.0           # coluna de luz (0..1)
 var gira := 0.0             # laço sobre a cabeça
 var claro: ColorRect
+var brilho: Node2D          # figuras do atlas somadas por cima (asas da águia, coluna de sol)
 var breu: ColorRect         # escurece só o cenário e o tabuleiro: os personagens e a luz ficam acesos
 
 
@@ -39,8 +42,12 @@ func _ready() -> void:
 	claro.position = Vector2(-100, -100)
 	add_child(claro)
 	claro.show_behind_parent = true
+	brilho = Node2D.new()
+	brilho.material = Fx.material_lote()
+	brilho.draw.connect(_draw_brilho)
+	add_child(brilho)
 	breu = ColorRect.new()
-	breu.color = Color(0.02, 0.01, 0.06, 0.0)
+	breu.color = Color(BREU, 0.0)
 	breu.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	breu.size = Vector2(1100, 2600)
 	breu.position = Vector2(-100, -100)
@@ -55,10 +62,23 @@ func apaga(k_: float, dur: float) -> void:
 	tw.tween_property(b.board, "modulate", Color.WHITE.lerp(Color(0.32, 0.30, 0.42), k_), dur)
 
 
+## Clarão atrás dos personagens: por um instante o fundo vira uma cor só e o inimigo, uma silhueta preta.
+func contra_luz(dur: float, cor: Color) -> void:
+	b.reacoes.silhueta = dur
+	if b.enemy_node and is_instance_valid(b.enemy_node):
+		b.enemy_node.modulate = Color(0.04, 0.03, 0.12)
+	if not bool(GameData.settings.flashes):
+		return
+	var a := breu.color.a
+	breu.color = Color(cor, 0.94)
+	get_tree().create_timer(dur).timeout.connect(func(): breu.color = Color(BREU, a))
+
+
 func _process(delta: float) -> void:
 	t += delta
 	if modo != "" or aperto > 0.0:
 		queue_redraw()
+		brilho.queue_redraw()
 
 
 func _s() -> float:
@@ -78,6 +98,8 @@ func _tw(prop: String, ate: float, dur: float, trans := Tween.TRANS_SINE, ease_ 
 # ======================= antes do toque =======================
 
 func prepara(id: String) -> void:
+	if b.intent:      # a etiqueta do próximo golpe sai da frente enquanto o poder acontece
+		create_tween().tween_property(b.intent, "modulate:a", 0.0, 0.15)
 	alvo = b._enemy_hit_pos()
 	arco = fx.to_local(b.hero.global_position + Vector2(58, -118) * _s())
 	match id:
@@ -96,7 +118,7 @@ func prepara(id: String) -> void:
 			b.hero.shoot_pose(1.0)
 			_puxa(0.45)
 			b.hero.look_at_point(b.hero.global_position + Vector2(260, -900) * _s())
-			create_tween().tween_property(claro, "color:a", 0.20, 0.4)
+			_entardece(0.55, 0.4)
 			fx.converge(arco, Color("ffe27a"), 30, 260, 0.5, 9.0)
 			b.edge_flash(Color(1.0, 0.8, 0.3), 0.55, 0.5)
 			await _espera(0.35)
@@ -141,6 +163,11 @@ func solta(id: String, acerta: Callable) -> void:
 		_: await _certeiro(acerta)
 	modo = ""
 	queue_redraw()
+	brilho.queue_redraw()
+	if b.intent:
+		var tw := create_tween()
+		tw.tween_interval(1.2)
+		tw.tween_property(b.intent, "modulate:a", 1.0, 0.25)
 
 
 func _certeiro(acerta: Callable) -> void:
@@ -175,6 +202,11 @@ func _certeiro(acerta: Callable) -> void:
 				fx.sparkles(ponta + w, Color("e6d2ff"), 1, 8, 0.5)
 		if not passou and u >= ate:
 			passou = true
+			contra_luz(0.075, Color(0.62, 0.36, 1.0))
+			fx.lance(alvo, alvo - (alvo - arco).normalized() * 520, alvo + (alvo - arco).normalized() * 520, Color(1, 0.96, 1.0), 46, 0.3)
+			Sfx.play("slash", 0.6, 0.0)
+			b.add_trauma(0.35, alvo - arco)
+			await _espera(0.06)
 			_impacto_certeiro()
 			acerta.call()
 	apaga(0.0, 0.35)
@@ -192,6 +224,8 @@ func _impacto_certeiro() -> void:
 	fx.shards(p, Color("e8d8ff"), 24, 820, 13, 0.9, d, 0.7)
 	fx.feathers(p, Color("e9ddff"), 14, 420, 15, 1.6)
 	fx.feathers(p, Color("b48aff"), 8, 320, 12, 1.4)
+	# marca da águia: as três garras abertas no ponto do tiro
+	fx.solta("garra", p, Vector2.ZERO, 0.34, 150.0 * _s(), Color(0.86, 0.68, 1.0), {"rot": -1.1, "soma": true, "t0": 0.5, "pico": 0.2, "t1": 1.1, "some": 0.7})
 	b.screen_flash(Color(0.85, 0.7, 1.0), 0.32)
 	b.edge_flash(Color(0.75, 0.55, 1.0), 0.6, 0.1)
 	Sfx.play("crit", 0.8, 0.0)
@@ -232,6 +266,10 @@ func _corda(acerta: Callable) -> void:
 	b.hero.create_tween().tween_property(b.hero, "position:x", b.hero.position.x + 10.0, 0.4)
 	Sfx.play("whoosh", 0.6, 2.0)
 	b.add_trauma(0.3, Vector2(-1, 0))
+	var meio := (arco + alvo) * 0.5
+	for i in 5:
+		fx.solta("risco", meio + Vector2(randf_range(-60, 60), randf_range(-46, 46)) * _s(), Vector2(-820, 0), 0.24, randf_range(70, 130) * _s(), Color(1, 0.88, 0.6), {"soma": true, "arr": 4.0, "some": 0.7})
+	fx.glow_flash(alvo, Color(1, 0.85, 0.5), 130 * _s(), 0.18)
 	var tw := en.create_tween()
 	tw.tween_property(en, "position", casa + Vector2(-90, -46) * _s(), 0.13).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(en, "position", casa + Vector2(-120, 0) * _s(), 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
@@ -241,9 +279,17 @@ func _corda(acerta: Callable) -> void:
 	fx.dust(chao, 16, 170, 46, 0.9, Color(0.86, 0.76, 0.58, 0.75), 90)
 	fx.ring(chao, Color("ffdf9a"), 260, 16, 0.4, 20.0, 0.3)
 	fx.shards(chao, Color("b98a52"), 12, 520, 12, 0.7, Vector2(0, -1), 1.2)
-	b.add_shake(20.0, Vector2(0, 1))
+	# o chão racha embaixo dele
+	for i in 7:
+		var a := PI * (i + 0.5) / 7.0
+		var d := Vector2(cos(a), 0.30 * sin(a))
+		for q in [Color(0.16, 0.09, 0.05, 0.85), Color(1, 0.80, 0.45)]:
+			fx.solta("risco", chao + d * 74.0 * _s(), Vector2.ZERO, 0.75 if q.r < 0.5 else 0.3, randf_range(58, 96) * _s(), q, {"rot": d.angle(), "soma": q.r > 0.5, "t0": 0.2, "pico": 0.12, "some": 0.6})
+	b.hitstop(0.04)
+	b.add_shake(22.0, Vector2(0, 1))
 	Sfx.play("bighit", 0.75)
 	Sfx.play("land", 0.6)
+	Sfx.impact(0.8, 0.8, 0.0)
 	acerta.call()
 	en.squash = Vector2(1.3, 0.65)
 	var tw2 := en.create_tween()
@@ -279,7 +325,8 @@ func _solar(acerta: Callable) -> void:
 	sol = 0.01
 	coluna = 0.0
 	_tw("sol", 1.0, 0.42, Tween.TRANS_BACK, Tween.EASE_OUT)
-	create_tween().tween_property(claro, "color:a", 0.42, 0.35)
+	_entardece(0.80, 0.35)
+	create_tween().tween_property(claro, "color:a", 0.10, 0.35)
 	Sfx.play("chime", 0.5)
 	Sfx.play("fanfare", 0.7, -5.0)
 	b._zoom_hold_focus = alvo
@@ -293,8 +340,14 @@ func _solar(acerta: Callable) -> void:
 	_tw("coluna", 1.0, 0.09, Tween.TRANS_QUAD, Tween.EASE_IN)
 	await _espera(0.09)
 	var chao: Vector2 = b._to_fx(b.ENEMY_POS)
-	b.screen_flash(Color(1, 0.94, 0.7), 0.6)
+	b.screen_flash(Color(1, 0.90, 0.6), 0.42)
 	b.edge_flash(Color(1, 0.82, 0.35), 0.9, 0.35)
+	b.hitstop(0.05)
+	fx.onda(chao + Vector2(0, -60) * _s(), 420.0 * _s(), 0.5)
+	for i in 9:
+		var a := TAU * i / 9.0
+		var d := Vector2(cos(a), 0.28 * sin(a))
+		fx.solta("risco", chao + d * 120.0 * _s(), d * 300.0, 0.55, randf_range(70, 120) * _s(), Color(1, 0.84, 0.4), {"rot": d.angle(), "soma": true, "arr": 4.0, "some": 0.8})
 	b.add_shake(18.0, Vector2(0, 1))
 	for i in 3:
 		fx.ring(chao, Color("ffe27a"), 220 + 120 * i, 18, 0.45 + 0.12 * i, 30.0, 0.3)
@@ -308,12 +361,21 @@ func _solar(acerta: Callable) -> void:
 		b.add_shake(5.0)
 	_tw("coluna", 0.0, 0.28)
 	_tw("sol", 0.0, 0.35, Tween.TRANS_BACK, Tween.EASE_IN)
-	create_tween().tween_property(claro, "color:a", 0.0, 0.5)
+	create_tween().tween_property(claro, "color:a", 0.0, 0.4)
+	_entardece(0.0, 0.45)
 	await _espera(0.35)
 
 
+## O céu atrás dos personagens fica cor de brasa para o sol aparecer (sem lavar a tela inteira).
+func _entardece(a: float, dur: float) -> void:
+	if breu.color.a < 0.02:
+		breu.color = Color(0.50, 0.17, 0.06, 0.0)
+	var tw := create_tween()
+	tw.tween_property(breu, "color", Color(0.50, 0.17, 0.06, a) if a > 0.0 else Color(BREU, 0.0), dur)
+
+
 func _pos_sol() -> Vector2:
-	return Vector2(alvo.x, alvo.y - 250.0 * _s())
+	return Vector2(alvo.x, alvo.y - 205.0 * _s())
 
 
 # ======================= desenho =======================
@@ -391,22 +453,10 @@ func _draw() -> void:
 		"enrola", "enrola_solto":
 			_corda_de(arco, b._enemy_hit_pos() + Vector2(-54, 0) * s, 60.0 * folga * s)
 		"penas":
-			# seis penas de luz giram e fecham em volta do arco
-			for i in 6:
-				var a := t * 7.0 + TAU * i / 6.0
-				var r := lerpf(210.0, 62.0, k) * s
-				var p := arco + Vector2(cos(a) * r, sin(a) * r * 0.7)
-				_luz(p, Vector2(44, 13) * s, Color(0.78, 0.6, 1.0, 0.9 * k), a + PI * 0.5)
-				_luz(p, Vector2(22, 6) * s, Color(1, 1, 1, 0.9 * k), a + PI * 0.5)
 			_luz(arco, Vector2(130, 130) * s * (0.8 + 0.2 * sin(t * 20.0)), Color(0.65, 0.45, 1.0, 0.55 * k))
 		"aguia":
 			_luz(ponta, Vector2(220, 90) * s, Color(0.7, 0.5, 1.0, 0.9), ang)
 			_flecha("flecha_aguia", ponta, ang, 330.0 * s)
-			# asas de luz da águia, abertas para trás
-			for q in [-1.0, 1.0]:
-				for i in 4:
-					var d := Vector2.from_angle(ang + PI - q * (0.35 + 0.22 * i))
-					_luz(ponta - Vector2.from_angle(ang) * 120.0 * s + d * (70 + 26 * i) * s, Vector2(100 - 12 * i, 15) * s, Color(0.86, 0.74, 1.0, 0.75), d.angle())
 		"mira_ceu":
 			_luz(arco, Vector2(150, 150) * s * (0.85 + 0.15 * sin(t * 18.0)), Color(1, 0.82, 0.35, 0.8))
 			for i in 8:
@@ -414,18 +464,7 @@ func _draw() -> void:
 				_luz(arco + Vector2.from_angle(a) * 70.0 * s, Vector2(60, 7) * s, Color(1, 0.9, 0.55, 0.7), a)
 		"sol":
 			var p := _pos_sol()
-			var chao: Vector2 = b._to_fx(b.ENEMY_POS)
-			if coluna > 0.02:
-				var h := (chao.y - p.y) * minf(1.0, coluna * 1.02)
-				var w := 120.0 * s * (0.86 + 0.14 * sin(t * 40.0)) * minf(1.0, coluna)
-				for camada in 3:
-					var ww: float = w * [1.5, 1.0, 0.48][camada]
-					if ww < 2.0 or h < 4.0:
-						continue
-					var cor: Color = [Color(1, 0.62, 0.15, 0.35), Color(1, 0.84, 0.36, 0.65), Color(1, 0.99, 0.88, 0.92)][camada]
-					draw_polygon(PackedVector2Array([p + Vector2(-ww * 0.6, 0), p + Vector2(ww * 0.6, 0), p + Vector2(ww, h), p + Vector2(-ww, h)]), PackedColorArray([Color(cor, 0.0) if camada == 0 else cor, Color(cor, 0.0) if camada == 0 else cor, Color(cor, cor.a * 0.8), Color(cor, cor.a * 0.8)]))
-				_luz(Vector2(p.x, chao.y), Vector2(w * 3.2, w * 0.9), Color(1, 0.9, 0.5, 0.9 * coluna))
-			var r := 118.0 * s * sol
+			var r := 100.0 * s * sol
 			_luz(p, Vector2(r, r) * 3.4, Color(1, 0.75, 0.25, 0.75))
 			for i in (12 if r > 6.0 else 0):
 				var a := TAU * i / 12.0 - t * 0.9
@@ -439,3 +478,52 @@ func _draw() -> void:
 				draw_texture_rect(tx, Rect2(-r * 1.25, -r * 1.25, r * 2.5, r * 2.5), false)
 			draw_set_transform(Vector2.ZERO)
 			_luz(p, Vector2(r, r) * 0.9, Color(1, 1, 0.9, 0.65 + 0.3 * sin(t * 24.0)))
+
+
+func _draw_brilho() -> void:
+	var s := _s()
+	match modo:
+		"penas":
+			# seis penas da águia giram e fecham no arco
+			for i in 6:
+				var a := t * 7.0 + TAU * i / 6.0
+				var r := lerpf(230.0, 70.0, k) * s
+				var p := arco + Vector2(cos(a) * r, sin(a) * r * 0.62)
+				var f := (0.8 + 0.25 * sin(a)) * s
+				Fx.figura(brilho, "nucleo", p, 0.0, 62.0 * f, 62.0 * f, Color(0.55, 0.28, 1.0, -0.9 * k))
+				Fx.figura(brilho, "pena1", p, a + 0.9, 42.0 * f, 42.0 * f, Color(1.0, 0.92, 1.15, k))
+		"aguia":
+			# asas abertas para trás, batendo uma vez durante o voo; a cabeça da flecha é o bico
+			var dir := Vector2.from_angle(ang)
+			var m := 178.0 * s
+			var raiz := Vector2(18.0 / 128.0 - 1.0, 226.0 / 128.0 - 1.0) * m
+			var tx := Art.tex("fx_atlas")
+			var bate := 0.16 * sin(t * 22.0)
+			for lado in [1.0, -1.0]:
+				for camada in 2:
+					brilho.draw_set_transform(ponta - dir * 118.0 * s, ang + (0.10 + bate) * lado, Vector2(-1.0, lado))
+					brilho.draw_texture_rect_region(tx, Rect2(-raiz - Vector2(m, m), Vector2(m, m) * 2.0).grow(10.0 * s * (1 - camada)), Fx.REG["asa"], Color(0.55, 0.26, 1.0, -0.9) if camada == 0 else Color(0.86, 0.74, 1.0, -0.95))
+			Fx.figura(brilho, "nucleo", ponta, 0.0, 150.0 * s, 150.0 * s, Color(0.8, 0.6, 1.0, -0.9))
+			Fx.figura(brilho, "risco", ponta - dir * 210.0 * s, ang, 380.0 * s, 34.0 * s, Color(0.95, 0.85, 1.0, -0.9))
+		"sol":
+			var p := _pos_sol()
+			var chao: Vector2 = b._to_fx(b.ENEMY_POS)
+			var pulsa := 0.92 + 0.08 * sin(t * 40.0)
+			if coluna > 0.02:
+				var h := (chao.y - p.y) * minf(1.0, coluna)
+				var meio := p + Vector2(0, h * 0.5)
+				var w := 150.0 * s * pulsa * minf(1.0, coluna)
+				# três luzes esticadas: larga e laranja, média e dourada, miolo branco
+				Fx.figura(brilho, "nucleo", meio, 0.0, w * 2.3, h * 1.15, Color(1.0, 0.45, 0.08, -0.95))
+				Fx.figura(brilho, "nucleo", meio, 0.0, w * 1.35, h * 1.25, Color(1.0, 0.74, 0.25, -1.0))
+				Fx.figura(brilho, "risco", meio, PI * 0.5, h * 0.78, w * 1.5, Color(1.0, 0.92, 0.62, -1.0))
+				Fx.figura(brilho, "risco", meio, PI * 0.5, h * 0.74, w * 0.8, Color(1.0, 1.0, 0.92, -1.0))
+				# grãos de luz que descem na coluna
+				for i in 9:
+					var u := fmod(t * 2.6 + i * 0.37, 1.0)
+					Fx.figura(brilho, "estrela", p + Vector2(sin(i * 2.4) * w * 0.62, h * u), t + i, 26.0 * s, 26.0 * s, Color(1, 0.95, 0.7, -sin(u * PI)))
+				Fx.figura(brilho, "nucleo", Vector2(p.x, chao.y), 0.0, w * 3.0, w * 0.9, Color(1, 0.82, 0.4, -coluna))
+			var r := 100.0 * s * sol
+			Fx.figura(brilho, "nucleo", p, 0.0, r * 3.6, r * 3.6, Color(1.0, 0.55, 0.12, -0.8))
+			Fx.figura(brilho, "nucleo", p, 0.0, r * 1.5 * pulsa, r * 1.5 * pulsa, Color(1.0, 0.92, 0.65, -0.9))
+	brilho.draw_set_transform(Vector2.ZERO)
