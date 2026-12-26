@@ -616,7 +616,7 @@ func enemy_stats(id: String, n: int) -> Dictionary:
 	e["id"] = id
 	var hp_mult := MEDIUM_HP if MEDIUM_STAGES.has(n) else 1.0
 	e["hp"] = roundf(float(e.hp) * hp_curve(n) * hp_mult)
-	e["atk"] = roundf(float(e.atk) * (1.0 + 0.02 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 30) + 0.005 * maxi(0, n - 50)) * (1.0 if n <= 38 else (0.86 if n <= 50 else (0.77 if n <= 70 else 1.04))))
+	e["atk"] = roundf(float(e.atk) * (1.0 + 0.02 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 30) + 0.005 * maxi(0, n - 50)) * (1.0 if n <= 38 else (0.83 if n <= 44 else (0.77 if n <= 70 else 1.04))))
 	e["hp_cur"] = e.hp
 	# estado da habilidade (por inimigo, zera a cada novo inimigo)
 	e["ab_n"] = 0
