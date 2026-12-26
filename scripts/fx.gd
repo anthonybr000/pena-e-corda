@@ -14,6 +14,11 @@ const REG := {
 	"folha1": Rect2(0, 256, 128, 128), "folha2": Rect2(128, 256, 128, 128), "pena1": Rect2(256, 256, 128, 128), "pena2": Rect2(384, 256, 128, 128),
 	"poeira": Rect2(512, 256, 128, 128), "respingo": Rect2(640, 256, 128, 128), "faisca": Rect2(768, 256, 128, 32),
 	"flecha": Rect2(0, 400, 512, 96), "flecha_pena": Rect2(512, 400, 170, 96),
+	# 0.14: elementos, lobo, conjuntos e a luta final
+	"asa": Rect2(0, 512, 256, 256), "lobo": Rect2(256, 512, 256, 256), "garra": Rect2(512, 512, 256, 256), "selo": Rect2(768, 512, 256, 256),
+	"brasa": Rect2(0, 768, 128, 128), "chama1": Rect2(128, 768, 128, 128), "chama2": Rect2(256, 768, 128, 128), "chama3": Rect2(384, 768, 128, 128), "chama4": Rect2(512, 768, 128, 128),
+	"orbe": Rect2(640, 768, 128, 128), "floco": Rect2(768, 768, 128, 128), "gota": Rect2(896, 768, 128, 128),
+	"lasca": Rect2(0, 896, 256, 128), "dentes": Rect2(256, 896, 256, 128), "pata": Rect2(512, 896, 128, 128), "casa": Rect2(640, 896, 128, 128), "risco": Rect2(768, 896, 256, 64),
 }
 const MAX := 760
 ## Cor com alfa negativo = soma (brilho); positivo = mistura normal. O sumiço é por erosão da borda.
@@ -89,6 +94,7 @@ class Fita:
 	var larg := 16.0
 	var vida := 0.22
 	var preso := true
+	var inteira := false      # mesma largura da base à ponta (raios)
 
 	func ponto(p: Vector2) -> void:
 		if pts.is_empty() or pts[-1].distance_squared_to(p) > 30.0:
@@ -103,6 +109,7 @@ var texts: Array = []
 var fitas: Array[Fita] = []
 var lancas: Array = []         # rasgos retos (especial de linha)
 var miras: Array = []
+var desenhos: Array[Callable] = []   # quem desenha figuras próprias dentro do lote (detona, brilhos, cena100): recebe este nó
 var lote: Node2D
 var luz: Node2D
 var text_layer: Node2D
@@ -119,12 +126,7 @@ func _ready() -> void:
 	luz.material = m
 	add_child(luz)
 	lote = Node2D.new()
-	if _sh == null:
-		_sh = Shader.new()
-		_sh.code = LOTE
-	var sm := ShaderMaterial.new()
-	sm.shader = _sh
-	lote.material = sm
+	lote.material = material_lote()
 	add_child(lote)
 	text_layer = Node2D.new()
 	add_child(text_layer)
@@ -135,6 +137,22 @@ func _ready() -> void:
 
 func q() -> float:
 	return GameData.fx_mult()
+
+
+## O material do lote, para outro nó desenhar o mesmo atlas em outra camada (atrás do inimigo, no céu...).
+static func material_lote() -> ShaderMaterial:
+	if _sh == null:
+		_sh = Shader.new()
+		_sh.code = LOTE
+	var sm := ShaderMaterial.new()
+	sm.shader = _sh
+	return sm
+
+
+## Uma figura do atlas num nó qualquer com o material do lote. Alfa negativo = soma (brilho).
+static func figura(ci: CanvasItem, nome: String, pos: Vector2, ang: float, hx: float, hy: float, cor: Color) -> void:
+	ci.draw_set_transform(pos, ang, Vector2.ONE)
+	ci.draw_texture_rect_region(Art.tex("fx_atlas"), Rect2(-hx, -hy, hx * 2.0, hy * 2.0), REG[nome], cor)
 
 
 func _n(n: float) -> int:
@@ -154,6 +172,14 @@ func _nova(nome: String, pos: Vector2, vel: Vector2, vida: float, tam: float, co
 	p.fase = randf() * TAU
 	if parts.size() < MAX:
 		parts.append(p)
+	return p
+
+
+## Partícula sob medida: `op` troca qualquer campo de P (giro, grav, arr, t0, t1, pico, some, soma, rot, t...).
+func solta(nome: String, pos: Vector2, vel: Vector2, vida: float, tam: float, cor: Color, op := {}) -> P:
+	var p := _nova(nome, pos, vel, vida, tam, cor)
+	for k in op:
+		p.set(k, op[k])
 	return p
 
 
@@ -368,6 +394,46 @@ func bolt(a: Vector2, b: Vector2, color: Color, life := 0.3, jag := 22.0) -> voi
 		fitas.append(f)
 
 
+## Raio grosso com galhos: tronco em três camadas e ramos que saem dele para baixo.
+func trovao(a: Vector2, b: Vector2, cor: Color, larg := 60.0, vida := 0.34, galhos := 5, jag := 46.0) -> void:
+	var eixo := b - a
+	var perp := eixo.normalized().orthogonal()
+	var n := 11
+	var tronco := PackedVector2Array()
+	var j := 0.0
+	for i in n + 1:
+		var k := float(i) / n
+		j = clampf(j + randf_range(-1.0, 1.0) * 0.9, -1.0, 1.0)
+		tronco.append(a.lerp(b, k) + perp * j * jag * minf(1.0, k * 4.0) * (1.0 - pow(k, 6.0)))
+	for camada in 3:
+		_fita_pronta(tronco, [Color(cor, 0.55), cor, Color.WHITE][camada], larg * [1.9, 1.0, 0.42][camada], vida * [0.8, 1.0, 0.85][camada])
+	for g in _n(galhos):
+		var i0 := randi_range(2, n - 2)
+		var lado := 1.0 if randf() < 0.5 else -1.0
+		var d := eixo.normalized().rotated(lado * randf_range(0.45, 0.95))
+		var p := tronco[i0]
+		var pts := PackedVector2Array([p])
+		var passo := eixo.length() * randf_range(0.035, 0.065)
+		for k in randi_range(4, 7):
+			p += d.rotated(randf_range(-0.6, 0.6)) * passo
+			pts.append(p)
+		_fita_pronta(pts, cor, larg * 0.42, vida * 0.7)
+		_fita_pronta(pts, Color.WHITE, larg * 0.16, vida * 0.6)
+
+
+func _fita_pronta(pts: PackedVector2Array, cor: Color, larg: float, vida: float) -> Fita:
+	var f := Fita.new()
+	f.preso = false
+	f.vida = vida
+	f.larg = larg
+	f.cor = cor
+	f.pts = pts
+	f.ts.resize(pts.size())
+	f.inteira = true
+	fitas.append(f)
+	return f
+
+
 # ---------------- textos ----------------
 
 ## Texto flutuante: cada letra entra com a sua mola. Devolve o dicionário para quem quiser atualizar
@@ -405,7 +471,7 @@ func text_alive(p: Dictionary) -> bool:
 # ---------------- projéteis ----------------
 
 ## Projétil que viaja em arco até o alvo e chama cb ao chegar.
-## style: 0 = bola de luz, 1 = flecha, 2 = flecha gigante (Disparo Certeiro), 3 = flecha caindo (chuva)
+## style: 0 = bola de luz, 1 = flecha, 2 = flecha gigante (Disparo Certeiro), 3 = flecha caindo (chuva), 4 = gota d'água, 5 = brasa
 func orb(from: Vector2, to: Vector2, color: Color, delay: float, dur: float, cb: Callable, style := 0, size := 12.0, arc := -1.0) -> void:
 	var mid := (from + to) * 0.5
 	var perp := (to - from).normalized().orthogonal()
@@ -416,8 +482,8 @@ func orb(from: Vector2, to: Vector2, color: Color, delay: float, dur: float, cb:
 		ctrl = mid
 	var f := Fita.new()
 	f.cor = Color(color, 0.9)
-	f.larg = size * [2.4, 2.2, 7.0, 2.2][style]
-	f.vida = [0.20, 0.15, 0.30, 0.14][style]
+	f.larg = size * [2.4, 2.2, 7.0, 2.2, 1.6, 2.6][style]
+	f.vida = [0.20, 0.15, 0.30, 0.14, 0.16, 0.22][style]
 	fitas.append(f)
 	orbs.append({"from": from, "ctrl": ctrl, "to": to, "t": -delay, "dur": dur, "color": color, "cb": cb, "style": style, "sz": size, "pos": from, "prev": from, "emit": 0.0, "fita": f})
 
@@ -531,7 +597,7 @@ func _voa(delta: float) -> void:
 			var e := f * (0.72 + 0.28 * f)
 			if o.style == 3:
 				e = f * f
-			elif o.style == 0:
+			elif o.style == 0 or o.style >= 4:
 				e = f * f * (1.6 - 0.6 * f)
 			var a: Vector2 = o.from
 			var c: Vector2 = o.ctrl
@@ -540,7 +606,7 @@ func _voa(delta: float) -> void:
 			o.pos = a * (1 - e) * (1 - e) + c * 2.0 * (1 - e) * e + b * e * e
 			(o.fita as Fita).ponto(o.pos)
 			o.emit += delta
-			var rate: float = [0.05, 0.06, 0.016, 0.07][o.style] / q()
+			var rate: float = [0.05, 0.06, 0.016, 0.07, 0.08, 0.04][o.style] / q()
 			while o.emit > rate:
 				o.emit -= rate
 				var p := _nova("estrela" if randf() < 0.4 else "faisca", o.pos + Vector2(randf_range(-8, 8), randf_range(-8, 8)) * (2.0 if o.style == 2 else 1.0), Vector2(randf_range(-50, 50), randf_range(-70, 20)), 0.3, randf_range(9, 16) * (1.6 if o.style == 2 else 1.0), (o.color as Color).lightened(0.4))
@@ -559,12 +625,18 @@ func _voa(delta: float) -> void:
 
 # ---------------- desenho ----------------
 
+func quad(nome: String, pos: Vector2, ang: float, hx: float, hy: float, cor: Color) -> void:
+	_quad(nome, pos, ang, hx, hy, cor)
+
+
 func _quad(nome: String, pos: Vector2, ang: float, hx: float, hy: float, cor: Color) -> void:
 	lote.draw_set_transform(pos, ang, Vector2.ONE)
 	lote.draw_texture_rect_region(atlas, Rect2(-hx, -hy, hx * 2.0, hy * 2.0), REG[nome], cor)
 
 
 func _draw_lote() -> void:
+	for d in desenhos:
+		d.call(self)
 	for p in parts:
 		if p.t < 0.0:
 			continue
@@ -615,8 +687,16 @@ func _draw_lote() -> void:
 			_quad("nucleo", o.pos, 0.0, s, s, Color(col, -0.95))
 			_quad("nucleo", o.pos, 0.0, s * 0.5, s * 0.5, Color(1, 1, 1, -0.95))
 			continue
+		if o.style == 5:
+			_quad("nucleo", o.pos, 0.0, o.sz * 3.4, o.sz * 3.4, Color(1, 0.5, 0.12, -0.9))
+			_quad("brasa", o.pos, o.t * 9.0, o.sz * 1.7, o.sz * 1.7, Color(1.3, 1.2, 1.1))
+			continue
 		var dir: Vector2 = o.pos - o.prev
 		var ang := dir.angle() if dir.length() > 0.01 else ((o.to - o.from) as Vector2).angle()
+		if o.style == 4:
+			_quad("nucleo", o.pos, 0.0, o.sz * 3.0, o.sz * 3.0, Color(0.45, 0.8, 1.0, -0.6))
+			_quad("gota", o.pos, ang, o.sz * 2.3, o.sz * 2.3, Color.WHITE)
+			continue
 		var hx: float = 40.0 * [1.0, 1.0, 2.7, 1.25][o.style]
 		if o.style == 2:
 			_quad("nucleo", o.pos, 0.0, 150, 150, Color(col, -0.8))
@@ -663,13 +743,13 @@ func _draw_luz() -> void:
 			var nn := (c - a).normalized().orthogonal()
 			var f := float(i) / (n - 1)
 			var idade := clampf(1.0 - r.ts[i] / r.vida, 0.0, 1.0)
-			var w := r.larg * 0.5 * pow(f if r.preso or r.ts[0] > 0.0 else 1.0, 0.7) * (0.35 + 0.65 * idade)
+			var w := r.larg * 0.5 * (0.35 + 0.65 * idade) * (lerpf(1.0, 0.45, f) if r.inteira else pow(f if r.preso or r.ts[0] > 0.0 else 1.0, 0.7))
 			v.append(r.pts[i] + nn * w)
 			v.append(r.pts[i] - nn * w)
 			uv.append(Vector2(f, 0.0))
 			uv.append(Vector2(f, 1.0))
 			var col := r.cor.lerp(Color(1, 1, 1, r.cor.a), f * f * 0.65)
-			col.a *= sqrt(f) * idade
+			col.a *= (1.0 if r.inteira else sqrt(f)) * idade
 			cs.append(col)
 			cs.append(col)
 			if i > 0:
