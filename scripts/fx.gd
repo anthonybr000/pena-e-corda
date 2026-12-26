@@ -135,6 +135,20 @@ func _ready() -> void:
 	text_layer.draw.connect(_draw_text)
 
 
+## Par de asas a partir das costas em c. m = meia largura do desenho; a raiz da asa fica em (18, 226) de 256.
+static func asas(ci: CanvasItem, c: Vector2, m: float, gira: float, cor: Color, halo: Color) -> void:
+	if m < 2.0:
+		return
+	var tex := Art.tex("fx_atlas")
+	var raiz := Vector2(18.0 / 128.0 - 1.0, 226.0 / 128.0 - 1.0) * m
+	var rect := Rect2(-raiz - Vector2(m, m), Vector2(m, m) * 2.0)
+	for lado in [1.0, -1.0]:
+		ci.draw_set_transform(c, gira * lado, Vector2(lado, 1.0))
+		ci.draw_texture_rect_region(tex, rect.grow(m * 0.055), REG["asa"], halo)
+		ci.draw_texture_rect_region(tex, rect, REG["asa"], cor)
+	ci.draw_set_transform(Vector2.ZERO)
+
+
 func q() -> float:
 	return GameData.fx_mult()
 

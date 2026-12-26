@@ -61,7 +61,8 @@ var _anel_alt := 1.0
 var grade := 0.0         # Prisão de Gelo: 0..1 = barras fechadas
 var grade_n := 0
 var silhueta := 0.0      # o inimigo vira sombra contra o clarão (s)
-var asas := 0.0          # asas de luz atrás de Arch (0..1; quem acende é a cena ou o Despertar)
+var asas := 0.0          # Despertar: asas de luz atrás de Arch, só no começo (s que faltam)
+var _penas: Array = []   # Despertar: uma pena dourada em órbita por jogada que falta
 
 
 func setup(batalha: Node2D) -> void:
@@ -207,7 +208,12 @@ func _process(delta: float) -> void:
 	silhueta = maxf(0.0, silhueta - delta)
 	_acerta_cargas(delta, vivo)
 	marca = move_toward(marca, 1.0 if vivo and b.marca_t > 0 else 0.0, delta * 3.0)
-	aura = move_toward(aura, 1.0 if b.desperto() and not b.ended else 0.0, delta * 2.2)
+	var acordado: bool = b.desperto() and not b.ended
+	if acordado and aura <= 0.0 and b.desp_t > 0:
+		asas = 2.5       # abrem no estouro, meio segundo depois do toque
+	aura = move_toward(aura, 1.0 if acordado else 0.0, delta * 2.2)
+	asas = maxf(0.0, asas - delta)
+	_conta_penas(delta, b.desp_t if acordado else 0)
 	if bloco > 0.0:
 		bloco -= delta
 		if bloco <= 0.0 and vivo:
@@ -236,9 +242,9 @@ func _process(delta: float) -> void:
 			_tom = Color(0.6, 0.6, 0.8)
 		elif vivo and not b._cena_corre():
 			en.modulate = Color(_tom.r, _tom.g, _tom.b, en.modulate.a)
-	_poe(_aura_r, b.hero.position + Vector2(0, 14 * s), Vector2(290, 400) * s, aura)
-	_aura_r.modulate.a = 0.86
-	if aura > 0.3 and randf() < delta * 10.0 * fx.q():
+	_poe(_aura_r, b.hero.position + Vector2(0, 12 * s), Vector2(236, 240) * s, aura * 0.85)
+	_aura_r.modulate.a = 0.62
+	if aura > 0.3 and randf() < delta * 7.0 * fx.q():
 		fx.sparkles(b.hero.position + Vector2(randf_range(-80, 80), randf_range(-220, -10)) * s, Color("ffe7a0"), 1, 10, 0.8)
 	frente.queue_redraw()
 	_cima.queue_redraw()
@@ -262,8 +268,67 @@ func _nasce(idade: float) -> float:
 	return 1.0 - exp(-9.0 * idade) * cos(20.0 * idade)
 
 
+func _conta_penas(delta: float, n: int) -> void:
+	for i in _penas.size():
+		_penas[i] += delta
+	while _penas.size() < n:
+		_penas.append(-0.12 * _penas.size())
+	while _penas.size() > n:
+		var p := _lugar_pena(_penas.size() - 1, _penas.size())
+		_penas.pop_back()
+		fx.sparks(Vector2(p.x, p.y), Color("ffd36a"), 8, 480, 0.4)
+		fx.feathers(Vector2(p.x, p.y), Color("ffe7a0"), 2, 160, 12, 1.0)
+
+
+func _lugar_pena(i: int, n: int) -> Vector3:
+	var g := t * 2.1 + TAU * i / maxi(1, n)
+	return Vector3(b.hero.position.x + cos(g) * 104.0 * b.ACTOR_S, b.hero.position.y + (-116.0 + sin(g) * 26.0 + 5.0 * sin(t * 3.0 + i)) * b.ACTOR_S, sin(g))
+
+
+## Aura do Despertar: círculo de luz no chão, colunas finas que sobem e as penas que contam as jogadas.
+func _desenha_aura(ci: CanvasItem, na_frente: bool) -> void:
+	var s: float = b.ACTOR_S
+	var h: Vector2 = b.hero.position + Vector2(0, 6) * s
+	if not na_frente:
+		if asas > 0.0 and asas < 2.0:
+			var ab := 1.0 - exp(-6.0 * (2.0 - asas)) * cos(10.0 * (2.0 - asas))
+			var al := minf(1.0, asas * 1.6)
+			Fx.figura(ci, "nucleo", h + Vector2(-6, -120) * s, 0.0, 300.0 * s, 270.0 * s, Color(1, 0.72, 0.26, -0.75 * al))
+			Fx.asas(ci, h + Vector2(-6, -118) * s, 156.0 * ab * s, 0.05 * sin(t * 2.6) + 0.35 - 0.35 * ab, Color(al, 0.86 * al, 0.48 * al, -1.0), Color(0.8 * al, 0.5 * al, 0.13 * al, -1.0))
+		var pulso := fmod(t * 0.8, 1.0)
+		ci.draw_set_transform(h, 0.0, Vector2(1.0, 0.27))
+		var tx := Art.tex("fx_atlas")
+		for k in 2:
+			var r: float = [118.0, 80.0 + 90.0 * pulso][k] * 1.33 * s
+			var a: float = [0.95, 0.8 * (1.0 - pulso)][k] * aura
+			ci.draw_texture_rect_region(tx, Rect2(-r, -r, r * 2.0, r * 2.0), Fx.REG["anel"], Color(1.0, 0.80, 0.32, -a))
+		Fx.figura(ci, "nucleo", h, 0.0, 190.0 * s, 56.0 * s, Color(1.0, 0.70, 0.22, -0.8 * aura))
+	# colunas: metade atrás, metade na frente
+	for i in 5:
+		var g := i * 2.513 + (0.0 if na_frente else PI)
+		var f := fmod(t * (0.55 + 0.09 * i) + i * 0.37, 1.0)
+		var x := cos(g) * 96.0
+		if (sin(g) > 0.0) != na_frente:
+			x = -x * 0.8
+		var y := absf(sin(g)) * 22.0 * (1.0 if na_frente else -1.0)
+		var a := sin(f * PI) * aura * (0.75 if na_frente else 0.6)
+		Fx.figura(ci, "risco", h + Vector2(x, y - 40.0 - 150.0 * f) * s, PI * 0.5, (30.0 + 34.0 * sin(f * PI)) * s, 9.0 * s, Color(1.0, 0.84, 0.42, -a))
+	for i in _penas.size():
+		var v := _lugar_pena(i, _penas.size())
+		if (v.z >= 0.0) != na_frente:
+			continue
+		var k := _nasce(_penas[i]) * (0.88 + 0.16 * v.z) * s
+		if k < 0.03:
+			continue
+		var luz := 1.0 if na_frente else 0.75
+		Fx.figura(ci, "nucleo", Vector2(v.x, v.y), 0.0, 44.0 * k, 44.0 * k, Color(1.0, 0.72, 0.22, -0.75 * luz))
+		Fx.figura(ci, "pena1", Vector2(v.x, v.y), -0.9 + 0.25 * sin(t * 2.4 + i * 2.0), 30.0 * k, 30.0 * k, Color(1.35 * luz, 1.05 * luz, 0.50 * luz))
+
+
 func _draw_atras() -> void:
 	var s := _corpo()
+	if aura > 0.01:
+		_desenha_aura(_atras, false)
 	if anel > 0.01:
 		_desenha_anel(_atras, false, s)
 	_orbes(_atras, false, s)
@@ -272,6 +337,8 @@ func _draw_atras() -> void:
 
 
 func _draw_cima() -> void:
+	if aura > 0.01:
+		_desenha_aura(_cima, true)
 	if b.enemy_node == null or not is_instance_valid(b.enemy_node):
 		return
 	var s := _corpo()
