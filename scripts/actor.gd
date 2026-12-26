@@ -46,23 +46,28 @@ const ARQ := {
 }
 const ARTE_DE := {
 	"lobo_geada": "lobo", "corvo_geada": "corvo", "urso_caverna": "urso", "aguia_real": "aguia", "auroque": "auroque_branco",
-	"aranha": "aranha_albina", "polvo_gigante": "polvo", "eco_sombra": "espectro",
-	"eco_cardo": "cardo", "eco_grumo": "goblin_rei", "eco_teodor": "teodor",
-	"corvo_espectro": "corvo", "urso_espectro": "urso_branco", "vigia_espectro": "teodor",
+	"aranha": "aranha_albina", "polvo_gigante": "polvo",
+}
+## Espectros da geleira: art/pers/<look> própria (corpo translúcido que se desfaz em névoa). Flutuam,
+## soltam fiapos de névoa por baixo e deixam rastro frio. Cor da névoa de cada um.
+const NEVOA := {
+	"espectro": Color(0.72, 0.90, 1.0), "corvo_espectro": Color(0.72, 0.90, 1.0), "urso_espectro": Color(0.72, 0.90, 1.0),
+	"vigia_espectro": Color(0.72, 0.90, 1.0), "eco_teodor": Color(0.80, 0.90, 1.0), "eco_sombra": Color(0.80, 0.70, 1.0),
+	"eco_cardo": Color(0.80, 0.72, 1.0), "eco_grumo": Color(0.66, 0.97, 0.96),
 }
 const TOM := {
 	"lobo_geada": Color(0.86, 0.96, 1.12), "corvo_geada": Color(0.82, 0.95, 1.15), "urso_caverna": Color(0.66, 0.62, 0.68),
 	"aguia_real": Color(1.08, 0.9, 0.62), "auroque": Color(0.66, 0.46, 0.34), "aranha": Color(0.5, 0.42, 0.56),
-	"polvo_gigante": Color(0.9, 0.62, 0.78), "eco_sombra": Color(0.5, 0.36, 0.82),
-	"eco_cardo": Color(0.66, 0.80, 1.35), "eco_grumo": Color(0.64, 0.84, 1.40), "eco_teodor": Color(0.70, 0.84, 1.40),
+	"polvo_gigante": Color(0.9, 0.62, 0.78),
 	"urso_branco": Color(1.0, 0.94, 0.84),
-	"corvo_espectro": Color(0.72, 0.92, 1.45), "urso_espectro": Color(0.72, 0.86, 1.35), "vigia_espectro": Color(0.74, 0.90, 1.45),
 }
 var peca := "arch"          # pasta das peças em art/pers
 var tom := Color.WHITE
+var _nevoa := Color(0, 0, 0, 0)     # a > 0 = espectro
 var look := "arch":
 	set(v):
 		peca = v
+		_nevoa = NEVOA.get(v, Color(0, 0, 0, 0))
 		tom = TOM.get(v, Color.WHITE)
 		look = ARQ.get(v, v)
 		if not Rig.existe(peca):
@@ -779,7 +784,7 @@ func _pose_fuga(u: float, delta: float) -> float:
 			_ag = 0.3
 	if chao and fmod(r, 0.055) < delta and _solta.size() < 26:
 		var px := -_fwd() * face * absf(_px)
-		_jogar(1, Vector2(px * big + _fwd() * face * 10.0, -6), Vector2(_fwd() * face * randf_range(30, 120), randf_range(-70, -20)), randf_range(11, 19), Color(0.86, 0.79, 0.66, 0.6), 0.45)
+		_jogar(1, Vector2(px * big + _fwd() * face * 10.0, -6), Vector2(_fwd() * face * randf_range(30, 120), randf_range(-70, -20)), randf_range(11, 19), Color(_nevoa, 0.6) if _nevoa.a > 0.0 else Color(0.86, 0.79, 0.66, 0.6), 0.45)
 	return 1.0 if r > 0.06 and r < 0.42 else 0.0
 
 
@@ -907,7 +912,7 @@ func _pousou(f: float) -> void:
 	if not _voa():
 		var x := _fwd() * face * _px * big
 		for s in [-1.0, 1.0]:
-			_jogar(1, Vector2(x + s * 16.0, -4), Vector2(s * randf_range(60, 130), randf_range(-40, -10)), randf_range(8, 14), Color(0.86, 0.79, 0.66, 0.5), 0.4)
+			_jogar(1, Vector2(x + s * 16.0, -4), Vector2(s * randf_range(60, 130), randf_range(-40, -10)), randf_range(8, 14), Color(_nevoa, 0.5) if _nevoa.a > 0.0 else Color(0.86, 0.79, 0.66, 0.5), 0.4)
 
 
 func _olhar(delta: float) -> void:
@@ -944,7 +949,14 @@ func _palha(c: Vector2, n: int, forca: float) -> void:
 		_jogar(0, c + d * randf_range(48.0, 68.0), Vector2(d.x * 130.0 + 70.0, d.y * 110.0 - 190.0) * randf_range(0.4, 1.2) * forca, randf_range(7.0, 14.0), PALHA.darkened(randf_range(0.0, 0.25)), 1.1)
 
 
+## Rastro do espectro quando avança ou recua depressa: névoa que fica para trás no caminho.
+func _rastro_frio() -> void:
+	if _nevoa.a > 0.0 and absf(_vw.x) > 420.0 and _solta.size() < 14:
+		_jogar(1, Vector2(_node_x() + randf_range(-20, 20), -(_py + randf_range(20, 130)) * big), Vector2(-_vw.x * 0.05, randf_range(-26, 6)), randf_range(16, 26), Color(_nevoa, 0.42), 0.42)
+
+
 func _passo_solta(delta: float) -> void:
+	_rastro_frio()
 	for i in range(_solta.size() - 1, -1, -1):
 		var s: Array = _solta[i]
 		s[5] += delta
@@ -1301,6 +1313,11 @@ func _draw() -> void:
 	var sw: float = SOMBRA_PECA.get(peca, SHADOW_W.get(look, 60.0)) * big * absf(squash.x)
 	var fly := 0.55 if _voa() else 1.0
 	var sh := clampf(1.0 - maxf(0.0, _py) / 180.0, 0.35, 1.0) * fly
+	# espectro não pisa: boia devagar, com a sombra fraca embaixo
+	var boia := 0.0
+	if _nevoa.a > 0.0:
+		boia = (7.0 + 4.0 * sin(t * 1.45)) * (1.0 - a_fall)
+		sh *= 0.72
 	_ar = 1.0 if _voa() else clampf(_py / 26.0, 0.0, 1.0)
 	_corpo_ang = _inc * (1.0 - _ar) + _tor.y
 	# corpo: respiração, agachado, mola de amassar
@@ -1328,7 +1345,7 @@ func _draw() -> void:
 		est.y = Vector2(k * d.x * d.y - c * n.x * n.y, 1.0 + k * d.y * d.y - c * n.y * n.y)
 	# no ar gira pelo centro do corpo; no chão, pelos pés
 	var piv := Vector2(0, -58.0 * big * clampf(_py / 26.0, 0.0, 1.0))
-	_base_xf = Transform2D(0.0, Vector2(node_dx, -_py * big) + treme + piv) * est * Transform2D(ang, -piv.rotated(ang)) * Transform2D(0.0, Vector2(sx, sy), 0.0, Vector2.ZERO)
+	_base_xf = Transform2D(0.0, Vector2(node_dx, -(_py + boia) * big) + treme + piv) * est * Transform2D(ang, -piv.rotated(ang)) * Transform2D(0.0, Vector2(sx, sy), 0.0, Vector2.ZERO)
 	_draw_rig(_base_xf, Vector2(node_dx, 0), sw * sh)
 	if not _solta.is_empty():
 		_solta_rig()
@@ -1450,7 +1467,11 @@ func _draw_rig(base: Transform2D, sombra: Vector2, alt: float) -> void:
 	var frio := Color(0.70, 1.05, 1.95) if look in ["raposa", "coelho", "javali", "javali_rei"] else Color(0.86, 1.02, 1.12)
 	var cor := Color.WHITE.lerp(frio, 0.45 * fr) * tom
 	var m := base * Transform2D(0.0, Vector2(_k, _k), 0.0, Vector2.ZERO)
+	if _nevoa.a > 0.0:
+		_nevoa_atras(sombra)
 	r.desenha(self, m, cor, _antes(m))
+	if _nevoa.a > 0.0:
+		_nevoa_frente(sombra)
 	if fr > 0.05:
 		for i in mini(r.gelo.size(), 1 + int(3.0 * fr)):
 			var q: Array = r.gelo[i]
@@ -1462,6 +1483,25 @@ func _draw_rig(base: Transform2D, sombra: Vector2, alt: float) -> void:
 		for i in 3:
 			var a := t * 6.0 + TAU * i / 3.0
 			r.apoio(self, "estrela", m * Transform2D(t * 3.0, topo + Vector2(cos(a) * 76.0, sin(a) * 22.0 - 26.0)), Vector2(1, 1) * 40.0 * a_dizzy * (0.8 + 0.2 * sin(a)))
+
+
+## Névoa do espectro: três bolsas largas atrás, que respiram, e fiapos que sobem na frente e somem.
+func _nevoa_atras(p: Vector2) -> void:
+	var l: float = SOMBRA_PECA.get(peca, SHADOW_W.get(look, 60.0)) * big
+	for i in 3:
+		var f := t * (0.55 + 0.13 * i) + i * 2.1
+		var c := p + Vector2(sin(f) * l * 0.42 + (i - 1) * l * 0.5, -10.0 - 7.0 * cos(f * 1.3)) + Vector2(0, -34.0 if _voa() else 0.0)
+		_rig.apoio(self, "po", Transform2D(0.0, c), Vector2(l * 1.5, l * 0.62) * (1.0 + 0.10 * sin(f * 1.7)), Color(_nevoa, 0.34))
+
+
+func _nevoa_frente(p: Vector2) -> void:
+	var l: float = SOMBRA_PECA.get(peca, SHADOW_W.get(look, 60.0)) * big
+	var topo := -60.0 if _voa() else -8.0
+	for i in 5:
+		var k := fposmod(t * (0.24 + 0.03 * (i % 3)) + i * 0.37, 1.0)
+		var x := (fposmod(i * 0.618, 1.0) - 0.5) * 1.7 * l + sin(t * 1.1 + i * 1.9) * 9.0
+		var tam := (30.0 + 9.0 * (i % 3)) * (0.7 + 0.8 * k) * big
+		_rig.apoio(self, "po", Transform2D(0.0, p + Vector2(x, topo - 74.0 * k * big)), Vector2(tam, tam * 1.35), Color(_nevoa, 0.40 * sin(PI * k)))
 
 
 ## Arch com o arco e a capa da Forja (peças trocadas no próprio atlas).
@@ -1891,7 +1931,7 @@ func _setas(m: Transform2D) -> void:
 func _osso_gente() -> void:
 	var r := _rig
 	var ten := _tenso()
-	var sombra := look.begins_with("sombra")
+	var sombra := look.begins_with("sombra") or _nevoa.a > 0.0
 	var g := _golpe if _atk >= 0.0 else 0.55 * a_ant
 	var flutua := sin(t * 1.6) * 9.0 - 8.0 if sombra else 0.0
 	r.move("tronco", Vector2(_peso.y * 6.0 * bob_amp, 26.0 * _ag + 10.0 * a_ant + 14.0 * a_hurt * (1.0 - _ar) - 3.0 * _resp + _balanco() + flutua))

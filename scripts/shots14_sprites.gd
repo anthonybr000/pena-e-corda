@@ -14,6 +14,13 @@ func run(main, args: Array) -> void:
 		"falas":
 			for k in str(args[1]).split(","):
 				await _falas(main, k)
+		"luta":
+			# --v14=sprites:luta:96,97: a cena da luta parada
+			for n in str(args[1]).split(","):
+				main._state_010(int(n))
+				main.goto_battle(int(n))
+				await main._wait_real(4.2)
+				await main._snap("l_%s" % n)
 		"rede":
 			await _rede(main, int(args[1]) if args.size() > 1 else 26)
 
