@@ -313,7 +313,7 @@ const STORY := {
 		["Bram", "Não escuta! É ela. Mire no frio!"],
 	],
 	"m98": [
-		["Narrador", "Um Vigia feito de geada se levanta do gelo e fecha a passagem. Não tem rosto, só frio."],
+		["Narrador", "Um Vigia feito de geada se levanta do gelo e fecha a passagem. Dentro da armadura, só frio."],
 		["Bram", "Era um dos nossos. Agora é só o que a Sombra guardou. Fogo e tochas racham essa couraça!"],
 	],
 	"m99": [
