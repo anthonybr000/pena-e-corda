@@ -13,7 +13,8 @@
 - **Árvore nova** (`arvore_ui.gd`): mostra em números o que cada grau melhora.
 - **Rostos:** falas com emoção (3º campo em `historia.gd`), inimigos com cara de inimigo. Mastim, Armadilheiro, morcego, cervo, cabra, auroque, grilo, escorpião, Teodor e espectros refeitos.
 - **Economia:** mais ouro nas fases (`ouro_fase`, `ouro_inimigo`, `ouro_peca`), menos fungo, cristal, couro, concha e gelo eterno.
-- Testes: `-- --qa --so014` (só a 0.14). Capturas: `-- --shots=/pasta --v14=regras:bolsa` (e `sprites`, `efeitos`, `cine`).
+- Testes: `-- --qa --so014` (só a 0.14). Capturas: `-- --shots=/pasta --v14=regras:bolsa` (e `sprites`, `efeitos`, `cine`). `--v14=regras:final:100` joga a fase 100 sozinha até o "Obrigado por jogar".
+- Geradores da arte nova (Blender e Python): `docs/arte_014/`.
 
 ## O que há de novo na 0.13.0
 - **Despertar** (`GameData.AWAKE`, `battle.gd`, `widgets.DespBar`): aprendido em Alcor com o ponto da fase 100 (1 ponto a cada 100 fases). Um fio dourado enche com a saúde perdida (70% da saúde máxima enche tudo; escudo não conta; cura não esvazia). Cheio, vira botão: 3 jogadas com o dobro de dano causado e recebido, sem gastar jogada. Sinergias: Certeiro devolve 40% da carga, Corda prende +1 turno, Solar cura 15%, barra do lobo em dobro.
