@@ -102,7 +102,7 @@ IDs de teste (Android): premiado `ca-app-pub-3940256099942544/5224354917`, inter
 > - **ID de publicidade:** *Não.* O arquivo de teste nem pede essa permissão.
 > - **Segurança dos Dados:** *O app não coleta nem compartilha dados.* O progresso fica no aparelho. No botão "Enviar opinião", é a própria pessoa que envia pelo e-mail dela; releia a definição do Google na tela antes de confirmar.
 >
-> Quando a versão com AdMob for enviada, refaça os três com as respostas abaixo.
+> Quando a versão com AdMob for enviada, refaça os três com as respostas abaixo. Isso vale também para a **teste-anuncios** (0.14.1): ela leva o SDK do Google, mesmo mostrando só anúncios de demonstração.
 
 Ficam em *Conteúdo do app*. Os nomes podem mudar um pouco.
 

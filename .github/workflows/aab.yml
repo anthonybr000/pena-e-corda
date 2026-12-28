@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
     inputs:
       versao:
-        description: 'teste = vidas livres e sem anúncios; producao = versão final'
+        description: 'teste = sem anúncios; teste-anuncios = anúncios de teste do Google; dev-anuncios = APK de desenvolvedor com eles; producao = versão final'
         type: choice
-        options: [teste, producao]
+        options: [teste, teste-anuncios, dev-anuncios, producao]
         default: teste
 permissions:
   contents: read
@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 60
     env:
       V: 4.6.3
+      VERSAO: ${{ inputs.versao }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -46,27 +47,42 @@ jobs:
           GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
         run: |
           mkdir -p saida
-          # AdMob só na produção: no teste fechado o jogo sai sem anúncios e sem internet
-          if [ "${{ inputs.versao }}" = "producao" ]; then
+          # AdMob em todas, menos na "teste", que sai sem anúncios e sem internet
+          if [ "$VERSAO" != "teste" ]; then
             sed -i 's/^general\/android\/enabled=false/general\/android\/enabled=true/' project.godot
           fi
           grep "general/android/enabled" project.godot
           # o plugin baixa sozinho a biblioteca Android ao abrir sem tela; a 2ª importação já a enxerga
           "$RUNNER_TEMP/godot" --headless --path . --import || true
           "$RUNNER_TEMP/godot" --headless --path . --import
-          if [ "${{ inputs.versao }}" = "producao" ]; then
+          if [ "$VERSAO" != "teste" ]; then
             test -f addons/admob/android/bin/ads/poing_godot_admob_ads.gd || { echo "::error::A biblioteca Android do AdMob não foi baixada"; exit 1; }
           fi
-          "$RUNNER_TEMP/godot" --headless --path . --install-android-build-template --export-release "Play Store ${{ inputs.versao }} (AAB)" "$PWD/saida/PenaeCorda.aab"
-          test -s saida/PenaeCorda.aab
-          jarsigner -verify saida/PenaeCorda.aab
-          # conferência: o de produção leva o SDK de anúncios; o de teste, não
-          N=$(unzip -p saida/PenaeCorda.aab 'base/dex/*' | grep -ac "com/google/android/gms/ads/MobileAds" || true)
+          case "$VERSAO" in
+            dev-anuncios) PRESET="Android dev-anuncios (APK)"; ARQ=PenaeCorda_dev.apk ;;
+            *) PRESET="Play Store $VERSAO (AAB)"; ARQ=PenaeCorda.aab ;;
+          esac
+          "$RUNNER_TEMP/godot" --headless --path . --install-android-build-template --export-release "$PRESET" "$PWD/saida/$ARQ"
+          test -s "saida/$ARQ"
+          if [ "$VERSAO" = "dev-anuncios" ]; then
+            "$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner" verify "saida/$ARQ"
+          else
+            jarsigner -verify "saida/$ARQ"
+          fi
+          # conferência 1: só a "teste" sai sem o SDK de anúncios
+          N=$(unzip -p "saida/$ARQ" '*.dex' | grep -ac "com/google/android/gms/ads/MobileAds" || true)
           echo "AdMob no arquivo: $N"
-          if [ "${{ inputs.versao }}" = "producao" ] && [ "$N" = 0 ]; then echo "::error::O AAB de produção saiu sem o AdMob"; exit 1; fi
-          if [ "${{ inputs.versao }}" = "teste" ] && [ "$N" != 0 ]; then echo "::error::O AAB de teste saiu com o AdMob"; exit 1; fi
+          if [ "$VERSAO" != "teste" ] && [ "$N" = 0 ]; then echo "::error::O arquivo saiu sem o AdMob"; exit 1; fi
+          if [ "$VERSAO" = "teste" ] && [ "$N" != 0 ]; then echo "::error::O AAB de teste saiu com o AdMob"; exit 1; fi
+          # conferência 2: a marca que troca os IDs reais pelos de teste está nas de teste e nunca na produção
+          M=$(unzip -p "saida/$ARQ" '*project.binary' | grep -ac "anunciosteste" || true)
+          echo "Marca de anúncios de teste: $M"
+          case "$VERSAO" in
+            *-anuncios) [ "$M" != 0 ] || { echo "::error::Versão de teste sem a marca: usaria anúncios reais"; exit 1; } ;;
+            producao) [ "$M" = 0 ] || { echo "::error::Produção com anúncios de teste"; exit 1; } ;;
+          esac
       - name: Apagar a chave
         if: always()
         run: rm -f "$RUNNER_TEMP/release.keystore"
       - uses: actions/upload-artifact@v4
-        with: { name: "PenaeCorda-${{ inputs.versao }}-aab", path: saida/PenaeCorda.aab, retention-days: 14 }
+        with: { name: "PenaeCorda-${{ inputs.versao }}", path: saida/, retention-days: 14 }

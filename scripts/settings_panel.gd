@@ -171,7 +171,7 @@ func _privacy() -> void:
 		if ages[i] != "18":
 			GameData.settings.ads_personal = false
 		GameData.save_settings()
-		Ads.apply_age()
+		Ads.age_changed()
 		_ads_row(box))
 	_ads_row(box)
 	if Ads.privacy_form:

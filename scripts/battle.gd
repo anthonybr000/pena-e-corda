@@ -1985,7 +1985,7 @@ func _reacao_bate(el: String, poder: String, c: int) -> void:
 	var p := _enemy_hit_pos()
 	var cheio := GameData.reacao_dmg(el) * _elem(el) * c
 	var d: Dictionary = GameData.REACOES[el][poder]
-	fx.text(p + Vector2(0, -250), str(d["name"]) + "!", (GameData.TREE[el]["cor"] as Color).lightened(0.35), 46, 1.5, Vector2(0, -30), 1.3, -0.04, Color(GameData.TREE[el]["cor"], 0.45))
+	fx.text(p + Vector2(0, -250), tr(str(d["name"])) + "!", (GameData.TREE[el]["cor"] as Color).lightened(0.35), 46, 1.5, Vector2(0, -30), 1.3, -0.04, Color(GameData.TREE[el]["cor"], 0.45))
 	Vibra.ev("skill")
 	hooks.acorda()
 	var dano := cheio
@@ -3236,6 +3236,8 @@ func _star_fx(root: Control, at: Vector2) -> void:
 			f.queue_free())
 
 
+const SEM_ANUNCIO := [50, 70, 75, 100]
+
 ## Sai do resultado para o mapa. É o único lugar com intersticial (nunca antes de começar uma fase).
 func _leave(params: Dictionary) -> void:
 	if _leaving:
@@ -3246,7 +3248,8 @@ func _leave(params: Dictionary) -> void:
 		await main.toca_cine("parede")
 	if params.has("unlocked") and GameData.STORY.has(key) and not GameData.seen_story.has(key):
 		await main.show_story(key)
-	else:
+	elif params.has("unlocked") and not n in SEM_ANUNCIO:
+		# só depois de vitória, e nunca junto das cenas grandes da história
 		await Ads.interstitial()
 	# no teste, um convite para opinar depois de cada grande confronto (uma vez cada)
 	if GameData.beta() and params.has("unlocked") and n in [5, 10, 20, 30, 40, 50, 60, 70, 80, 90] and not GameData.autotest and not GameData.seen_story.has("op%d" % n):

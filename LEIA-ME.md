@@ -1,5 +1,13 @@
 # Pena & Corda — versão Godot 0.14 (fases 1 a 100)
 
+## 0.14.1: anúncios de teste do Google
+- Duas opções novas no GitHub Actions. **teste-anuncios**: AAB do teste fechado com o AdMob e os blocos de demonstração do Google. **dev-anuncios**: APK de desenvolvedor com os mesmos anúncios; pacote `.dev`, então instala ao lado do jogo da loja sem apagar o progresso.
+- A feature `anunciosteste` troca os IDs reais pelos de demonstração (`Ads.demo`). A montagem falha se uma versão de teste sair sem ela ou se a de produção sair com ela.
+- `ads.gd`: um bloco por tipo de vídeo (`UNIT_REAL`; hoje todos apontam para "Vida e itens"), anúncio com mais de 55 min é trocado, nova tentativa se falhar, consentimento refeito quando a idade muda.
+- Entre fases: só depois de vitória e nunca nas fases 50, 70, 75 e 100.
+- Modo desenvolvedor, seção **Anúncios**: situação, último erro e um botão para cada anúncio.
+- Corrigido: nome da reação elemental saía em português nos outros idiomas.
+
 ## O que há de novo na 0.14.0
 - **Fase 100:** a Sombra (`sombra_final`) trava em 1 de vida até o Golpe do Inverno derrubar Bram (`_damage_enemy`, `_final_turno`); no Despertar ela volta a pelo menos 25%. Efeitos em `cena100.gd`. Teste em `_test_014`.
 - **Elementos** (`GameData.TREE`, `REACOES`, `tree_info`): só Fogo, Gelo e Raio, 5 graus. As Flechas deixam cargas em quem as levou; o poder do arco consome todas (`battle.gd`, `_reage` e `_reacao_bate`), um elemento de cada vez, com efeito diferente por poder (`detona.gd`). Um elemento não reage com outro. Quem tinha Veneno recebe pontos, moedas e fungos de volta (`load_game`).
@@ -55,7 +63,7 @@
 ## AdMob ligado (25/12/2026)
 - Plugin **AdMob da Poing Studios v5.1.0** em `addons/admob` (sem as pastas de C#, documentação e skills). As bibliotecas Android/iOS não vão para o repositório: o plugin as baixa sozinho quando o Godot abre sem tela (`--headless --import`).
 - App `ca-app-pub-5191698002167789~2361705222` em `project.godot` (`[admob]`). Blocos em `scripts/ads.gd`: premiado "Vida e itens" e intersticial "Entre fases". Versões de depuração usam os IDs de teste do Google.
-- `general/android/enabled=false` no repositório. O GitHub Actions liga só no AAB de **produção** e confere: produção tem o SDK de anúncios, teste não tem.
+- `general/android/enabled=false` no repositório. O GitHub Actions liga em todas as versões menos a **teste**, e confere.
 - `app-ads.txt` publicado em https://anthonybr000.github.io/app-ads.txt.
 
 ## 0.11.1: os primeiros 5 minutos

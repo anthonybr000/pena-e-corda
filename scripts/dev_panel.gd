@@ -150,6 +150,16 @@ func _monta() -> void:
 	hs.add_child(_botao("Mostrar todos os segredos", Vector2(360, 60), func(): _segredos(true)))
 	hs.add_child(_botao("Esconder segredos", Vector2(300, 60), func(): _segredos(false)))
 	corpo.add_child(_botao("Rever tutoriais e dicas", Vector2(420, 60), _tutoriais))
+	# --- anúncios
+	_titulo("Anúncios")
+	_texto(Ads.estado(), 18)
+	var ha := _linha()
+	for x in [["Vida", "vida"], ["Dobrar", "dobrar"], ["+5 jogadas", "jogadas"], ["Voltar à luta", "reviver"]]:
+		ha.add_child(_botao(x[0], Vector2(190, 60), func(): _premiado(x[1])))
+	var hi := _linha()
+	hi.add_child(_botao("Entre fases", Vector2(250, 60), func(): await Ads.forca_interstitial(); _monta()))
+	hi.add_child(_botao("Perguntar a idade de novo", Vector2(330, 60), func(): GameData.settings.age = ""; GameData.save_settings(); _monta()))
+	hi.add_child(_botao("Atualizar", Vector2(180, 60), _monta))
 	# --- história
 	_titulo("Ler a história")
 	_texto("m = antes da fase, w = depois da vitória, x e y = no meio da luta, c = Alcor.", 16)
@@ -208,6 +218,12 @@ func _fechar() -> void:
 
 
 # ---------------- ações ----------------
+
+func _premiado(lugar: String) -> void:
+	var ok: bool = await Ads.rewarded(lugar)
+	UiKit.toast(self, "Prêmio entregue" if ok else "Sem prêmio (fechou antes ou não carregou)", Vector2(450, Lay.h() * 0.5))
+	_monta()
+
 
 func _muda_alvo(d: int) -> void:
 	alvo = clampi(alvo + d, 1, GameData.stages.size())

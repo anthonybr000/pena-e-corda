@@ -7,6 +7,7 @@ extends Node
 ##   nenhum — sem plugin e sem teste: os botões de anúncio somem, o jogo segue normal.
 ##
 ## Regras (políticas do Google Play e do AdMob):
+##   versões de teste com AdMob (features "anunciosteste", "testefechado" e "dev") só usam blocos de demonstração;
 ##   premiado só com um toque do jogador, dizendo antes quantos são e qual é o prêmio;
 ##   intersticial só entre o resultado e o mapa, nunca ao abrir, ao começar uma fase ou ao sair;
 ##   nunca dois de tela cheia em seguida; prêmio só no aviso de conclusão do SDK;
@@ -15,16 +16,25 @@ extends Node
 const UiKit = preload("res://scripts/ui_kit.gd")
 
 ## Blocos do AdMob de Anthony (app ca-app-pub-5191698002167789~2361705222, em project.godot > admob).
+## Um por tipo de vídeo, para medir cada um. Enquanto os blocos novos não existem, todos usam "Vida e itens":
+## ao criar um bloco no AdMob, basta trocar a linha dele aqui.
 const UNIT_REAL := {
-	"rewarded": "ca-app-pub-5191698002167789/2902283789",       # "Vida e itens"
+	"vida": "ca-app-pub-5191698002167789/2902283789",
+	"dobrar": "ca-app-pub-5191698002167789/2902283789",
+	"jogadas": "ca-app-pub-5191698002167789/2902283789",
+	"reviver": "ca-app-pub-5191698002167789/2902283789",
 	"interstitial": "ca-app-pub-5191698002167789/5618423957",   # "Entre fases"
 }
-## IDs públicos de teste do Google: usados em qualquer versão de depuração, para não tocar em anúncio real.
+## IDs públicos de demonstração do Google: não tocam na conta do AdMob.
+const TESTE_PREMIADO := "ca-app-pub-3940256099942544/5224354917"
 const UNIT_TESTE := {
-	"rewarded": "ca-app-pub-3940256099942544/5224354917",
+	"vida": TESTE_PREMIADO, "dobrar": TESTE_PREMIADO, "jogadas": TESTE_PREMIADO, "reviver": TESTE_PREMIADO,
 	"interstitial": "ca-app-pub-3940256099942544/1033173712",
 }
-var UNIT: Dictionary = UNIT_TESTE if OS.is_debug_build() else UNIT_REAL
+## Qualquer versão que não seja a de produção usa os IDs de teste.
+var demo: bool = OS.is_debug_build() or OS.has_feature("anunciosteste") or OS.has_feature("testefechado") or OS.has_feature("dev")
+var UNIT: Dictionary = UNIT_TESTE if demo else UNIT_REAL
+const VALIDADE := 55 * 60 * 1000   # o Google descarta anúncio carregado há mais de 1 hora
 const INTER_FROM_STAGE := 7     # nenhum intersticial antes desta fase
 const INTER_EVERY := 3          # no máximo um a cada 3 fases jogadas
 const INTER_GAP := 180          # e pelo menos 3 minutos entre anúncios de tela cheia
@@ -38,8 +48,9 @@ var privacy_form := false       # o Google exige o botão "opções de anúncios
 var _battles := 0
 var _last_ad := -100000
 var _busy := false
-var _rew_ad = null
-var _int_ad = null
+var _pronto := {}               # id do bloco -> {ad, t}: anúncio carregado e quando
+var _carregando := {}           # id do bloco -> true
+var ultimo_erro := ""           # mostrado no painel do desenvolvedor
 var _earned := false
 var _keep := []                 # referências vivas dos carregadores do plugin
 
@@ -102,8 +113,7 @@ func _start(info) -> void:
 		return
 	apply_age()
 	_cls("api/MobileAds").initialize()
-	_load_rewarded()
-	_load_interstitial()
+	_carrega_tudo()
 
 
 func apply_age() -> void:
@@ -112,11 +122,22 @@ func apply_age() -> void:
 	var rc = _cls("api/core/RequestConfiguration").new()
 	var kid := str(GameData.settings.age) == "13"
 	rc.tag_for_child_directed_treatment = 1 if kid else 0
-	rc.tag_for_under_age_of_consent = 0 if adult() else 1
+	# o Google pede para nunca ligar as duas marcas ao mesmo tempo
+	rc.tag_for_under_age_of_consent = 0 if adult() or kid else 1
 	rc.max_ad_content_rating = "PG" if not adult() else "T"
 	if kid:
 		rc.max_ad_content_rating = "G"
 	_cls("api/MobileAds").set_request_configuration(rc)
+
+
+## O jogador informou ou mudou a idade: refaz o consentimento e recarrega os anúncios.
+func age_changed() -> void:
+	if mode != "admob":
+		return
+	_descarta()
+	consent_ok = false       # nada de anúncio até o consentimento responder de novo
+	apply_age()
+	_consent()
 
 
 ## Reabre o formulário de consentimento do Google (Opções > Privacidade).
@@ -135,26 +156,48 @@ func _request():
 
 # ---------------- AdMob ----------------
 
-func _load_rewarded() -> void:
-	if _rew_ad != null or not consent_ok:
-		return
-	var cb = _cls("api/listeners/RewardedAdLoadCallback").new()
-	cb.on_ad_loaded = func(ad): _rew_ad = ad
-	cb.on_ad_failed_to_load = func(_e): _rew_ad = null
-	var ld = _cls("api/RewardedAdLoader").new()
-	_keep = [ld, cb]
-	ld.load(UNIT["rewarded"], _request(), cb)
+func _carrega_tudo() -> void:
+	for lugar in UNIT:
+		_carrega(lugar)
 
 
-func _load_interstitial() -> void:
-	if _int_ad != null or not consent_ok:
+## Devolve o anúncio já carregado deste lugar, ou null. Descarta o que venceu.
+func _tem(lugar: String):
+	var id: String = UNIT[lugar]
+	if not _pronto.has(id):
+		return null
+	if Time.get_ticks_msec() - int(_pronto[id]["t"]) > VALIDADE:
+		_pronto[id]["ad"].destroy()
+		_pronto.erase(id)
+		return null
+	return _pronto[id]["ad"]
+
+
+func _carrega(lugar: String) -> void:
+	var id: String = UNIT[lugar]
+	if not consent_ok or _carregando.has(id) or _tem(lugar) != null:
 		return
-	var cb = _cls("api/listeners/InterstitialAdLoadCallback").new()
-	cb.on_ad_loaded = func(ad): _int_ad = ad
-	cb.on_ad_failed_to_load = func(_e): _int_ad = null
-	var ld = _cls("api/InterstitialAdLoader").new()
-	_keep.append_array([ld, cb])
-	ld.load(UNIT["interstitial"], _request(), cb)
+	_carregando[id] = true
+	var tipo := "Interstitial" if lugar == "interstitial" else "Rewarded"
+	var cb = _cls("api/listeners/%sAdLoadCallback" % tipo).new()
+	var ld = _cls("api/%sAdLoader" % tipo).new()
+	_keep.append(ld)
+	cb.on_ad_loaded = func(ad):
+		_carregando.erase(id)
+		_keep.erase(ld)
+		_pronto[id] = {"ad": ad, "t": Time.get_ticks_msec()}
+	cb.on_ad_failed_to_load = func(e):
+		_carregando.erase(id)
+		_keep.erase(ld)
+		ultimo_erro = "%s: %s" % [lugar, str(e.message) if e else "?"]
+	ld.load(id, _request(), cb)
+
+
+## O pedido é feito com a idade e o consentimento do momento: se mudam, o que estava carregado não vale mais.
+func _descarta() -> void:
+	for id in _pronto:
+		_pronto[id]["ad"].destroy()
+	_pronto.clear()
 
 
 func _admob_show(ad, reward: bool) -> bool:
@@ -224,7 +267,7 @@ func ask_age() -> void:
 			await get_tree().process_frame
 		GameData.settings.ads_personal = out[0] == "sim"
 	GameData.save_settings()
-	apply_age()
+	age_changed()
 	layer.queue_free()
 
 
@@ -240,15 +283,19 @@ func rewarded(place: String) -> bool:
 	if mode == "teste":
 		ok = await _fake(true, place)
 	else:
-		_load_rewarded()
+		var lugar := place if UNIT.has(place) else "vida"
 		var t0 := Time.get_ticks_msec()
-		while _rew_ad == null and Time.get_ticks_msec() - t0 < int(LOAD_TIMEOUT * 1000):
+		var pedidos := 0
+		while _tem(lugar) == null and Time.get_ticks_msec() - t0 < int(LOAD_TIMEOUT * 1000):
+			if consent_ok and pedidos < 2 and not _carregando.has(UNIT[lugar]):
+				pedidos += 1         # a segunda vez só acontece se a primeira falhou
+				_carrega(lugar)
 			await get_tree().create_timer(0.2, true, false, true).timeout
-		if _rew_ad != null:
-			var ad = _rew_ad
-			_rew_ad = null
+		var ad = _tem(lugar)
+		if ad != null:
+			_pronto.erase(UNIT[lugar])
 			ok = await _admob_show(ad, true)
-			_load_rewarded()
+			_carrega(lugar)
 	Sfx.music_paused(music)
 	_last_ad = Time.get_ticks_msec()
 	_busy = false
@@ -266,8 +313,8 @@ func interstitial() -> void:
 		return
 	if Time.get_ticks_msec() - _last_ad < INTER_GAP * 1000:
 		return
-	if mode == "admob" and _int_ad == null:
-		_load_interstitial()
+	if mode == "admob" and _tem("interstitial") == null:
+		_carrega("interstitial")
 		return
 	_busy = true
 	_battles = 0
@@ -275,13 +322,31 @@ func interstitial() -> void:
 	if mode == "teste":
 		await _fake(false, "")
 	else:
-		var ad = _int_ad
-		_int_ad = null
+		var ad = _tem("interstitial")
+		_pronto.erase(UNIT["interstitial"])
 		await _admob_show(ad, false)
-		_load_interstitial()
+		_carrega("interstitial")
 	Sfx.music_paused(music)
 	_last_ad = Time.get_ticks_msec()
 	_busy = false
+
+
+# ---------------- painel do desenvolvedor ----------------
+
+func estado() -> String:
+	var t := "Modo: %s · IDs: %s · consentimento: %s" % [mode, "teste do Google" if demo else "REAIS", "ok" if consent_ok else "não"]
+	if mode == "admob":
+		t += "\nBlocos carregados: %d" % _pronto.size()
+	if ultimo_erro != "":
+		t += "\nÚltimo erro: " + ultimo_erro
+	return t
+
+
+## Mostra o intersticial já, sem esperar 3 fases e 3 minutos.
+func forca_interstitial() -> void:
+	_battles = INTER_EVERY
+	_last_ad = -100000 - INTER_GAP * 1000
+	await interstitial()
 
 
 # ---------------- tela de teste ----------------
