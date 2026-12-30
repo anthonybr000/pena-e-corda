@@ -654,6 +654,12 @@ func _build_ui() -> void:
 		cb.pressed.connect(func(): main.goto_city())
 		root.add_child(cb)
 		cb.get_meta("dot").set_text("!" if Meta.city_alert() != "" else "")
+	# a guilda (protótipo) fica aberta desde a primeira fase nesta versão de teste
+	var gb := _corner_button("v_torre_2", "Guilda", Vector2(14, by - (314 if Unlocks.has("missoes") else 164)))
+	gb.name = "Guilda"
+	gb.pressed.connect(func(): main.goto_guilda())
+	root.add_child(gb)
+	gb.get_meta("dot").set_text("!" if Meta.guilda_alert() else "")
 	var tm := Timer.new()
 	tm.wait_time = 0.5
 	tm.autostart = true
@@ -1140,7 +1146,8 @@ func _open_stage(n: int) -> void:
 	# escolha do poder, da arma do Cavaleiro e aviso do lobo
 	if Unlocks.has("poder"):
 		v.add_child(_power_row())
-	if GameData.cav_fights(n):
+	# na 135 ele ainda não se juntou a Arch: escolher a arma dele antes da luta contaria a surpresa
+	if GameData.cav_fights(n) and GameData.unlocked > GameData.CAV_AT:
 		v.add_child(_cav_row())
 	if GameData.pet_fights(n) and not GameData.cav_fights(n):
 		var lr := UiKit.hbox(10)

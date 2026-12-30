@@ -9,6 +9,8 @@ const MapScreen = preload("res://scripts/map.gd")
 const Village = preload("res://scripts/village.gd")
 const City = preload("res://scripts/city.gd")
 const Igreja = preload("res://scripts/igreja.gd")
+const GuildaTela = preload("res://scripts/guilda_tela.gd")
+const GuildaLuta = preload("res://scripts/guilda_luta.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const Dialog = preload("res://scripts/dialog.gd")
 const Meta = preload("res://scripts/meta.gd")
@@ -44,6 +46,8 @@ func _ready() -> void:
 		add_child(qa)
 	elif GameData.args.has("shots"):
 		_shots_run()
+	elif GameData.autotest and GameData.args.has("guilda"):
+		_robo_guilda()
 	elif GameData.autotest:
 		if GameData.args.has("ato2"):
 			_estado_ato2(int(GameData.args.get("stage", "51")))
@@ -164,6 +168,8 @@ func _notification(what: int) -> void:
 		go_back()
 	elif what == NOTIFICATION_APPLICATION_PAUSED:
 		# atendeu o telefone ou trocou de app: a batalha espera pausada
+		if is_instance_valid(current) and current.get_script() == GuildaLuta and current.pronto and not current.ended and current.pausa == null and not get_tree().paused:
+			current.toggle_pause()
 		if is_instance_valid(current) and current.get_script() == Battle and not current.ended and current.pause_layer == null and not get_tree().paused:
 			current.toggle_pause()
 
@@ -232,6 +238,20 @@ func _make_village() -> Node:
 	return v
 
 
+## --autotest --guilda=ninho [--eq=kaia,toras,mirela] [--nv=1] [--casa=teo] [--sempoder]: uma luta com o robô.
+func _robo_guilda() -> void:
+	const Guilda = preload("res://scripts/guilda.gd")
+	GameData.guilda = {}
+	var eq: Array = str(GameData.args.get("eq", "kaia,toras,mirela")).split(",")
+	var casa: Array = Array(str(GameData.args.get("casa", "")).split(",", false))
+	for x in eq + casa:
+		Guilda.entra(x)
+		Guilda.h(x)["xp"] = Guilda.xp_ate(int(GameData.args.get("nv", "1")))
+	Guilda.e()["selo"] = 999
+	Guilda.parte(str(GameData.args.guilda), eq)
+	goto_guilda_luta(str(GameData.args.guilda))
+
+
 func goto_title() -> void:
 	_switch(func():
 		var s = TitleScreen.new()
@@ -281,6 +301,21 @@ func goto_igreja() -> void:
 		var c = Igreja.new()
 		c.setup(self)
 		return c)
+
+
+## Guilda (protótipo): a sede e a luta das missões. As missões não gastam vidas.
+func goto_guilda(params := {}) -> void:
+	_switch(func():
+		var g = GuildaTela.new()
+		g.setup(self, params)
+		return g)
+
+
+func goto_guilda_luta(m: String) -> void:
+	_switch(func():
+		var g = GuildaLuta.new()
+		g.setup(self, m)
+		return g)
 
 
 ## Começa a fase n: a vida só é cobrada na derrota ou na desistência (battle.gd). Sem vidas, abre a janela das vidas.
@@ -1132,6 +1167,9 @@ func _filme(o: String) -> void:
 func _shots_run() -> void:
 	if GameData.args.has("filme"):
 		_filme(str(GameData.args.filme))
+		return
+	if GameData.args.has("vg"):
+		await load("res://scripts/shots15_guilda.gd").new().run(self, str(GameData.args.vg).split(":"))
 		return
 	if GameData.args.has("v15"):
 		# --v15=<cena>:<args>: capturas da 0.15 (shots15.gd)

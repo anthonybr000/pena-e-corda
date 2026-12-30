@@ -28,6 +28,7 @@ var kind := 0
 var special := 0
 var ice := 0                 # 1-2 = gelo, 3 = cipó
 var esporo := false          # o "cipó" daqui é o fungo da mina
+var teia := false            # preso por teia (luta da guilda)
 var acesa := false           # tocha
 var cell := Vector2i.ZERO
 var size := 86.0
@@ -95,7 +96,7 @@ func _cor() -> Color:
 	if kind == COR:
 		return Color.from_hsv(fmod(t * 0.35, 1.0), 0.55, 1.0)
 	if kind < GameData.KIND_COLORS.size():
-		return GameData.KIND_COLORS[kind]
+		return GameData.cor_peca(kind)
 	return Color.WHITE
 
 
@@ -103,6 +104,9 @@ func _draw() -> void:
 	var at := Art.tex("peca_atlas")
 	if kind == TOCHA:
 		_desenha_tocha(at)
+		return
+	if kind < GameData.pecas_guilda.size():
+		_desenha_guilda()
 		return
 	if kind == PATA or kind == COR or kind == PEDRA or kind == CAVALEIRO:
 		_desenha_nova()
@@ -131,6 +135,33 @@ func _draw() -> void:
 	if flash > 0.003:
 		var fc := flash_col if flash_col != Color.WHITE or kind == COLLECT else _cor().lightened(0.62)
 		_cel(at, n, Vector2.ZERO, s, Color(fc, clampf(flash, 0.0, 1.0) * 0.85), SILHUETA)
+
+
+## Peças dos heróis da guilda: atlas próprio, uma coluna por peça e uma linha por especial.
+func _desenha_guilda() -> void:
+	var at := Art.tex("peca_guilda")
+	var base := Art.tex("peca_atlas")
+	var c := Vector2i(int(GameData.pecas_guilda[kind]), special)
+	var s := size * 1.17
+	if special != SP_NONE:
+		s *= 1.0 + 0.035 * sin(t * 5.0)
+	if glow > 0.02:
+		_cel(base, CEL_LUZ, Vector2.ZERO, size * (1.5 + 0.5 * glow), Color(_cor().lightened(0.45), glow))
+	_celg(at, c, Vector2(0, size * 0.055), s, Color(0, 0, 0, 0.32))
+	_celg(at, c, Vector2.ZERO, s, Color.WHITE)
+	if ice == CIPO and teia:
+		_celg(at, Vector2i(0, 8), Vector2.ZERO, size * 1.12, Color.WHITE)
+	elif ice == CIPO:
+		_cel(base, CEL_CIPO, Vector2.ZERO, size * 1.14, Color.WHITE, SILHUETA)
+	elif ice > 0:
+		_cel(base, CEL_GELO + mini(ice, 2) - 1, Vector2.ZERO, size * 1.1, Color.WHITE)
+	if flash > 0.003:
+		var fc := flash_col if flash_col != Color.WHITE else _cor().lightened(0.62)
+		_celg(at, c + Vector2i(0, 4), Vector2.ZERO, s, Color(fc, clampf(flash, 0.0, 1.0) * 0.85))
+
+
+func _celg(at: Texture2D, n: Vector2i, c: Vector2, s: float, col: Color) -> void:
+	draw_texture_rect_region(at, Rect2(c - Vector2(s, s) * 0.5, Vector2(s, s)), Rect2(n.x * 204 + 6, n.y * 204 + 6, 192, 192), col)
 
 
 ## Peças do segundo atlas: pata (normal e especiais), peça de cores e pedra (inteira e rachada).

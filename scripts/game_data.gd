@@ -5,6 +5,13 @@ const UiKit = preload("res://scripts/ui_kit.gd")
 
 signal data_changed
 
+## Cor da peça: a de sempre ou, na luta da guilda, a do herói.
+func cor_peca(k: int) -> Color:
+	if not cores_guilda.is_empty() and k >= 0 and k < cores_guilda.size():
+		return cores_guilda[k]
+	return KIND_COLORS[k] if k >= 0 and k < KIND_COLORS.size() else Color("ffe7a0")
+
+
 const KIND_COLORS := [Color("e5484d"), Color("3b8cf2"), Color("43c159"), Color("a56ef0"), Color("f2c037"), Color("cf8a45"), Color("a9b5c9")]
 const KIND_NAMES := ["Flecha", "Escudo", "Erva", "Pena", "Moeda", "Pata", "Cavaleiro"]
 const PATA := 5
@@ -648,6 +655,9 @@ var awake := {}               # árvore do Despertar: id -> 1
 var postura := "ofensiva"     # Lobo da Serra: ofensiva, defensiva ou elemental
 var cav := {}                  # peças do Cavaleiro e do cavalo: id -> nível (1 = como veio)
 var skins := {}                # aparências ganhas: "cavalo_natal" -> 1
+var guilda := {}             # a guilda de heróis (regras em guilda.gd)
+var pecas_guilda: Array = []  # luta da guilda: peça do tipo k = coluna do atlas peca_guilda (vazio = peças de sempre)
+var cores_guilda: Array = []
 var skin_cavalo := ""          # "" = a de sempre, ou "natal"
 var cav_arma := "maca"         # "maca" ou "espada"
 var loss_row := {}            # derrotas seguidas em cada fase (zera ao vencer)
@@ -1585,6 +1595,7 @@ func reset_progress(save := true) -> void:
 	postura = "ofensiva"
 	cav = {}
 	skins = {}
+	guilda = {}
 	skin_cavalo = ""
 	cav_arma = "maca"
 	loss_row = {}
@@ -1655,7 +1666,7 @@ func save_game() -> void:
 		"tally": tally, "days": days, "day_last": day_last,
 		"secrets": secrets, "tree": tree, "tree_lock": tree_lock, "daily_i": daily_i, "daily_last": daily_last,
 		"chest_pity": chest_pity, "awake": awake, "postura": postura, "loss_row": loss_row, "shop_day": shop_day, "shop_out": shop_out,
-		"cav": cav, "cav_arma": cav_arma, "skins": skins, "skin_cavalo": skin_cavalo,
+		"cav": cav, "cav_arma": cav_arma, "skins": skins, "skin_cavalo": skin_cavalo, "guilda": guilda,
 	}
 	_write_safe(JSON.stringify(d))
 
@@ -1685,6 +1696,7 @@ func load_game() -> void:
 	seen_story = _dict(d, "seen_story")
 	best_combo = _num(d, "best_combo", 0)
 	act_done = bool(d.get("act_done", false)) if typeof(d.get("act_done")) == TYPE_BOOL else false
+	guilda = d["guilda"] if typeof(d.get("guilda")) == TYPE_DICTIONARY else {}     # tem listas e textos: guilda.gd confere
 	stars_spent = maxi(0, _num(d, "stars_spent", 0))
 	buildings = _dict(d, "buildings")
 	counters = _dict(d, "counters")

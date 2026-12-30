@@ -897,3 +897,14 @@ static func _auto_craft_for(cost: Dictionary) -> void:
 						craft(sub)
 			if not craft(k):
 				break
+
+
+## Há novidade na guilda: equipe que chegou ou alguém à porta.
+static func guilda_alert() -> bool:
+	var g = load("res://scripts/guilda.gd")
+	if g.todos().is_empty() or g.visita() != "":
+		return true
+	for m in g.LISTA:
+		if not g.viagem(m).is_empty() and g.falta(m) <= 0:
+			return true
+	return false

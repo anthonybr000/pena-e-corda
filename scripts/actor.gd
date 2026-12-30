@@ -43,6 +43,8 @@ const ARQ := {
 	"eco_cardo": "cardo", "eco_grumo": "goblin_rei", "eco_teodor": "guarda",
 	# 0.14
 	"corvo_espectro": "corvo", "urso_espectro": "urso", "vigia_espectro": "guarda",
+	# guilda
+	"kaia": "batedor", "toras": "guarda", "mirela": "iris", "pim": "goblin", "dorn": "brutamontes", "teo": "batedor",
 	# 0.15
 	"cavalo": "javali_rei", "cavalo_natal": "javali_rei", "auroque_brasa": "javali_rei", "goblin_pai": "goblin_rei", "goblin_xama": "goblin", "goblin_guerreiro": "goblin",
 	"batedor_mina": "batedor", "arqueiro_mina": "arqueiro", "armadilheiro_mina": "armadilheiro", "brutamontes_mina": "brutamontes",

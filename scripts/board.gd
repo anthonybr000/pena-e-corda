@@ -16,6 +16,7 @@ signal cipo_cortado(pos: Vector2)
 signal flash(color: Color, alpha: float)
 ## combinação rara descoberta (id da tabela SEGREDOS) — a batalha mostra o nome e a conquista
 signal secret_combo(id: String, pos: Vector2)
+signal dupla(ka: int, kb: int, pos: Vector2)   # duas peças especiais trocadas entre si
 signal pedra_quebrada(pos: Vector2, faltam: int)
 ## evento de "juice" (nome da tabela Juice, nível, posição no espaço do fx, direção do tremor)
 signal juice(ev: String, level: int, pos: Vector2, dir: Vector2)
@@ -69,6 +70,7 @@ var escolhe := Callable()   # item da bolsa: o próximo toque escolhe uma peça 
 var tochas := 0             # quantas tochas a fase tem
 var cipos := 0              # cipós no começo (0 = a fase não tem)
 var pedras := 0             # pedras no começo (0 = a fase não tem)
+var teia := false           # o que prende peças aqui é teia de aranha (luta da guilda)
 var esporo := false         # os cipós desta fase são os esporos da mina (roxos, venenosos)
 var lanterna := false       # mina: a lanterna do cavalo já ilumina dois terços do tabuleiro
 var escuro := 0             # 0 = claro; 1 = metade de baixo escura; 2 = tudo escuro (só a luz dos conjuntos e das tochas)
@@ -275,7 +277,7 @@ func _process(delta: float) -> void:
 # ---------------- grade ----------------
 
 func _kcol(k: int) -> Color:
-	return GameData.KIND_COLORS[k] if k >= 0 and k < GameData.KIND_COLORS.size() else Color("ffe7a0")
+	return GameData.cor_peca(k)
 
 
 func _valid(c: Vector2i) -> bool:
@@ -297,6 +299,7 @@ func _new_piece(kind: int, c: Vector2i) -> Node2D:
 	p.cell = c
 	p.size = cell
 	p.esporo = esporo
+	p.teia = teia
 	p.position = cpos(c)
 	layer.add_child(p)
 	return p
@@ -408,7 +411,9 @@ func prende(c: Vector2i, efeito := true) -> void:
 		p.scale = Vector2(0.7, 0.7)
 		p.anim = p.create_tween()
 		p.anim.tween_property(p, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-		if esporo:
+		if teia:
+			fx.sparkles(wpos(c), Color("eef2ff"), 7, cell * 0.45, 0.6)
+		elif esporo:
 			fx.sparkles(wpos(c), Color("c78aff"), 7, cell * 0.45, 0.8)
 			fx.dust(wpos(c), 4, cell * 0.4, cell * 0.36, 0.7, Color(0.62, 0.40, 0.85, 0.5), 50)
 		else:
@@ -1204,6 +1209,7 @@ func _expand_chain(clear: Dictionary, protect: Dictionary) -> Array:
 
 
 func _special_combo(a: Vector2i, b: Vector2i) -> void:
+	dupla.emit(int(grid[a.x][a.y].kind), int(grid[b.x][b.y].kind), wpos(b))
 	var seg := _qual_segredo(a, b)
 	if seg != "":
 		await _segredo(seg, a, b)
@@ -1406,7 +1412,10 @@ func _cipo_fx(p: Node2D) -> void:
 		return
 	p.queue_redraw()
 	var pos := fx.to_local(p.global_position)
-	if esporo:
+	if teia:
+		fx.feathers(pos, Color("f4f6ff"), 6, 260, 11, 0.8)
+		fx.sparkles(pos, Color("eef2ff"), 6, cell * 0.4, 0.5)
+	elif esporo:
 		fx.shards(pos, Color("b06ae0"), 7, 380, 9, 0.5)
 		fx.dust(pos, 5, cell * 0.4, cell * 0.42, 0.7, Color(0.62, 0.40, 0.85, 0.55), 70)
 		fx.sparkles(pos, Color("7af0dc"), 5, cell * 0.4, 0.6)
