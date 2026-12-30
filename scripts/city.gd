@@ -18,6 +18,10 @@ func _titulo() -> String:
 	return "Alcor"
 
 
+func _vizinho() -> Array:
+	return ["Bairro", func(): main.goto_village(), Meta.village_alert() != ""] if GameData.bairro() else []
+
+
 func _teto() -> int:
 	return GameData.upg_cap()
 
@@ -480,6 +484,10 @@ func _painel_reacoes(caixa: Control, el: String) -> void:
 		h.add_child(t2)
 		t2.add_child(UiKit.label(str(re["name"]), 20, cor.lightened(0.35) if vale else Color(0.76, 0.75, 0.80), 4, HORIZONTAL_ALIGNMENT_LEFT, true))
 		t2.add_child(UiKit.wrap(UiKit.label(str(re["desc"]), 16, UiKit.CREAM if vale else Color(0.72, 0.71, 0.74), 3), 690.0))
+		if vale and GameData.awake.has("despertar"):
+			# com o Despertar e 3 cargas, outro golpe
+			var de: Dictionary = GameData.DESPERTOS[el][par[0]]
+			t2.add_child(UiKit.wrap(UiKit.label(tr("Desperto, com 3 cargas: %s.") % tr(str(de["name"])) + " " + tr(str(de["desc"])), 16, Color("ffd36a"), 3), 690.0))
 	v.add_child(UiKit.wrap(UiKit.label(tr("Um ponto a cada 10 níveis de Arch (nível atual: %d). Toque num nó para ver os números daquele grau.") % GameData.hero_level(), 15, Color(1, 1, 1, 0.65), 3), 820.0))
 
 
@@ -771,6 +779,8 @@ func _depois_do_despertar() -> void:
 		await Treino.despertar(self)
 	if not GameData.seen_story.has("fim2") and not GameData.args.has("qa"):
 		await main.show_story("fim2")
+	if GameData.unlocked > 100 and not _mudo():
+		main.goto_map({"unlocked": GameData.unlocked})
 
 
 func _unhandled_input(event: InputEvent) -> void:

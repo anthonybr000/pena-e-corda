@@ -69,6 +69,8 @@ var escolhe := Callable()   # item da bolsa: o próximo toque escolhe uma peça 
 var tochas := 0             # quantas tochas a fase tem
 var cipos := 0              # cipós no começo (0 = a fase não tem)
 var pedras := 0             # pedras no começo (0 = a fase não tem)
+var esporo := false         # os cipós desta fase são os esporos da mina (roxos, venenosos)
+var lanterna := false       # mina: a lanterna do cavalo já ilumina dois terços do tabuleiro
 var escuro := 0             # 0 = claro; 1 = metade de baixo escura; 2 = tudo escuro (só a luz dos conjuntos e das tochas)
 var luz := {}               # casa -> jogadas que ainda fica iluminada (escuridão)
 var tinta := {}             # casa -> jogadas que a tinta do polvo ainda cobre
@@ -294,6 +296,7 @@ func _new_piece(kind: int, c: Vector2i) -> Node2D:
 	p.kind = kind
 	p.cell = c
 	p.size = cell
+	p.esporo = esporo
 	p.position = cpos(c)
 	layer.add_child(p)
 	return p
@@ -405,7 +408,11 @@ func prende(c: Vector2i, efeito := true) -> void:
 		p.scale = Vector2(0.7, 0.7)
 		p.anim = p.create_tween()
 		p.anim.tween_property(p, "scale", Vector2.ONE, 0.4).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-		fx.feathers(wpos(c), Color("7cd048"), 5, 200, 10, 0.8, "folha")
+		if esporo:
+			fx.sparkles(wpos(c), Color("c78aff"), 7, cell * 0.45, 0.8)
+			fx.dust(wpos(c), 4, cell * 0.4, cell * 0.36, 0.7, Color(0.62, 0.40, 0.85, 0.5), 50)
+		else:
+			fx.feathers(wpos(c), Color("7cd048"), 5, 200, 10, 0.8, "folha")
 		Sfx.play("whoosh", 1.3, -8.0)
 
 
@@ -1399,8 +1406,13 @@ func _cipo_fx(p: Node2D) -> void:
 		return
 	p.queue_redraw()
 	var pos := fx.to_local(p.global_position)
-	fx.feathers(pos, Color("7cd048"), 7, 320, 12, 0.9, "folha")
-	fx.shards(pos, Color("4f9a3a"), 7, 380, 9, 0.5)
+	if esporo:
+		fx.shards(pos, Color("b06ae0"), 7, 380, 9, 0.5)
+		fx.dust(pos, 5, cell * 0.4, cell * 0.42, 0.7, Color(0.62, 0.40, 0.85, 0.55), 70)
+		fx.sparkles(pos, Color("7af0dc"), 5, cell * 0.4, 0.6)
+	else:
+		fx.feathers(pos, Color("7cd048"), 7, 320, 12, 0.9, "folha")
+		fx.shards(pos, Color("4f9a3a"), 7, 380, 9, 0.5)
 	var tw = p.create_tween()
 	tw.tween_method(_treme.bind(p, cpos(p.cell)), 1.0, 0.0, 0.22)
 	Sfx.play("slash", 1.5, -8.0, 0.03)
@@ -2320,7 +2332,7 @@ func escura(c: Vector2i) -> bool:
 		return true
 	if escuro == 0:
 		return false
-	if escuro == 1 and c.y < H / 2:
+	if escuro == 1 and c.y < H / 2 or na_lanterna(c):
 		return false
 	if int(luz.get(c, 0)) > 0:
 		return false
@@ -2328,6 +2340,21 @@ func escura(c: Vector2i) -> bool:
 		if grid[t.x][t.y].acesa and _dist(t, c) <= 2.2:
 			return false
 	return true
+
+
+## Mina: a lanterna pendurada no cavalo (canto de cima, à esquerda) alcança 43 das 64 casas.
+func na_lanterna(c: Vector2i) -> bool:
+	return escuro == 3 and lanterna and c.y + 0.3 * c.x < 5.95 * H / 8.0
+
+
+func acende_lanterna() -> void:
+	if lanterna:
+		return
+	lanterna = true
+	for x in W:
+		for y in H:
+			veu.atraso(Vector2i(x, y), 0.06 * Vector2(x, y).length())
+	Sfx.play("fuse", 1.1, -3.0)
 
 
 ## Ilumina em volta da casa por algumas jogadas.
@@ -2427,6 +2454,71 @@ func congela(n: int) -> void:
 
 
 # ======================= truques dos inimigos e do lugar =======================
+
+## Esporos: n peças soltas ficam presas no fungo. Devolve quantas.
+func semeia(n: int, de := Vector2.INF) -> int:
+	var alvos: Array = soltas().slice(0, mini(n, maxi(0, W * H / 3 - presas())))
+	for i in alvos.size():
+		var c: Vector2i = alvos[i]
+		var voo := 0.0
+		if de != Vector2.INF:
+			voo = 0.32 + 0.05 * i
+			fx.jato(de, wpos(c), Color("b98af0"), 0.05 * i, 0.32, 26.0)
+		_after(voo, prende.bind(c))
+	return alvos.size()
+
+
+## Um tentáculo rasga a coluna de baixo para cima e deixa as três peças de baixo presas.
+func tentaculo(coluna: int) -> void:
+	var x := clampi(coluna, 0, W - 1)
+	var sp := Sprite2D.new()
+	sp.texture = Art.tex("tentaculo")
+	sp.centered = false
+	var alt := cell * 3.6
+	var k := alt / maxf(1.0, sp.texture.get_height())
+	sp.offset = Vector2(-sp.texture.get_width() * 0.5, 0)
+	sp.scale = Vector2(k * 1.15, k)
+	sp.position = Vector2((x + 0.5) * cell, H * cell + 10.0)
+	clip.add_child(sp)
+	var topo := H * cell - alt * 0.94
+	fx.dust(wpos(Vector2i(x, H - 1)), 8, cell * 0.7, cell * 0.5, 0.7, Color(0.36, 0.26, 0.40, 0.75), 90)
+	Sfx.play("thud", 0.7, -1.0)
+	shake.emit(9.0)
+	var tw := sp.create_tween()
+	tw.tween_property(sp, "position:y", topo, 0.26).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.parallel().tween_property(sp, "rotation", 0.10, 0.26)
+	tw.tween_property(sp, "rotation", -0.10, 0.24).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(sp, "rotation", 0.05, 0.2).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(sp, "position:y", H * cell + 20.0, 0.3).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(sp.queue_free)
+	for i in 3:
+		var y := H - 1 - i
+		var p = grid[x][y]
+		if p != null and p.kind < COLLECT and p.ice == 0 and p.special == SP_NONE and presas() < W * H / 3:
+			_after(0.10 + 0.07 * i, prende.bind(Vector2i(x, y)))
+
+
+## Tutorial: prepara uma linha de três da peça `kind` que falta um movimento. [de, para] ou [].
+func arma_linha(kind: int) -> Array:
+	for tenta in 80:
+		var o := Vector2i(rng.randi_range(1, W - 4), rng.randi_range(2, H - 3))
+		var alto := o + Vector2i(2, -1)          # a terceira peça desce e fecha a linha
+		var casas := [o, o + Vector2i(1, 0), o + Vector2i(2, 0), alto]
+		if not casas.all(func(c): return _valid(c) and grid[c.x][c.y] != null and grid[c.x][c.y].kind < COLLECT and grid[c.x][c.y].ice == 0 and grid[c.x][c.y].special == SP_NONE and not escura(c)):
+			continue
+		var antes := casas.map(func(c): return grid[c.x][c.y].kind)
+		for c in [casas[0], casas[1], alto]:
+			grid[c.x][c.y].set_kind(kind)
+		grid[casas[2].x][casas[2].y].set_kind(kinds[(kinds.find(kind) + 1) % kinds.size()])
+		if find_groups().is_empty():
+			_swap_grid(alto, casas[2])
+			var ok := not find_groups().is_empty()
+			_swap_grid(alto, casas[2])
+			if ok:
+				return [alto, casas[2]]
+		for i in casas.size():
+			grid[casas[i].x][casas[i].y].set_kind(antes[i])
+	return []
 
 ## Derruba n pedras em casas comuns (clava de Grumo, cabras na encosta).
 func cai_pedras(n: int) -> int:

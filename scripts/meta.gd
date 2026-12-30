@@ -86,9 +86,15 @@ const QUESTS := [
 	{"key": "k_moreia", "goal": 2, "text": "Espante %d Moreias", "rew": {"concha": 5, "coins": 120}},
 	{"key": "k_cabra", "goal": 3, "text": "Espante %d Cabras-Montesas", "rew": {"chifre": 3, "coins": 140}},
 	{"key": "k_leopardo", "goal": 2, "text": "Espante %d Leopardos-das-Neves", "rew": {"pelagem": 6, "coins": 160}},
+	# 0.15
+	{"key": "k_goblin_guerreiro", "goal": 3, "text": "Vença %d Goblins de Escudo", "rew": {"ferro": 6, "coins": 180}},
+	{"key": "cav_golpe", "goal": 6, "text": "Use o golpe do Cavaleiro %d vezes", "rew": {"joia": 2, "coins": 200}},
+	{"key": "oracao", "goal": 2, "text": "Reze com o Cavaleiro %d vezes", "rew": {"joia": 3, "coins": 200}},
+	{"key": "k_batedor_mina", "goal": 4, "text": "Vença %d Ladrões da Mina", "rew": {"joia": 3, "coins": 200}},
+	{"key": "esporo", "goal": 20, "text": "Limpe %d esporos", "rew": {"fungo": 6, "coins": 220}},
 ]
 
-const QUEST_AT := {"k_batedor": 24, "tocha": 37, "k_goblin": 39, "cipo": 42, "quad": 5, "pedra": 57, "mordida": 38, "reacao": 68}
+const QUEST_AT := {"k_batedor": 24, "tocha": 37, "k_goblin": 39, "cipo": 42, "quad": 5, "pedra": 57, "mordida": 38, "reacao": 68, "cav_golpe": 135, "oracao": 136}
 ## Quantas fases antes e depois da atual o pedido pode citar.
 const QUEST_PERTO := [10, 5]
 
@@ -97,7 +103,7 @@ const QUEST_PERTO := [10, 5]
 static func quest_ok(key: String) -> bool:
 	if GameData.unlocked < int(QUEST_AT.get(key, 1)):
 		return false
-	var campo: String = {"ice": "ice", "bolota": "collect", "tocha": "tochas", "cipo": "cipos", "pedra": "pedras"}.get(key, "")
+	var campo: String = {"ice": "ice", "bolota": "collect", "tocha": "tochas", "cipo": "cipos", "esporo": "esporos", "pedra": "pedras"}.get(key, "")
 	if not key.begins_with("k_") and campo == "":
 		if key == "mordida":
 			return GameData.pet > 0
@@ -105,6 +111,8 @@ static func quest_ok(key: String) -> bool:
 	var bicho := key.substr(2)
 	for n in range(maxi(1, GameData.unlocked - QUEST_PERTO[0]), mini(GameData.stages.size(), GameData.unlocked + QUEST_PERTO[1]) + 1):
 		var st := GameData.stage(n)
+		if campo == "cipos" and int(st["esporos"]) > 0:
+			continue
 		if campo != "" and int(st[campo]) > 0 or campo == "" and (st["enemies"] as Array).has(bicho):
 			return true
 	return false
@@ -282,6 +290,10 @@ static func needs_raw(prof := 2) -> Dictionary:
 		for el in GameData.TREE_ORDER:
 			if GameData.tree_rank(el) < GameData.TREE_MAX:
 				soma.call(GameData.tree_cost(el))
+	if Unlocks.has("igreja"):
+		for id in ["maca", "espadao", "torre", "armadura", "galope"]:
+			if GameData.cav_lv(id) < GameData.cav_max(id):
+				soma.call(GameData.cav_cost(id))
 	for k in pede:
 		_abre_receita(k, int(pede[k]), bruto, {})
 	return bruto
@@ -698,7 +710,7 @@ static func open_all() -> Dictionary:
 
 ## Baú do Dia (7º dia do calendário): chance maior de subir de raridade.
 static func open_daily_chest() -> Dictionary:
-	var tier := roll_tier(0.12)
+	var tier := maxi(2, roll_tier(0.12))
 	var c := chest_tiered(GameData.chests_opened + GameData.daily_i, tier)
 	_give(c)
 	GameData.save_game()
@@ -807,6 +819,16 @@ static func city_alert() -> String:
 	for u in GameData.UPGRADES:
 		if GameData.upg(u.id) >= GameData.vila_teto() and GameData.upg(u.id) < GameData.upg_cap() and GameData.can_afford(GameData.upgrade_cost(u)):
 			return "treino"
+	return ""
+
+
+## Alguma peça do Cavaleiro ou do cavalo dá para melhorar?
+static func igreja_alert() -> String:
+	if not Unlocks.has("igreja"):
+		return ""
+	for id in ["maca" if GameData.cav_arma == "maca" else "espadao", "torre", "armadura", "galope"]:
+		if GameData.cav_lv(id) < GameData.cav_max(id) and GameData.can_afford(GameData.cav_cost(id)):
+			return id
 	return ""
 
 

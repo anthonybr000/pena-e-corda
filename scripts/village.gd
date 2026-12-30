@@ -128,7 +128,12 @@ func _ready() -> void:
 # ======================= topo =======================
 
 func _titulo() -> String:
-	return "Pedravale"
+	return "Bairro de Pedravale" if GameData.bairro() else "Pedravale"
+
+
+## [nome, para onde vai, tem novidade] do outro lugar de Alcor; [] = não há.
+func _vizinho() -> Array:
+	return ["Alcor", func(): main.goto_city(), Meta.city_alert() != ""] if GameData.bairro() else []
 
 
 ## Até que nível esta cidade ensina: a Vila vai até o 7 (o 6 e o 7 pedem ferro), Alcor segue depois.
@@ -174,8 +179,20 @@ func _build_top() -> void:
 	back.position = Vector2(16, by)
 	back.pressed.connect(_go_map)
 	root.add_child(back)
-	var nxt := UiKit.button("Jogar", Vector2(592, 72), true, 32)
-	nxt.position = Vector2(292, by)
+	# do Bairro para Alcor e de Alcor para o Bairro, sem passar pelo mapa
+	var vizinho := _vizinho()
+	var nxt := UiKit.button("Jogar", Vector2(592 if vizinho.is_empty() else 322, 72), true, 32)
+	nxt.position = Vector2(292 if vizinho.is_empty() else 562, by)
+	if not vizinho.is_empty():
+		var vz := UiKit.button(str(vizinho[0]), Vector2(254, 72), false, 24)
+		vz.name = "Vizinho"
+		vz.position = Vector2(292, by)
+		vz.pressed.connect(vizinho[1])
+		root.add_child(vz)
+		var dot := UiKit.badge_dot()
+		vz.add_child(dot)
+		dot.position = Vector2(216, -12)
+		dot.set_text("!" if bool(vizinho[2]) else "")
 	nxt.pressed.connect(_go_play)
 	root.add_child(nxt)
 
@@ -1289,7 +1306,13 @@ func _draw_scene() -> void:
 	var hz: float = row_y[0]
 	# céu e serra ao longe (vila_ceu, horizonte em 430/620); as nuvens passam por cima
 	var ceu := Art.tex("vila_ceu")
-	if ceu:
+	if GameData.bairro() and Art.tex("alcor_ceu"):
+		# o Bairro fica ao pé do castelo
+		var im := Art.tex("alcor_ceu")
+		var ha := 900.0 * im.get_height() / im.get_width()
+		d.draw_rect(Rect2(0, 0, 900, hz), Color("3a96e6"))
+		d.draw_texture_rect(im, Rect2(0, hz + 40.0 - ha, 900, ha), false)
+	elif ceu:
 		var hh := 900.0 * ceu.get_height() / ceu.get_width()
 		d.draw_texture_rect(ceu, Rect2(0, hz - 34.0 - hh * 430.0 / 620.0, 900, hh), false)
 	else:

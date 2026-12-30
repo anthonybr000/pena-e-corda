@@ -9,6 +9,7 @@ const COLLECT := 9
 const TOCHA := 10           # não troca de lugar; acende com um conjunto ao lado
 const CIPO := 3             # valor de "ice" para a peça presa por cipó
 const PATA := 5             # peça do lobo
+const CAVALEIRO := 6       # peça cinza do Cavaleiro (terceiro atlas)
 const COR := 11             # peça de cores (5 em linha)
 const PEDRA := 12           # pedra (ice = resistência: 2 inteira, 1 rachada)
 const SIL2 := 512           # silhuetas no segundo atlas (pata, cores, pedra)
@@ -26,6 +27,7 @@ const SILHUETA := 1024      # deslocamento vertical das silhuetas no atlas
 var kind := 0
 var special := 0
 var ice := 0                 # 1-2 = gelo, 3 = cipó
+var esporo := false          # o "cipó" daqui é o fungo da mina
 var acesa := false           # tocha
 var cell := Vector2i.ZERO
 var size := 86.0
@@ -102,7 +104,7 @@ func _draw() -> void:
 	if kind == TOCHA:
 		_desenha_tocha(at)
 		return
-	if kind == PATA or kind == COR or kind == PEDRA:
+	if kind == PATA or kind == COR or kind == PEDRA or kind == CAVALEIRO:
 		_desenha_nova()
 		return
 	if glow > 0.02:
@@ -119,7 +121,9 @@ func _draw() -> void:
 			s *= 1.0 + 0.035 * sin(t * 5.0)
 	_cel(at, n, Vector2(0, size * 0.055), s, Color(0, 0, 0, 0.32))
 	_cel(at, n, Vector2.ZERO, s, Color.WHITE)
-	if ice == CIPO:
+	if ice == CIPO and esporo:
+		_esporos()
+	elif ice == CIPO:
 		_cel(at, CEL_CIPO, Vector2(0, size * 0.04), size * 1.16, Color(0, 0, 0, 0.30), SILHUETA)
 		_cel(at, CEL_CIPO, Vector2.ZERO, size * 1.14, Color.WHITE, SILHUETA)
 	elif ice > 0:
@@ -131,7 +135,7 @@ func _draw() -> void:
 
 ## Peças do segundo atlas: pata (normal e especiais), peça de cores e pedra (inteira e rachada).
 func _desenha_nova() -> void:
-	var at := Art.tex("peca_atlas2")
+	var at := Art.tex("peca_atlas3" if kind == CAVALEIRO else "peca_atlas2")
 	var n := special
 	if kind == COR:
 		n = 4
@@ -149,11 +153,20 @@ func _desenha_nova() -> void:
 	_cel(at, n, Vector2.ZERO, s, Color.WHITE)
 	if ice > 0 and ice < CIPO and kind != PEDRA:
 		_cel(Art.tex("peca_atlas"), CEL_GELO + mini(ice, 2) - 1, Vector2.ZERO, size * 1.1, Color.WHITE)
+	elif ice == CIPO and esporo:
+		_esporos()
 	elif ice == CIPO:
 		_cel(Art.tex("peca_atlas"), CEL_CIPO, Vector2.ZERO, size * 1.14, Color.WHITE, SILHUETA)
 	if flash > 0.003:
 		var fc := flash_col if flash_col != Color.WHITE else _cor().lightened(0.62)
 		_cel(at, n, Vector2.ZERO, s, Color(fc, clampf(flash, 0.0, 1.0) * 0.85), SIL2)
+
+
+## Cogumelos e esporos agarrados na peça (a mesma prisão do cipó, com a cara da mina).
+func _esporos() -> void:
+	var at := Art.tex("peca_atlas3")
+	_cel(at, 4, Vector2(0, size * 0.04), size * 1.16, Color(0, 0, 0, 0.30))
+	_cel(at, 4, Vector2.ZERO, size * 1.14, Color.WHITE)
 
 
 func _desenha_tocha(at: Texture2D) -> void:

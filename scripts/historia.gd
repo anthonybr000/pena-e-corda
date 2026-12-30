@@ -354,7 +354,147 @@ const STORY := {
 	"fim2": [
 		["Mestre Oren", "Está vendo? A luz sempre foi sua. Agora você sabe chamar.", "feliz"],
 		["Arch", "Eu ouvi a voz do meu pai, vô. Eu vou descobrir por quê.", "triste"],
-		["Narrador", "Fim do Ato 2. Obrigado por jogar até aqui! A história continua."],
+		["Narrador", "Fim do Ato 2. No castelo, Alcor prepara uma festa. E a estrada de casa espera."],
+	],
+	# ---------- Ato 3: o rastro do dragão (0.15) ----------
+	"m101": [
+		["Rei Aldemar", "Ao Vigia mais novo de Alcor! E ao mais velho, que ficou no cume.", "feliz"],
+		["Arch", "Queria que o tio Bram ouvisse isso.", "triste"],
+		["Mestre Oren", "Ele ouviu. Vou na frente, preparar a casa. Espero você em Pedravale com o fogo aceso.", "feliz"],
+		["Arch", "Vô... a voz da Sombra era a do meu pai. Ainda não sei por quê.", "triste"],
+	],
+	"w101": [
+		["Arch", "As lebres correram para o lado errado. Do que elas estão fugindo?", "surpreso"],
+	],
+	"m103": [
+		["Arch", "O céu está vermelho para os lados de casa. E o sol já se pôs faz tempo.", "medo"],
+	],
+	"m104": [
+		["Arch", "Vô! VÔ!", "medo"],
+		["Mestre Oren", "Aqui, menino. Só chamusquei a barba.", "triste"],
+		["Arch", "E a Vó Ilda? O Tomé? A Marta?", "medo"],
+		["Mestre Oren", "Todos saíram. Toquei o sino quando vi a sombra no céu. Estão na estrada de Alcor, com o que deu para carregar.", "serio"],
+		["Mestre Oren", "Foi um dragão, Arch. Faz duzentos anos que ninguém via um. O gelo da Sombra prendia mais coisa do que a gente sabia.", "serio"],
+		["Arch", "Então fui eu que soltei ele.", "triste"],
+		["Mestre Oren", "Você soltou a primavera. O resto a gente resolve. Corda tensa, mão calma.", "serio"],
+	],
+	"w104": [
+		["Vó Ilda", "Alcor deu uma rua inteira para a gente, meu bem. Já tem panela no fogo!", "feliz"],
+		["Mestre Oren", "Eu cuido deles. Você, siga o rastro. Bicho desse tamanho não se esconde.", "serio"],
+		["Narrador", "As construções da Vila agora ficam em Alcor, no Bairro de Pedravale."],
+	],
+	"m107": [
+		["Arch", "Nem um auroque no pasto. Só capim queimado, em linha reta.", "serio"],
+	],
+	"m110": [
+		["Narrador", "Um auroque atravessou o fogo do dragão e saiu do outro lado em brasa."],
+		["Arch", "Calma, grandão. Esse fogo não é seu.", "serio"],
+	],
+	"w110": [
+		["Arch", "As marcas de garra vão para as colinas. Espera... tem alguém chorando?", "surpreso"],
+	],
+	"m111": [
+		["Narrador", "Na beira da estrada, uma menina de uma sandália só soluça abraçada a uma cesta vazia."],
+		["Lia", "Os verdinhos levaram minha mãe e meu pai!", "triste"],
+		["Arch", "Goblins? Eu conheço o rei deles. A gente vai buscar os dois, Lia. Hoje.", "serio"],
+		["Lia", "Não é o Grumo. É o pai dele. O rei VELHO voltou.", "triste"],
+	],
+	"w111": [
+		["Arch", "Fica atrás do lobo. Ninguém passa por ele.", "serio"],
+		["Lia", "Ele morde?", "triste"],
+		["Arch", "Só quem merece.", "feliz"],
+	],
+	"m115": [
+		["Goblin", "Rei Velho não gosta de visita! Rei Velho cobra estrada, cobra ponte e cobra GENTE!"],
+		["Arch", "O Grumo só cobrava a ponte.", "serio"],
+		["Goblin", "Grumo é mole! Grumo está de castigo!"],
+	],
+	"m120": [
+		["Goblin", "O fogo do céu queimou a toca de cima! Rei Velho mandou pegar gente para cavar toca nova!"],
+		["Arch", "Então o dragão passou por aqui também.", "surpreso"],
+	],
+	"w122": [
+		["Lia", "Essa fita é da minha mãe! Ela deixou cair para eu achar!", "feliz"],
+	],
+	"m125": [
+		["Mãe da Lia", "Lia? Filha, é você?"],
+		["Lia", "Mãe! Eu trouxe um Vigia! E um lobo!", "feliz"],
+		["Mãe da Lia", "A chave fica no cinto do rei. Cuidado com o martelo: primeiro ele ergue, depois ele desce."],
+	],
+	"m130": [
+		["Grumaço", "Então é este. O menino que fez meu filho baixar a clava."],
+		["Arch", "Solte essa gente e eu vou embora.", "serio"],
+		["Grumaço", "O fogo do céu tomou a minha casa. Eu tomo os braços que eu quiser!"],
+	],
+	"w130": [
+		["Grumaço", "Corram, verdes! Hoje você fez um inimigo para a vida toda, Vigia. Todo goblin vai saber o seu nome!"],
+		["Lia", "Mãe! Pai!", "feliz"],
+		["Mãe da Lia", "Obrigada, Vigia. Da pedreira a gente viu o dragão. Voava para o sul, sem parar para nada."],
+		["Arch", "O que tem no sul?", "serio"],
+		["Mãe da Lia", "Solstício. A cidade grande. Se você correr, talvez chegue antes dele."],
+	],
+	"m131": [
+		["Arch", "Solstício. Sem muralha até lá, só estrada e cinza. Vamos, lobo.", "serio"],
+	],
+	"m134": [
+		["Arch", "Botas na lama. Muitas. E cavalos carregados. Isso não é dragão. É ladrão.", "serio"],
+	],
+	"m135": [
+		["Narrador", "No fim de um povoado, uma capela sem metade do telhado. Na porta, um homem de armadura não se mexe."],
+		["Cavaleiro", "Parado. Se veio pelas joias, chegou tarde."],
+		["Arch", "Vim pelo dragão. O que houve aqui?", "surpreso"],
+		["Cavaleiro", "Ele levou o telhado. Os ladrões levaram o resto: as joias da igreja, enquanto o povo apagava o fogo."],
+		["Arch", "Eu ajudo você a pegar os ladrões. E você me ajuda com o dragão.", "serio"],
+		["Cavaleiro", "Jurei proteger este altar. Aceito o trato, Vigia. Eles ainda estão no pátio. Fique atrás do meu escudo."],
+	],
+	"w135": [
+		["Arch", "Você não me disse o seu nome.", "feliz"],
+		["Cavaleiro", "Cavaleiro serve. O arsenal da igreja ficou de pé. Use o que precisar."],
+	],
+	"m136": [
+		["Cavaleiro", "Ferradura funda: cavalos carregados. O meu conhece o cheiro deles."],
+		["Arch", "O seu cavalo é meio lobo?", "feliz"],
+	],
+	"m138": [
+		["Cavaleiro", "Fogueira fria. Dormiram aqui faz dois dias. Estamos perto."],
+	],
+	"w139": [
+		["Cavaleiro", "Esta trilha só leva a um lugar: a mina velha."],
+		["Arch", "Não estava abandonada?", "surpreso"],
+		["Cavaleiro", "Estava. Dizem que virou a toca deles."],
+	],
+	"m140": [
+		["Batedor", "Dois contra dois, capa verde. Mais justo, impossível."],
+		["Arch", "Três. Você esqueceu o lobo.", "feliz"],
+		["Cavaleiro", "Escolha o seu alvo, Vigia. Eu seguro o que vier."],
+	],
+	"m141": [
+		["Narrador", "A entrada da mina engole a luz. O cavalo passa na frente, com a lanterna no peito."],
+		["Cavaleiro", "Ele nunca teve medo do escuro. Eu finjo bem."],
+	],
+	"m143": [
+		["Arch", "Que pó roxo é esse nos trilhos?", "surpreso"],
+		["Cavaleiro", "Cubra a boca. É esporo, e é novo. Este lugar foi tomado faz poucos dias."],
+	],
+	"m146": [
+		["Batedor", "Não... não desce lá... a gente só queria um lugar para guardar o ouro..."],
+		["Cavaleiro", "Os olhos dele estão roxos. O fungo manda neles agora."],
+	],
+	"m149": [
+		["Arch", "Quanto mais fundo, mais esporo.", "medo"],
+		["Cavaleiro", "Então o que solta os esporos está no fundo. Junto com o meu tesouro."],
+	],
+	"m150": [
+		["Narrador", "Na última sala, as joias brilham aos pés de uma coisa que já foi raiz, tronco e pedra. No meio dela, algo pulsa."],
+		["Cavaleiro", "O Coração Fúngico. Meu avô contava essa história para eu não entrar em minas."],
+		["Arch", "Enquanto houver esporo, ele se cura. A gente limpa e acerta. E fogo, muito fogo.", "serio"],
+	],
+	"w150": [
+		["Narrador", "O Coração parou de bater. O roxo virou poeira e, pelos túneis, os ladrões acordaram sem saber onde estavam."],
+		["Cavaleiro", "As joias voltam para o altar. Você cumpriu a sua palavra, Vigia. Agora é a minha vez."],
+		["Arch", "O dragão foi para Solstício.", "serio"],
+		["Cavaleiro", "Então partimos ao amanhecer."],
+		["Narrador", "A estrada para Solstício continua em breve. Obrigado por jogar até aqui!"],
 	],
 }
 
@@ -381,4 +521,13 @@ const REGION_INTRO := [
 	{"title": "Campos de Altitude", "text": "Acima das árvores: capim baixo, cabras, marmotas e águias no céu."},
 	{"title": "Encosta de Pedra Solta", "text": "Pedra que rola, abutres e um gato das neves que ninguém vê chegar."},
 	{"title": "Geleira e Cume", "text": "Nevasca, ecos com voz de gente e, no alto, o Trono de Gelo."},
+	{"title": "A Estrada de Casa", "text": "Os Campos Reais em paz, enfim. Mas os bichos correm todos para o mesmo lado."},
+	{"title": "Pedravale em Cinzas", "text": "O que o inverno não levou, o fogo levou. O rastro do dragão corta o pasto ao meio."},
+	{"title": "Colinas dos Goblins", "text": "Terra remexida, fumaça verde e pegadas pequenas que entram na pedra."},
+	{"title": "Toca dos Goblins", "text": "Túneis baixos e tortos. Alguém lá dentro bate pedra dia e noite."},
+	{"title": "Salão do Velho Rei", "text": "Tochas, celas e um trono de sucata. O pai de Grumo nunca se aposentou."},
+	{"title": "Estrada da Capela", "text": "O caminho para Solstício passa por um povoado que o dragão também visitou."},
+	{"title": "Rastro dos Cavalos", "text": "Mata fechada e marcas de ferradura. Os ladrões da igreja passaram por aqui."},
+	{"title": "Mina Velha", "text": "Trilhos enferrujados e escoras podres. O cavalo vai na frente, com a lanterna."},
+	{"title": "Jardim Fúngico", "text": "O fundo da mina floresceu em roxo. O ar brilha, e não é bom sinal."},
 ]

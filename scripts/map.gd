@@ -13,16 +13,19 @@ const Unlocks = preload("res://scripts/unlocks.gd")
 const Guide = preload("res://scripts/guide.gd")
 const Lives = preload("res://scripts/lives.gd")
 const Art = preload("res://scripts/art.gd")
+const Hud = preload("res://scripts/ui_hud.gd")
+const Vibra = preload("res://scripts/vibra.gd")
 
 ## Marcos desenhados ao lado da trilha: fase -> [desenho, altura]
-const MARCOS := {35: ["m_castelo", 262.0], 40: ["m_ponte", 118.0], 47: ["m_barco", 130.0], 50: ["m_farol", 330.0], 75: ["m_castelo", 230.0], 80: ["m_farol", 300.0]}
+const MARCOS := {35: ["m_castelo", 262.0], 40: ["m_ponte", 118.0], 47: ["m_barco", 130.0], 50: ["m_farol", 330.0], 75: ["m_castelo", 230.0], 80: ["m_farol", 300.0], 135: ["m_igreja_ruina", 250.0]}
 ## Ato 2: chão emprestado de uma região do Ato 1 e o tom por cima (caverna escura, serra nevada)
-const CHAO := [0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 5, 5, 4, 7, 8, 8, 8, 8]
+const CHAO := [0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 5, 5, 4, 7, 8, 8, 8, 8, 4, 5, 5, 5, 5, 4, 3, 5, 5]
 const CHAO_TOM := [Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE,
 	Color(1.0, 0.94, 0.78), Color(0.62, 0.56, 0.52), Color(0.48, 0.44, 0.46), Color(0.40, 0.44, 0.58), Color(1.0, 0.82, 0.70), Color.WHITE,
-	Color.WHITE, Color(0.90, 0.95, 1.0), Color(0.98, 0.88, 0.88), Color(0.52, 0.62, 0.92)]
+	Color.WHITE, Color(0.90, 0.95, 1.0), Color(0.98, 0.88, 0.88), Color(0.52, 0.62, 0.92),
+	Color.WHITE, Color(0.50, 0.42, 0.40), Color(0.92, 0.80, 0.74), Color(0.52, 0.58, 0.42), Color(0.68, 0.52, 0.38), Color(1.0, 0.96, 0.88), Color(0.92, 0.94, 0.84), Color(0.50, 0.47, 0.46), Color(0.50, 0.38, 0.58)]
 const Lay = preload("res://scripts/lay.gd")
-const N_REG := 18
+const N_REG := 27
 const STEP := 172.0        # distância vertical entre fases
 const NODE_S := 1.45       # escala do desenho dos nós
 const HEAD_H := 104.0
@@ -345,7 +348,16 @@ func _draw_trees() -> void:
 		[["m_pinheiro_neve", 170.0], ["m_pinheiro_neve", 200.0], ["m_pinheiro_neve", 140.0], ["m_pedra_neve", 56.0]],
 		[["m_pedra_neve", 56.0], ["m_pinheiro_neve", 120.0], ["m_pedra_neve", 70.0], ["m_pedra_neve", 46.0]],
 		[["m_pedra_neve", 80.0], ["m_pedra_neve", 64.0], ["m_pinheiro_neve", 140.0], ["m_pedra_neve", 96.0]],
-		[["m_pedra_neve", 70.0], ["m_pinheiro_neve", 130.0], ["m_pedra_neve", 90.0]]]
+		[["m_pedra_neve", 70.0], ["m_pinheiro_neve", 130.0], ["m_pedra_neve", 90.0]],
+		[["v_arvore", 160.0], ["v_flores", 60.0], ["v_betula", 150.0], ["v_moita", 74.0]],
+		[["m_seca", 150.0], ["m_seca", 180.0], ["v_pedra", 54.0], ["m_seca", 120.0], ["m_rocha", 70.0]],
+		[["m_rocha", 84.0], ["m_seca", 140.0], ["m_rocha", 110.0], ["v_moita", 64.0]],
+		[["m_rocha", 100.0], ["m_cogu", 62.0], ["m_rocha", 74.0]],
+		[["m_rocha", 120.0], ["m_rocha", 80.0], ["v_pedra", 56.0]],
+		[["v_arvore", 160.0], ["v_betula", 170.0], ["v_flores", 58.0], ["v_moita", 78.0]],
+		[["v_arvore", 190.0], ["v_pinheiro", 190.0], ["m_cogu", 60.0], ["v_moita", 80.0]],
+		[["m_rocha", 100.0], ["m_rocha", 70.0], ["m_seca", 120.0]],
+		[["m_cogu", 90.0], ["m_cogu", 60.0], ["m_rocha", 90.0], ["m_cogu", 120.0]]]
 	for i in int(420 * map_h / 5600.0):
 		var p := Vector2(rng.randf_range(-10, 910), rng.randf_range(60, map_h))
 		var row := _region_at(p.y - 20.0)
@@ -374,7 +386,8 @@ func _draw_trees() -> void:
 	itens.sort_custom(func(a, b): return a[0].y < b[0].y)
 	var tons := [Color.WHITE, Color.WHITE, Color(0.62, 0.66, 0.92), Color(0.66, 0.84, 0.72), Color(1.0, 0.98, 0.9), Color.WHITE, Color(0.78, 0.86, 0.74), Color.WHITE,
 		Color(1.0, 0.96, 0.82), Color(0.62, 0.56, 0.54), Color(0.5, 0.46, 0.5), Color(0.44, 0.48, 0.64), Color(1.0, 0.84, 0.74), Color.WHITE,
-		Color.WHITE, Color(1.0, 1.02, 1.06), Color(1.0, 0.90, 0.92), Color(0.66, 0.74, 1.0)]
+		Color.WHITE, Color(1.0, 1.02, 1.06), Color(1.0, 0.90, 0.92), Color(0.66, 0.74, 1.0),
+		Color.WHITE, Color(0.52, 0.42, 0.40), Color(0.92, 0.80, 0.74), Color(0.56, 0.62, 0.46), Color(0.74, 0.58, 0.44), Color(1.0, 0.97, 0.9), Color(0.82, 0.88, 0.78), Color(0.56, 0.52, 0.52), Color(0.72, 0.56, 0.92)]
 	for o in itens:
 		var tx := Art.tex(o[1])
 		if tx == null:
@@ -614,7 +627,13 @@ func _build_ui() -> void:
 		bau_btn.pressed.connect(_open_bau)
 		root.add_child(bau_btn)
 		bau_btn.get_meta("dot").set_count(Meta.chests_ready())
-	if Unlocks.has("vila"):
+	if GameData.bairro():
+		# Pedravale queimou: o canto de baixo é de Alcor, com o Bairro de Pedravale lá dentro
+		vila_btn = _corner_button("c_quartel", "Alcor", Vector2(716, by - 14))
+		vila_btn.pressed.connect(func(): main.goto_city())
+		root.add_child(vila_btn)
+		vila_btn.get_meta("dot").set_text("!" if Meta.city_alert() != "" or Meta.village_alert() != "" else "")
+	elif Unlocks.has("vila"):
 		vila_btn = _corner_button("v_estalagem_1", "Vila", Vector2(716, by - 14))
 		vila_btn.pressed.connect(func(): main.goto_village())
 		root.add_child(vila_btn)
@@ -624,7 +643,13 @@ func _build_ui() -> void:
 		sb.pressed.connect(_open_segredos)
 		root.add_child(sb)
 		sb.get_meta("dot").set_text("")
-	if Unlocks.has("alcor"):
+	if Unlocks.has("igreja"):
+		var ib := _corner_button("m_igreja", "Igreja", Vector2(716, by - 164))
+		ib.name = "Igreja"
+		ib.pressed.connect(func(): main.goto_igreja())
+		root.add_child(ib)
+		ib.get_meta("dot").set_text("!" if Meta.igreja_alert() != "" else "")
+	if Unlocks.has("alcor") and not GameData.bairro():
 		var cb := _corner_button("c_quartel", "Alcor", Vector2(716, by - 164))
 		cb.pressed.connect(func(): main.goto_city())
 		root.add_child(cb)
@@ -802,46 +827,39 @@ func _open_segredos() -> void:
 
 # ---------------- presente do dia ----------------
 
-## Calendário de 7 dias: avança a cada dia em que o jogador entra (não zera se faltar). O 7º é um baú.
+## Calendário de 7 dias: avança a cada dia em que o jogador entra (não zera se faltar). Seis cartões e, embaixo,
+## o 7º dia em destaque: baú de Ouro para cima e, para quem está no teste, o Cavalo de Natal.
 func _open_diario() -> void:
 	if popup:
 		return
 	popup = _popup_layer()
-	var win := UiKit.window("Presente do dia", 820, "gold", 32)
+	var win := UiKit.window("Presente do dia", 860, "gold", 34)
 	UiKit.center_in(popup, win)
 	var v := UiKit.body(win)
-	v.add_theme_constant_override("separation", 12)
+	v.add_theme_constant_override("separation", 14)
 	var semana := GameData.daily_i / 7
 	var hoje := GameData.daily_i % 7
+	var pronto := GameData.daily_ready()
+	var skin := GameData.skin_de_teste()
+	var falta := 6 - hoje
+	var frase := tr("É hoje! O presente grande chegou.") if falta == 0 else (tr("Amanhã é dia do presente grande!") if falta == 1 else tr("Faltam %d dias para o presente grande.") % falta)
+	v.add_child(UiKit.wrap(UiKit.ink(frase, 23, UiKit.P_ACTION, HORIZONTAL_ALIGNMENT_CENTER, true), 760.0))
 	var grade := GridContainer.new()
-	grade.columns = 4
-	grade.add_theme_constant_override("h_separation", 10)
-	grade.add_theme_constant_override("v_separation", 10)
+	grade.columns = 3
+	grade.add_theme_constant_override("h_separation", 12)
+	grade.add_theme_constant_override("v_separation", 12)
 	grade.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(grade)
-	for i in 7:
-		var rew := GameData.daily_reward(semana * 7 + i)
-		var c := PanelContainer.new()
-		c.theme_type_variation = "ChipDone" if i < hoje else ("Chip" if i > hoje else "ChipAlert")
-		c.custom_minimum_size = Vector2(170, 150)
-		grade.add_child(c)
-		var cv := VBoxContainer.new()
-		cv.alignment = BoxContainer.ALIGNMENT_CENTER
-		c.add_child(cv)
-		cv.add_child(UiKit.label(tr("Dia %d") % (i + 1), 18, UiKit.CREAM, 4, HORIZONTAL_ALIGNMENT_CENTER))
-		var k: String = rew.keys()[0]
-		var art := "chest_00" if k == "bau" else ("coin00" if k == "coins" else "it_" + k)
-		var ic := Art.rect(art, Vector2(64, 64))
-		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		if i < hoje:
-			ic.modulate = Color(1, 1, 1, 0.45)
-		cv.add_child(ic)
-		cv.add_child(UiKit.label("Baú" if k == "bau" else "x%d" % int(rew[k]), 18, Color.WHITE, 5, HORIZONTAL_ALIGNMENT_CENTER))
-	v.add_child(UiKit.wrap(UiKit.ink("Volte amanhã para o próximo. Se faltar um dia, o calendário espera por você.", 18, UiKit.INK_SOFT), 720.0))
-	var pronto := GameData.daily_ready()
-	var ob := UiKit.button("Pegar!" if pronto else "Fechar", Vector2(380, 76), true, 30)
+	for i in 6:
+		grade.add_child(_dia_card(i, GameData.daily_reward(semana * 7 + i), hoje, pronto))
+	v.add_child(_dia_grande(GameData.daily_reward(semana * 7 + 6), hoje, pronto, skin))
+	v.add_child(UiKit.wrap(UiKit.ink("Se faltar um dia, o calendário espera por você.", 17, UiKit.INK_SOFT), 720.0))
+	var ob := UiKit.button("Pegar!" if pronto else "Fechar", Vector2(420, 82), true, 34)
+	ob.name = "PegarDiario"
 	ob.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	v.add_child(ob)
+	if pronto:
+		UiKit.pulse(ob, 1.05, 1.0)
 	UiKit.pop_in(win)
 	var fim := [false]
 	ob.pressed.connect(func(): fim[0] = true)
@@ -854,13 +872,130 @@ func _open_diario() -> void:
 	var got := GameData.daily_take()
 	if got.has("bau"):
 		var c := Meta.open_daily_chest()
+		c["coins"] = int(c.get("coins", 0)) + int(got.get("coins", 0))   # só para mostrar: já foram entregues
 		var r = RewardShow.open(self, c, true, tr("Baú do 7º dia"))
 		await r.closed
 	elif not got.is_empty():
 		var r = RewardShow.open(self, got, false, tr("Presente do dia"))
 		await r.closed
+	if got.has("skin_cavalo_natal") and is_inside_tree():
+		await _ganhou_cavalo()
 	if is_inside_tree():
 		main.goto_map({})
+
+
+## Um dia comum: número, até três prêmios com desenho e quantidade, e o visto de quem já pegou.
+func _dia_card(i: int, rew: Dictionary, hoje: int, pronto: bool) -> Control:
+	var foi := i < hoje
+	var agora := i == hoje and pronto
+	var c := PanelContainer.new()
+	var borda := UiKit.GOLD if agora else (Color("7fae6a") if foi else Color("8a6a3a"))
+	c.add_theme_stylebox_override("panel", UiKit.sb(Color("5a3c1c") if agora else (Color("38482c") if foi else Color("3c2a1a")), borda, 5 if agora else 3, 18, 8.0))
+	c.custom_minimum_size = Vector2(250, 196)
+	var cv := VBoxContainer.new()
+	cv.alignment = BoxContainer.ALIGNMENT_CENTER
+	cv.add_theme_constant_override("separation", 6)
+	c.add_child(cv)
+	cv.add_child(UiKit.label(tr("Hoje") if agora else tr("Dia %d") % (i + 1), 22, UiKit.GOLD if agora else UiKit.CREAM, 5, HORIZONTAL_ALIGNMENT_CENTER, true))
+	var h := UiKit.hbox(4)
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	cv.add_child(h)
+	var lado := 104.0 if rew.size() == 1 else (88.0 if rew.size() == 2 else 70.0)
+	for k: String in rew:
+		var u := VBoxContainer.new()
+		u.add_theme_constant_override("separation", -4)
+		h.add_child(u)
+		var ic := Art.rect("coin00" if k == "coins" else "it_" + k, Vector2(lado, lado))
+		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		u.add_child(ic)
+		u.add_child(UiKit.label(UiKit.fmt_int(int(rew[k])) if k == "coins" else "x%d" % int(rew[k]), 21 if rew.size() < 3 else 18, Color.WHITE, 6, HORIZONTAL_ALIGNMENT_CENTER, true))
+	if foi:
+		h.modulate = Color(1, 1, 1, 0.45)
+		var ok := Hud.Check.new()
+		ok.custom_minimum_size = Vector2(40, 40)
+		ok.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		cv.add_child(ok)
+	elif agora:
+		UiKit.pulse(c, 1.03, 0.9)
+	return c
+
+
+## O 7º dia ocupa a largura toda. No teste, o cavalo de gorro aparece vivo, com o aviso de quando ele entra no jogo.
+func _dia_grande(rew: Dictionary, hoje: int, pronto: bool, skin: bool) -> Control:
+	var agora := hoje == 6 and pronto
+	var c := PanelContainer.new()
+	c.name = "Dia7"
+	c.add_theme_stylebox_override("panel", UiKit.sb(Color("7a1f26") if skin else Color("4a3212"), UiKit.GOLD, 6 if agora else 4, 22, 10.0))
+	c.custom_minimum_size = Vector2(774, 250)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	c.add_child(h)
+	var quadro := Control.new()
+	quadro.custom_minimum_size = Vector2(290, 236)
+	quadro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	quadro.clip_contents = true
+	h.add_child(quadro)
+	if skin:
+		quadro.draw.connect(func(): quadro.draw_texture_rect_region(Art.tex("fx_atlas"), Rect2(-20, -40, 330, 330), Rect2(896, 128, 128, 128), Color(1, 0.85, 0.5, 0.55)))
+		var a = Actor.new()
+		a.look = "cavalo_natal"
+		a.position = Vector2(150, 226)
+		a.scale = Vector2(-0.88, 0.88)
+		quadro.add_child(a)
+	else:
+		var bau := Art.rect("chest_00", Vector2(270, 220))
+		quadro.add_child(bau)
+	var v := VBoxContainer.new()
+	v.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_theme_constant_override("separation", 6)
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	h.add_child(v)
+	v.add_child(UiKit.label(tr("Hoje") if agora else tr("Dia %d") % 7, 22, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+	if skin:
+		v.add_child(UiKit.wrap(UiKit.label("Cavalo de Natal", 30, Color.WHITE, 7, HORIZONTAL_ALIGNMENT_LEFT, true), 440.0))
+		v.add_child(UiKit.wrap(UiKit.label("Exclusivo de quem participou do teste.", 18, Color("ffe3b0"), 4), 440.0))
+		var selo := PanelContainer.new()
+		selo.name = "LiberadoNa"
+		selo.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		var fundo := UiKit.sb(Color("f2c14a"), Color("5a3205"), 3, 12, 5.0)
+		fundo.content_margin_left = 14
+		fundo.content_margin_right = 14
+		selo.add_theme_stylebox_override("panel", fundo)
+		selo.add_child(UiKit.label(tr("LIBERADO NA FASE %d") % GameData.CAV_AT if not GameData.cav_aberto() else tr("PRONTO PARA USAR"), 21, Color("4a2404"), 0, HORIZONTAL_ALIGNMENT_CENTER, true))
+		v.add_child(selo)
+	else:
+		v.add_child(UiKit.wrap(UiKit.label("Baú de Ouro ou Lendário", 28, Color.WHITE, 7, HORIZONTAL_ALIGNMENT_LEFT, true), 440.0))
+	var pr := UiKit.hbox(8)
+	pr.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	v.add_child(pr)
+	if skin:
+		pr.add_child(Art.rect("chest_00", Vector2(64, 52)))
+		pr.add_child(UiKit.label("+", 22, Color.WHITE, 5))
+	pr.add_child(Art.rect("coin00", Vector2(48, 48)))
+	pr.add_child(UiKit.label(UiKit.fmt_int(int(rew["coins"])), 23, Color.WHITE, 6, HORIZONTAL_ALIGNMENT_LEFT, true))
+	if agora:
+		UiKit.pulse(c, 1.02, 0.9)
+	return c
+
+
+## A entrega do cavalo: ele grande, o que é e quando vai para a luta.
+func _ganhou_cavalo() -> void:
+	var quadro := Control.new()
+	quadro.custom_minimum_size = Vector2(460, 370)
+	quadro.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	quadro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var a = Actor.new()
+	a.look = "cavalo_natal"
+	a.position = Vector2(236, 350)
+	a.scale = Vector2(-1.42, 1.42)
+	quadro.add_child(a)
+	a.celebrate(true)
+	Sfx.play("fanfare")
+	Sfx.play("chime", 1.2)
+	Vibra.ev("chest")
+	var aberto := GameData.cav_aberto()
+	var g = Guide.open(self, [{"title": "O Cavalo de Natal é seu!", "art": quadro, "text": "Ele já está com o Cavaleiro. Troque a aparência quando quiser, na Igreja." if aberto else tr("Só quem participou do teste tem este gorro. Ele espera por você na fase %d, quando o Cavaleiro entra na luta.") % GameData.CAV_AT, "ok": "Feliz Natal!"}])
+	await g.closed
 
 
 # ---------------- novidades ----------------
@@ -883,6 +1018,9 @@ func _show_news(n: int) -> void:
 			return
 		if c["go"] == "loja":
 			main.goto_village("loja")
+			return
+		if c["go"] == "igreja":
+			main.goto_igreja()
 			return
 		if c["go"] == "cidade":
 			main.goto_city({"forja": "forja", "arvore": "arvore"}.get(key, "treino"))
@@ -988,7 +1126,7 @@ func _open_stage(n: int) -> void:
 		obj.add_child(Widgets.chip(Widgets.IC_ICE, str(int(st.ice)), "", "", Color("cfeaff"), 25))
 	if int(st.collect) > 0:
 		obj.add_child(Widgets.chip(Widgets.IC_ACORN, str(int(st.collect)), "", "", UiKit.GOLD, 25))
-	for q in [["tochas", "ic_tocha", Color("ffd08a")], ["cipos", "ic_cipo", Color("c4f0a0")]]:
+	for q in [["tochas", "ic_tocha", Color("ffd08a")], ["cipos", "ic_esporo" if int(st.esporos) > 0 else "ic_cipo", Color("dcbaff") if int(st.esporos) > 0 else Color("c4f0a0")]]:
 		if int(st[q[0]]) > 0:
 			var ch := Widgets.chip(4, str(int(st[q[0]])), "", "", q[2], 25)
 			ch.icon_node.visible = false
@@ -997,10 +1135,14 @@ func _open_stage(n: int) -> void:
 			ch.icon_node.get_parent().move_child(pic, 0)
 			obj.add_child(ch)
 	obj.visible = obj.get_child_count() > 0
-	# escolha do poder e aviso do lobo
+	if bool(st.duo):
+		v.add_child(UiKit.ink("Os dois lutam ao mesmo tempo!", 22, UiKit.P_LACK, HORIZONTAL_ALIGNMENT_CENTER, true))
+	# escolha do poder, da arma do Cavaleiro e aviso do lobo
 	if Unlocks.has("poder"):
 		v.add_child(_power_row())
-	if GameData.pet_fights(n):
+	if GameData.cav_fights(n):
+		v.add_child(_cav_row())
+	if GameData.pet_fights(n) and not GameData.cav_fights(n):
 		var lr := UiKit.hbox(10)
 		lr.add_child(Art.rect("ui_pata", Vector2(52, 52)))
 		lr.add_child(UiKit.ink("Seu lobo luta ao seu lado!", 21, UiKit.P_ACTION, HORIZONTAL_ALIGNMENT_CENTER, true))
@@ -1039,6 +1181,17 @@ func _open_stage(n: int) -> void:
 	UiKit.pop_in(win)
 
 
+## Prende um filho à altura do botão, seja ela qual for: de x até a borda, ou com a largura dada.
+func _encaixa(c: Control, x: float, larg := 0.0) -> void:
+	c.set_anchors_preset(Control.PRESET_FULL_RECT if larg == 0.0 else Control.PRESET_LEFT_WIDE)
+	c.offset_left = x
+	c.offset_right = -10.0 if larg == 0.0 else x + larg
+	c.offset_top = 0.0
+	c.offset_bottom = -6.0
+	if c is Label:
+		c.add_theme_constant_override("line_spacing", -8)
+
+
 ## "-1 coração" no canto do botão Jogar.
 ## Poder do arco: Disparo Certeiro ou Flecha de Corda.
 func _power_row() -> Control:
@@ -1050,15 +1203,39 @@ func _power_row() -> Control:
 		var b := UiKit.button("", Vector2(bw, 84), GameData.power_id() == id, 18)
 		var ic := Art.rect("eq_arco" if id == "mira" else str(d["icon"]), Vector2(70, 70))
 		b.add_child(ic)
-		ic.position = Vector2(8, 5)
+		_encaixa(ic, 8.0, 70.0)
 		var l := UiKit.label(str(d["name"]), 18 if ids.size() > 2 else 19, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true)
-		l.position = Vector2(76, 0)
-		l.size = Vector2(bw - 84.0, 78)
-		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_encaixa(l, 76.0)
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		b.add_child(l)
 		b.pressed.connect(func():
 			GameData.power = id
+			GameData.save_game()
+			for o in row.get_children():
+				o.theme_type_variation = "Primary" if o == b else ""
+			UiKit.toast(popup, str(d["desc"]), b.get_global_rect().get_center() + Vector2(0, -76)))
+		row.add_child(b)
+	return row
+
+
+## Arma do Cavaleiro: maça e escudo de torre ou espada de duas mãos.
+func _cav_row() -> Control:
+	var row := UiKit.hbox(12)
+	for id: String in ["maca", "espada"]:
+		var d: Dictionary = GameData.CAV_ARMAS[id]
+		var b := UiKit.button("", Vector2(318, 84), GameData.cav_arma == id, 18)
+		b.name = "Arma_" + id
+		var ic := Art.rect(str(d["icon"]), Vector2(74, 74))
+		b.add_child(ic)
+		_encaixa(ic, 8.0, 74.0)
+		var l := UiKit.label(str(d["name"]), 19, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		_encaixa(l, 80.0)
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		b.add_child(l)
+		b.pressed.connect(func():
+			GameData.cav_arma = id
 			GameData.save_game()
 			for o in row.get_children():
 				o.theme_type_variation = "Primary" if o == b else ""

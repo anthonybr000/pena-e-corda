@@ -8,6 +8,7 @@ const Battle = preload("res://scripts/battle.gd")
 const MapScreen = preload("res://scripts/map.gd")
 const Village = preload("res://scripts/village.gd")
 const City = preload("res://scripts/city.gd")
+const Igreja = preload("res://scripts/igreja.gd")
 const SettingsPanel = preload("res://scripts/settings_panel.gd")
 const Dialog = preload("res://scripts/dialog.gd")
 const Meta = preload("res://scripts/meta.gd")
@@ -199,6 +200,8 @@ func _check_resize() -> void:
 		goto_village()
 	elif current.get_script() == City:
 		goto_city()
+	elif current.get_script() == Igreja:
+		goto_igreja()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -206,7 +209,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var k := event as InputEventKey
 	if k == null or not k.pressed or k.echo or switching:
 		return
-	if k.keycode == KEY_ESCAPE and current != null and current.get_script() in [Village, City]:
+	if k.keycode == KEY_ESCAPE and current != null and current.get_script() in [Village, City, Igreja]:
 		get_viewport().set_input_as_handled()
 		goto_map({})
 
@@ -246,6 +249,8 @@ func refresh_screen() -> void:
 		goto_village()
 	elif current.get_script() == City:
 		goto_city()
+	elif current.get_script() == Igreja:
+		goto_igreja()
 	elif current.get_script() == TitleScreen:
 		goto_title()
 
@@ -271,6 +276,13 @@ func goto_city(tab := "") -> void:
 		return c)
 
 
+func goto_igreja() -> void:
+	_switch(func():
+		var c = Igreja.new()
+		c.setup(self)
+		return c)
+
+
 ## Começa a fase n: a vida só é cobrada na derrota ou na desistência (battle.gd). Sem vidas, abre a janela das vidas.
 func goto_battle(n: int) -> void:
 	if switching:
@@ -288,7 +300,7 @@ func goto_battle(n: int) -> void:
 	_switch(_make_battle.bind(n))
 
 
-const CINE_ANTES := {50: "farol", 56: "caverna", 100: "trono"}
+const CINE_ANTES := {50: "farol", 56: "caverna", 100: "trono", 101: "festa", 104: "cinzas", 150: "tesouro"}
 
 
 func toca_cine(id: String) -> void:
@@ -304,7 +316,7 @@ func show_story(key: String) -> void:
 	add_child(layer)
 	var dlg = Dialog.new()
 	dlg.setup(GameData.story(key))
-	if key in ["w35", "m36", "w50", "m51", "w75", "w100"]:
+	if key in ["w35", "m36", "w50", "m51", "w75", "w100", "m101", "w104"]:
 		dlg.fundo = "alcor_ceu"
 	layer.add_child(dlg)
 	await dlg.finished
@@ -379,6 +391,13 @@ func _auto_buy(next_stage := 0) -> void:
 			GameData.forge_gear(g)
 	if GameData.unlocked >= GameData.SOLAR_AT:
 		GameData.power = "solar"
+	# Ato 3: joias da capela na ordem maça, escudo, cavalo, armadura
+	var foi := GameData.cav_aberto()
+	while foi:
+		foi = false
+		for id in ["maca" if GameData.cav_arma == "maca" else "espadao", "torre", "galope", "armadura"]:
+			if GameData.cav_up(id):
+				foi = true
 	if GameData.hp < GameData.max_hp() * 0.45:
 		GameData.rest()
 
@@ -1113,6 +1132,11 @@ func _filme(o: String) -> void:
 func _shots_run() -> void:
 	if GameData.args.has("filme"):
 		_filme(str(GameData.args.filme))
+		return
+	if GameData.args.has("v15"):
+		# --v15=<cena>:<args>: capturas da 0.15 (shots15.gd)
+		await load("res://scripts/shots15.gd").new().run(self, str(GameData.args.v15).split(":"))
+		get_tree().quit()
 		return
 	if GameData.args.has("v14"):
 		# --v14=<quem>:<args>: capturas da 0.14 em scripts/shots14_<quem>.gd (func run(main, args: Array))

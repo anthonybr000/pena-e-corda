@@ -43,10 +43,14 @@ const ARQ := {
 	"eco_cardo": "cardo", "eco_grumo": "goblin_rei", "eco_teodor": "guarda",
 	# 0.14
 	"corvo_espectro": "corvo", "urso_espectro": "urso", "vigia_espectro": "guarda",
+	# 0.15
+	"cavalo": "javali_rei", "cavalo_natal": "javali_rei", "auroque_brasa": "javali_rei", "goblin_pai": "goblin_rei", "goblin_xama": "goblin", "goblin_guerreiro": "goblin",
+	"batedor_mina": "batedor", "arqueiro_mina": "arqueiro", "armadilheiro_mina": "armadilheiro", "brutamontes_mina": "brutamontes",
+	"batedor_fungo": "batedor", "arqueiro_fungo": "arqueiro", "brutamontes_fungo": "brutamontes",
 }
 const ARTE_DE := {
 	"lobo_geada": "lobo", "corvo_geada": "corvo", "urso_caverna": "urso", "aguia_real": "aguia", "auroque": "auroque_branco",
-	"aranha": "aranha_albina", "polvo_gigante": "polvo",
+	"aranha": "aranha_albina", "polvo_gigante": "polvo", "auroque_brasa": "auroque_branco",
 }
 ## Espectros da geleira: art/pers/<look> própria (corpo translúcido que se desfaz em névoa). Flutuam,
 ## soltam fiapos de névoa por baixo e deixam rastro frio. Cor da névoa de cada um.
@@ -59,7 +63,7 @@ const TOM := {
 	"lobo_geada": Color(0.86, 0.96, 1.12), "corvo_geada": Color(0.82, 0.95, 1.15), "urso_caverna": Color(0.66, 0.62, 0.68),
 	"aguia_real": Color(1.08, 0.9, 0.62), "auroque": Color(0.66, 0.46, 0.34), "aranha": Color(0.5, 0.42, 0.56),
 	"polvo_gigante": Color(0.9, 0.62, 0.78),
-	"urso_branco": Color(1.0, 0.94, 0.84),
+	"urso_branco": Color(1.0, 0.94, 0.84), "auroque_brasa": Color(0.78, 0.36, 0.26),
 }
 var peca := "arch"          # pasta das peças em art/pers
 var tom := Color.WHITE
@@ -86,6 +90,15 @@ var cara := ""
 var variant := 0
 var attack_reach := -1.0
 var segura := false
+# Cavaleiro (0.15): "maca" (maça e escudo de torre) ou "espada" (duas mãos); reza e guarda são tweenáveis.
+var arma := "maca":
+	set(v):
+		arma = v
+		if _rig != null and look == "cavaleiro":
+			_rig.veste("espada" if v == "espada" else "", ["arma"])
+var a_reza := 0.0
+var a_guarda := 0.0
+var lanterna := false      # cavalo dentro da mina
 
 # Estado tweenável.
 var a_ant := 0.0
@@ -107,21 +120,24 @@ const HEAD := {
 	"javali_rei": Vector2(-78, -86), "lobo": Vector2(-90, -112), "lobo_alfa": Vector2(-92, -116),
 	"mastim": Vector2(-88, -108), "lobinho": Vector2(-78, -104), "urso": Vector2(-96, -118), "sapo": Vector2(-50, -74),
 	"caranguejo": Vector2(-20, -84), "gaivota": Vector2(-44, -134),
+	"cavaleiro": Vector2(-14, -166), "coracao_fungico": Vector2(-10, -168),
 }
 ## Bichos do Ato 2 com corpo próprio: onde fica a cabeça de cada peça (px do desenho).
 const HEAD_PECA := {
 	"cervo": Vector2(-52, -150), "cabra": Vector2(-52, -104), "auroque_branco": Vector2(-80, -104),
 	"morcego": Vector2(-30, -120), "grilo": Vector2(-52, -66), "escorpiao": Vector2(-44, -54),
+	"cavalo": Vector2(-70, -170), "cavalo_natal": Vector2(-70, -170),
 }
 const SOMBRA_PECA := {"cervo": 62.0, "cabra": 66.0, "morcego": 40.0, "grilo": 74.0, "escorpiao": 96.0}
-const GENTE := ["batedor", "arqueiro", "armadilheiro", "brutamontes", "nico", "cardo", "guarda", "iris", "goblin", "goblin_rei", "pirata", "sombra", "sombra_alada"]
+const GENTE := ["batedor", "arqueiro", "armadilheiro", "brutamontes", "nico", "cardo", "guarda", "iris", "goblin", "goblin_rei", "pirata", "sombra", "sombra_alada", "cavaleiro", "coracao_fungico"]
 ## Quem ataca de longe fica no lugar: a batalha desenha o que voa.
-const LONGE := ["arqueiro", "nico", "armadilheiro"]
+const LONGE := ["arqueiro", "nico", "armadilheiro", "coracao_fungico"]
 const SHADOW_W := {
 	"arch": 52.0, "oren": 56.0, "filhote": 46.0, "alvo": 58.0, "alvo2": 84.0, "coelho": 60.0,
 	"raposa": 78.0, "corvo": 40.0, "javali": 92.0, "javali_rei": 96.0, "lobo": 92.0, "lobo_alfa": 100.0,
 	"mastim": 92.0, "lobinho": 80.0, "urso": 118.0, "sapo": 84.0, "caranguejo": 104.0, "gaivota": 40.0,
 	"brutamontes": 86.0, "goblin_rei": 78.0, "cardo": 70.0, "nico": 44.0, "goblin": 50.0,
+	"cavaleiro": 66.0, "coracao_fungico": 96.0,
 }
 # preparação, ida, volta, alcance, altura do arco, mergulho, contato (segura no alvo)
 const ATTACK := {
@@ -152,6 +168,8 @@ const ATTACK := {
 	"arqueiro": [0.42, 0.2, 0.4, 0.0, 0.0, 0.0, 0.05],
 	"nico": [0.36, 0.2, 0.36, 0.0, 0.0, 0.0, 0.05],
 	"armadilheiro": [0.40, 0.52, 0.7, 0.0, 0.0, 0.0, 0.05],
+	"cavaleiro": [0.34, 0.2, 0.46, 230.0, 26.0, 0.0, 0.14],
+	"coracao_fungico": [0.62, 0.3, 0.6, 0.0, 0.0, 0.0, 0.1],
 	"alvo": [0.0, 0.1, 0.3, 0.0, 0.0, 0.0, 0.0],
 	"alvo2": [0.0, 0.1, 0.3, 0.0, 0.0, 0.0, 0.0],
 }
@@ -867,7 +885,7 @@ func _fisica(delta: float) -> void:
 			_c1.passo_v(delta, vl, al, ven * 0.7, -giro - _cab.v)
 			_c2.passo_v(delta, vl, al, ven * 0.7, -giro - _cab.v)
 			_c3.passo_v(delta, vl, al, 0.0, -giro)
-		"cardo", "iris", "sombra", "sombra_alada":
+		"cardo", "iris", "sombra", "sombra_alada", "cavaleiro", "coracao_fungico":
 			if _c1 != null:
 				_c1.desvio = -0.10 * clampf(_corre, 0.0, 1.0) - 0.12 * a_hurt
 				_c1.passo_v(delta, vl, al, ven * 1.4, giro)
@@ -1363,7 +1381,7 @@ const ALTURA := {
 	"lebre": 138.0, "marmota": 108.0, "texugo": 104.0, "lince": 132.0, "leopardo": 138.0, "dente_frio": 176.0,
 	"gaviao": 168.0, "aguia": 184.0, "abutre": 180.0, "morcego": 150.0, "auroque_branco": 170.0, "cervo": 140.0,
 	"cabra": 132.0, "aranha_albina": 110.0, "escorpiao": 138.0, "centopeia": 96.0, "moreia": 150.0, "polvo": 140.0,
-	"grilo": 122.0, "salamandra": 92.0,
+	"grilo": 122.0, "salamandra": 92.0, "cavaleiro": 246.0, "cavalo": 236.0, "cavalo_natal": 236.0, "coracao_fungico": 326.0,
 }
 const K_PADRAO := 0.395     # px do desenho por px do quadro mestre nos personagens sem altura própria
 
@@ -1402,6 +1420,9 @@ func _monta_rig() -> void:
 			_c1 = _cadeia_de(["orelha_f1", "orelha_f2"], 4.6, 0.2, 0.9)
 			_c2 = _cadeia_de(["orelha_t1", "orelha_t2"], 3.9, 0.2, 0.9)
 			_c3 = _cadeia_de(["rabo"], 5.0, 0.22, 0.5)
+		"cavaleiro":
+			_c1 = _cadeia_de(["capa1", "capa2"], 2.6, 0.27, 0.42)
+			_rig.veste("espada" if arma == "espada" else "", ["arma"])
 		"cardo", "iris", "sombra", "sombra_alada", "guarda", "arqueiro":
 			if _rig.tem("capa1") and _rig.tem("capa2"):
 				_c1 = _cadeia_de(["capa1", "capa2"], 2.6, 0.27, 0.34)
@@ -1524,7 +1545,7 @@ func _familia() -> String:
 			return "corvo"
 		"sapo":
 			return "coelho"
-		"caranguejo":
+		"caranguejo", "cavaleiro", "coracao_fungico":
 			return look
 	return "gente" if look in GENTE else "canino"
 
@@ -1853,6 +1874,12 @@ func _osso_javali() -> void:
 	_gira_cadeia(["orelha_f"], _c1)
 	_gira_cadeia(["orelha_t"], _c2)
 	_gira_cadeia(["rabo"], _c3)
+	if peca.begins_with("cavalo"):
+		r.gira("guizo", 0.05 * sin(t * 2.4 + 1.0) - clampf(_crina1.y * 0.008, -0.2, 0.2))
+		r.gira("penacho", 0.05 * sin(t * 2.2) - clampf(_crina2.y * 0.014, -0.35, 0.35))
+		r.gira("lanterna", 0.07 * sin(t * 1.9) + clampf(_crina1.y * 0.016, -0.5, 0.5))
+		if not lanterna:
+			r.some("lanterna")
 	_cara(ten)
 
 
@@ -1987,6 +2014,101 @@ func _osso_gente() -> void:
 			var f := sin(_asa * 0.42 - float(q[1]))
 			r.gira(str(q[0]) + "1", 0.16 * f + 0.18 * sobe - 0.30 * desce)
 			r.gira(str(q[0]) + "2", 0.20 * sin(_asa * 0.42 - float(q[1]) - 0.7) + 0.12 * sobe - 0.2 * desce)
+	_cara(ten)
+
+
+# ---------------- Cavaleiro ----------------
+
+## Nunca tira o elmo: quem fala por ele é o corpo. Maça: o escudo de torre fica na frente e sobe para
+## proteger; espada: as duas mãos no cabo, golpe largo. Na oração, um joelho no chão e a arma de pé.
+func _osso_cavaleiro() -> void:
+	var r := _rig
+	var ten := _tenso()
+	var reza := smoothstep(0.0, 1.0, a_reza)
+	var guarda := clampf(a_guarda, 0.0, 1.0) * (1.0 - reza)
+	var g := _golpe if _atk >= 0.0 else 0.4 * a_ant
+	var sobe := maxf(g, 0.0)
+	var desce := maxf(-g, 0.0)
+	var festa := clampf(a_cel, 0.0, 1.0) * (1.0 - reza)
+	var bal := sin(_gait) * 0.34 * clampf(_corre, 0.0, 1.0)
+	var resp := 0.03 * sin(t * 1.25)
+	r.move("tronco", Vector2(_peso.y * 5.0 * bob_amp - 10.0 * guarda, 26.0 * _ag + 12.0 * guarda + 14.0 * a_hurt * (1.0 - _ar) + 62.0 * reza - 3.0 * _resp + _balanco()))
+	r.gira("tronco", _fwd() * (_corpo_ang + 0.05 * ten + 0.05 * guarda + 0.10 * reza) + 0.10 * sobe - 0.06 * desce)
+	r.estica("tronco", Vector2(1.0 + 0.012 * _resp, 1.0 + 0.014 * _resp))
+	r.calcula("tronco")
+	if reza > 0.02:
+		# joelho de trás no chão, pé da frente firme
+		var st: Vector2 = r.sola["perna_t_pe"]
+		var sf: Vector2 = r.sola["perna_f_pe"]
+		r.perna("perna_t_coxa", "perna_t_pe", st + Vector2(64.0 * reza, 0.0), 0.9 * reza)
+		r.perna("perna_f_coxa", "perna_f_pe", sf + Vector2(-34.0 * reza, 0.0), 0.0)
+	else:
+		_pe("perna_t_coxa", "perna_t_pe", 0.0, "tronco", -1.0)
+		_pe("perna_f_coxa", "perna_f_pe", PI, "tronco", -1.0)
+	r.gira("cabeca", _cab.y + 0.10 * a_hurt - 0.06 * ten - _fwd() * _corpo_ang * 0.5 - 0.30 * reza - 0.05 * guarda + 0.12 * festa + (0.08 * sin(_gt * 6.0) * _gk if _g == 0 and _gt >= 0.0 else 0.0) + (0.12 * _gk if _g == 1 else 0.0))
+	r.gira("pluma", 0.05 * sin(t * 2.0) - clampf(_crina2.y * 0.012, -0.3, 0.3) - 0.10 * _cab.y)
+	_gira_cadeia(["capa1", "capa2"], _c1)
+	if arma == "espada":
+		r.some("arma_t")
+		# ombro e punho: lâmina ao alto na espera, para trás na preparação, até o chão no golpe
+		r.gira("braco_f_sup", -0.10 + 1.25 * sobe - 0.50 * desce + 0.3 * bal + resp + 0.25 * a_hurt + 1.1 * festa - 0.30 * reza + 0.35 * guarda)
+		r.gira("braco_f_ant", 0.30 * sobe - 0.25 * desce + 0.4 * festa - 0.35 * reza)
+		r.gira("arma", 0.18 + 0.55 * sobe - 1.55 * desce + 0.03 * sin(t * 1.4) - 0.1 * festa + 0.35 * guarda + 0.42 * reza)
+		r.calcula()
+		# a mão de trás acompanha o cabo
+		var cabo: Vector2 = r.ponto("arma", r.pontos["mao"] + Vector2(3.0, 24.0))
+		var cot := r.junta("braco_t_sup", "braco_t_ant", r.pontos["mao_t"], cabo, -1.0)
+		r.membro("braco_t_sup", "braco_t_ant", r.pontos["mao_t"], cot, cabo)
+	else:
+		r.gira("braco_f_sup", 1.55 * sobe - 0.55 * desce + bal + resp + 0.3 * a_hurt + 1.5 * festa - 0.25 * reza)
+		r.gira("braco_f_ant", 0.40 * sobe - 0.35 * desce + 0.3 * festa - 0.2 * absf(bal) - 0.35 * reza)
+		r.gira("arma", 0.25 * sobe - 0.85 * desce - 0.2 * festa + 0.45 * reza)
+		# o escudo de torre: avança e sobe na guarda; encosta no chão na oração
+		r.gira("braco_t_sup", -0.22 * guarda - 0.35 * desce - 0.5 * bal + 0.6 * resp + 0.2 * a_hurt + 0.12 * sobe)
+		r.move("arma_t", Vector2(-26.0 * guarda, -34.0 * guarda + 26.0 * reza))
+		r.gira("arma_t", 0.10 * guarda + 0.22 * a_hurt - 0.06 * desce)
+
+
+## Clarão da guarda e da oração (chamados pela luta).
+func ergue_guarda(seg := 0.5) -> void:
+	var tw := create_tween()
+	tw.tween_property(self, "a_guarda", 1.0, 0.10).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(seg)
+	tw.tween_property(self, "a_guarda", 0.0, 0.26)
+
+
+func reza(seg := 1.1) -> void:
+	var tw := create_tween()
+	tw.tween_property(self, "a_reza", 1.0, 0.36).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_interval(seg)
+	tw.tween_property(self, "a_reza", 0.0, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN_OUT)
+
+
+# ---------------- Coração Fúngico ----------------
+
+## Massa de fungos com braços compridos: balança como planta e pulsa como um coração (tum-tum, pausa).
+func _osso_coracao_fungico() -> void:
+	var r := _rig
+	var ten := _tenso()
+	var g := _golpe if _atk >= 0.0 else 0.5 * a_ant
+	var sobe := maxf(g, 0.0)
+	var desce := maxf(-g, 0.0)
+	var f := fmod(t * (1.0 + 0.8 * ten), 1.25)
+	var bate := exp(-f * 9.0) + 0.7 * exp(-absf(f - 0.26) * 12.0)
+	r.move("tronco", Vector2(4.0 * sin(t * 0.9), 20.0 * _ag + 12.0 * a_hurt - 4.0 * _resp))
+	r.gira("tronco", _fwd() * _corpo_ang + 0.022 * sin(t * 0.8) + 0.08 * sobe - 0.12 * desce)
+	r.estica("tronco", Vector2(1.0 + 0.022 * bate, 1.0 + 0.016 * bate + 0.012 * _resp))
+	r.calcula("tronco")
+	_pe("perna_t_coxa", "perna_t_pe", 0.0, "tronco", -1.0)
+	_pe("perna_f_coxa", "perna_f_pe", PI, "tronco", -1.0)
+	r.gira("cabeca", _cab.y + 0.05 * sin(t * 0.8 - 0.7) + 0.12 * a_hurt + 0.14 * sobe - 0.20 * desce)
+	r.estica("cabeca", Vector2(1.0 + 0.012 * bate, 1.0 + 0.02 * sin(t * 1.3)))
+	_gira_cadeia(["capa1"], _c1)
+	# os braços entram no chão no golpe: é dali que saem os tentáculos
+	r.gira("braco_f_sup", 1.35 * sobe - 0.55 * desce + 0.07 * sin(t * 1.1) + 0.3 * a_hurt)
+	r.gira("braco_f_ant", 0.5 * sobe - 0.5 * desce + 0.10 * sin(t * 1.1 - 0.9))
+	r.gira("braco_t_sup", 1.1 * sobe - 0.45 * desce + 0.07 * sin(t * 1.0 + 1.4) + 0.3 * a_hurt)
+	r.gira("braco_t_ant", 0.5 * sobe - 0.4 * desce + 0.10 * sin(t * 1.0 + 0.5))
 	_cara(ten)
 
 

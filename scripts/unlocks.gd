@@ -21,6 +21,8 @@ const STEPS := [
 	{"key": "forja", "at": 42},      # arcos e capas (Brígida)
 	{"key": "arvore", "at": 66},     # Flechas Elementais (parede de Teodor)
 	{"key": "solar", "at": 71},      # Flecha Solar (o amuleto)
+	{"key": "bairro", "at": 105},    # Pedravale queimou: as construções vão para Alcor
+	{"key": "igreja", "at": 136},    # a igreja: equipamento do Cavaleiro e o cavalo
 ]
 
 ## Cartões de novidade (só os que mudam alguma tela). go = para onde o botão leva.
@@ -35,6 +37,8 @@ const CARDS := {
 	"poder": {"title": "Novo poder: Flecha de Corda", "text": "Íris ensinou um disparo que prende o inimigo. Escolha o poder na janela de cada fase.", "art": "ui_corda", "go": ""},
 	"arvore": {"title": "Flechas Elementais", "text": "Fogo, Gelo e Raio! Oren espera em Alcor, ao pé da Árvore, para treinar o primeiro tiro com você.", "art": "it_brasa", "go": "cidade"},
 	"solar": {"title": "Novo poder: Flecha Solar", "text": "A luz do amuleto acerta espectros e a Sombra de verdade. Escolha o poder na janela de cada fase.", "art": "ui_solar", "go": ""},
+	"bairro": {"title": "Bairro de Pedravale", "text": "Os moradores chegaram a Alcor com o que deu para salvar. Suas construções, a loja e as missões agora ficam aqui, com todos os bônus.", "art": "v_estalagem_2", "go": "vila"},
+	"igreja": {"title": "A Igreja", "text": "O Cavaleiro abriu o arsenal da igreja. Aqui você troca e melhora as armas dele, a armadura e os aprimoramentos do cavalo.", "art": "m_igreja", "go": "igreja"},
 	"forja": {"title": "A Forja de Brígida", "text": "Arcos e capas com efeitos próprios. Só um de cada fica em uso: escolha o que combina com a fase.", "art": "c_forja", "go": "cidade"},
 }
 

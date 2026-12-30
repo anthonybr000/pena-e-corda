@@ -91,7 +91,7 @@ func _ready() -> void:
 
 const Cinema = preload("res://scripts/cinema.gd")
 ## Fase que precisa estar vencida (ou aberta) para rever cada cena.
-const CINE_AT := [["farol", "O farol", 51], ["caverna", "A Caverna do Eco", 56], ["parede", "A parede de Teodor", 66], ["trono", "O Trono de Gelo", 100], ["fim100", "O amanhecer", 101]]
+const CINE_AT := [["farol", "O farol", 51], ["caverna", "A Caverna do Eco", 56], ["parede", "A parede de Teodor", 66], ["trono", "O Trono de Gelo", 100], ["fim100", "O amanhecer", 101], ["festa", "A festa no castelo", 101], ["cinzas", "Pedravale em chamas", 105], ["tesouro", "A sala do tesouro", 150]]
 
 
 func _cines() -> Array:

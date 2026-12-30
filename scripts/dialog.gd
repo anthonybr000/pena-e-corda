@@ -42,6 +42,10 @@ const CAST := {
 	"Teodor": {"img": "teodor", "voice": 0.6, "dir": true},
 	"Capa Cinzenta": {"img": "bram", "voice": 0.8, "dir": true},
 	"Bram": {"img": "bram", "voice": 0.8, "dir": true},
+	"Cavaleiro": {"img": "cavaleiro", "voice": 0.7, "dir": true},
+	"Lia": {"img": "lia", "voice": 2.1, "dir": true},
+	"Mãe da Lia": {"img": "mae", "voice": 1.45, "dir": true},
+	"Grumaço": {"img": "goblin_pai", "voice": 0.5, "dir": true},
 	"Diário de Celeste": {"voice": 1.4},
 	"Narrador": {"voice": 1.0},
 }

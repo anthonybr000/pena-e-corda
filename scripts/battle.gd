@@ -21,11 +21,14 @@ const CombatFx = preload("res://scripts/combat_fx.gd")
 const Poderes = preload("res://scripts/poderes.gd")
 const Reacoes = preload("res://scripts/reacoes.gd")
 const Detona = preload("res://scripts/detona.gd")
+const Desperto = preload("res://scripts/desperto.gd")
 const Cena100 = preload("res://scripts/cena100.gd")
 const Brilhos = preload("res://scripts/brilhos.gd")
 const Meta = preload("res://scripts/meta.gd")
 const Bolsa = preload("res://scripts/bolsa.gd")
 const Foco = preload("res://scripts/foco.gd")
+const Cavaleiro = preload("res://scripts/cavaleiro.gd")
+const Duo = preload("res://scripts/duo.gd")
 ## Cor dos "estilhaços" de cada inimigo ao ser atingido (palha, pelo, penas...).
 const ENEMY_DEBRIS := {
 	"alvo": Color("e3c46a"), "alvo_movel": Color("e3c46a"), "coelho": Color("d8c8b0"),
@@ -36,12 +39,16 @@ const ENEMY_DEBRIS := {
 	"goblin": Color("7ab04a"), "goblin_rei": Color("7ab04a"), "sapo": Color("6a9a4a"), "gaivota": Color("f0f2f6"), "caranguejo": Color("e8644a"),
 	"pirata": Color("c84a4a"), "sombra": Color("6a4ac0"),
 	"guardiao_gelo": Color("a8e0ff"), "guarda_geada": Color("a8e0ff"), "urso_branco": Color("eef4fa"),
+	"auroque_brasa": Color("ff8a3a"), "goblin_guerreiro": Color("7ab04a"), "goblin_xama": Color("7ab04a"), "goblin_cavador": Color("7ab04a"), "xama_mor": Color("8ae05a"), "goblin_pai": Color("7ab04a"),
+	"batedor_mina": Color("6a4a86"), "arqueiro_mina": Color("8a6a4a"), "armadilheiro_mina": Color("5a7088"), "brutamontes_mina": Color("6a7a8a"),
+	"batedor_fungo": Color("b07ae0"), "arqueiro_fungo": Color("b07ae0"), "brutamontes_fungo": Color("b07ae0"), "coracao_fungico": Color("d07ae8"),
 	"eco_cardo": Color("8aa8ff"), "eco_grumo": Color("8aa8ff"), "eco_teodor": Color("8aa8ff"), "espectro": Color("cfe4ff"),
 }
 ## Barra cheia: a mesma conta do botão (widgets.gd).
 const CHEIO := 0.995
 ## O que voa de quem ataca de longe.
-const PROJETIL := {"arqueiro": Color("fff1d6"), "nico": Color("c9b49a"), "armadilheiro": Color("e3c48d")}
+const PROJETIL := {"arqueiro": Color("fff1d6"), "nico": Color("c9b49a"), "armadilheiro": Color("e3c48d"),
+	"arqueiro_mina": Color("fff1d6"), "arqueiro_fungo": Color("d8b0ff"), "armadilheiro_mina": Color("e3c48d"), "coracao_fungico": Color("d07ae8")}
 ## Força da chama de cada tocha, em flechas.
 const FOGO := 4.5
 
@@ -53,8 +60,9 @@ const FOE_H := 150.0
 # retrato: luta em cima, tabuleiro na largura toda embaixo (calculado em _layout)
 var HERO_POS := Vector2(200, 480)
 var ENEMY_POS := Vector2(680, 480)
+var CAV_POS := Vector2(300, 480)
 var ACTOR_S := 1.0
-const PLURAL := ["Flechas", "Escudos", "Ervas", "Penas", "Moedas", "Patas"]
+const PLURAL := ["Flechas", "Escudos", "Ervas", "Penas", "Moedas", "Patas", "Espadas"]
 const PRAISE := ["", "", "Bom!", "Ótimo!", "Incrível!", "Espetacular!", "Fenomenal!", "LENDÁRIO!"]
 const ORB_CAP := [4, 7, 10, 16]
 
@@ -99,6 +107,8 @@ var moves_used := 0
 var game_time := 0.0
 var extra_used := false    # já ganhou as +5 jogadas nesta fase
 var hero_panel: Control
+var cav                    # o Cavaleiro (cavaleiro.gd), da fase 135 em diante
+var duo                    # luta contra dois (duo.gd)
 var hooks: Node  # meta-jogo: habilidades inimigas, consumíveis, missões (battle_hooks.gd)
 
 # juice (câmera, tempo, números)
@@ -157,6 +167,7 @@ var flechas_dano := 0.0    # dano das Flechas comuns nesta jogada (galhada)
 var poderes
 var reacoes
 var detona                 # efeito das cargas consumidas pelo poder (detona.gd)
+var golpes_desp              # poderes e golpes novos com o Despertar ativo (desperto.gd)
 var cena100                # efeitos da luta final (só na fase 100)
 var bolsa: Node            # itens usados no meio da luta (bolsa.gd)
 var brilhos                # brilho extra dos conjuntos, do 2x2, do lobo e dos itens
@@ -211,6 +222,11 @@ func _ready() -> void:
 	ACTOR_S = clampf((ground - foe_end) / 330.0, 0.85, 1.5)
 	HERO_POS = Vector2(120.0 + 70.0 * ACTOR_S, ground)
 	ENEMY_POS = Vector2(900.0 - 95.0 - 100.0 * ACTOR_S, ground - 12.0)
+	if GameData.cav_fights(n):
+		# o Cavaleiro luta à esquerda de Arch: um plano atrás dele na cena, um pouco acima e adiante
+		HERO_POS = Vector2(104.0 + 62.0 * ACTOR_S, ground + 4.0)
+		CAV_POS = HERO_POS + Vector2(84.0 * ACTOR_S, -44.0 * ACTOR_S)
+		ENEMY_POS.x += 18.0
 	bg = Bg.new()
 	bg.fit(ground, Vector2(Lay.CX, board_y + bs * 0.5))
 	world.add_child(bg)
@@ -222,7 +238,9 @@ func _ready() -> void:
 		bg.modulate = Color(0.66, 0.58, 0.88)
 	elif n >= 71 and n <= 75:
 		bg.modulate = Color(1.0, 0.82, 0.72) if n < 75 else Color(0.86, 0.72, 0.78)
-	elif n >= 96:
+	elif n >= 101 and n <= 103:
+		bg.modulate = [Color(1.0, 0.96, 0.92), Color(1.0, 0.88, 0.80), Color(1.0, 0.74, 0.62)][n - 101]
+	elif n >= 96 and n <= 100:
 		bg.modulate = Color(0.80, 0.84, 1.0) if n < 100 else Color(0.62, 0.62, 0.86)
 	hero = Actor.new()
 	hero.look = "arch"
@@ -246,22 +264,34 @@ func _ready() -> void:
 	board.cipos = int(st.cipos)
 	board.pedras = int(st.pedras)
 	board.escuro = int(st.escuro)
+	board.esporo = int(st.esporos) > 0
 	_atravessa = n == 50
 	board.setup(size, size, cell, GameData.stage_kinds(n), int(st.ice), int(st.collect), fx)
 	board.locked = true
+	if bool(st.duo):
+		duo = Duo.new()
+		add_child(duo)
+		duo.setup(self)
+	if GameData.cav_fights(n):
+		cav = Cavaleiro.new()
+		cav.setup(self)
 	_build_ui()
 	_connect_board()
 	_setup_juice()
 	moves_left = int(st.moves) if bool(st.hard) else -1
 	_update_ui()
 	hp_bar.set_value(GameData.hp, true)
-	_spawn_enemy(0, false)
+	if not duo:
+		_spawn_enemy(0, false)
 	reacoes = Reacoes.new()
 	world.add_child(reacoes)
 	reacoes.setup(self)
 	detona = Detona.new()
 	world.add_child(detona)
 	detona.setup(self)
+	golpes_desp = Desperto.new()
+	world.add_child(golpes_desp)
+	golpes_desp.setup(self)
 	brilhos = Brilhos.new()
 	world.add_child(brilhos)
 	brilhos.setup(self)
@@ -270,6 +300,9 @@ func _ready() -> void:
 		world.add_child(cena100)
 		cena100.setup(self)
 	hooks = BattleHooks.new()
+	hooks.b = self
+	if duo:
+		duo.monta()
 	add_child(hooks)
 	Sfx.play_music("battle")
 	_intro()
@@ -302,6 +335,8 @@ func _intro() -> void:
 		fx.text(Vector2(450, mid + 90), tr("%d jogadas") % int(st.moves), Color("ff7a5a"), 40, 1.8, Vector2(0, -10), 0.8)
 		Sfx.play("roar", 0.8)
 		add_shake(8)
+	if cav:
+		cav.cavalo_entra()
 	await get_tree().create_timer(board.intro_duration() + 0.3).timeout
 	intro_done = true
 	if cena100:
@@ -316,7 +351,15 @@ func _intro() -> void:
 			await _qte_tutorial("tut_vento", "Vento da Serra!", "A cada 3 jogadas, o vento empurra uma linha inteira uma casa para o lado. Dá para usar a seu favor.", "it_pena_aguia")
 		if desp_bar:
 			await _qte_tutorial("tut_desp", "O Despertar", "O fio dourado enche quando você perde saúde. Cheio, toque nele: por 3 jogadas, dobro de dano causado e recebido.", "ui_despertar")
-		if int(st.escuro) > 0:
+		if cav:
+			await _qte_tutorial("tut_cav", "O Cavaleiro entra na luta!", "Os Escudos e as Moedas saem do tabuleiro. Agora o escudo vem dele: junte as peças de aço.", "retrato_cavaleiro")
+		if duo:
+			await _qte_tutorial("tut_duo0", "Dois inimigos de uma vez!", "Cada um tem a sua vida e a sua contagem. Você escolhe quem atacar.", "ui_espada")
+		if int(st.escuro) == 3:
+			await _qte_tutorial("tut_lanterna", "A lanterna do cavalo", "No começo de cada luta na mina, o cavalo acende a lanterna: dois terços do tabuleiro ficam claros. Conjuntos perto do escuro clareiam o resto.", "eq_lanterna")
+		if int(st.esporos) > 0:
+			await _qte_tutorial("tut_esporo", "Esporos venenosos!", "Junte peças ao lado para limpar os esporos. Se nenhum for limpo na jogada, eles se espalham e envenenam.", "ic_esporo")
+		if int(st.escuro) in [1, 2]:
 			await _qte_tutorial("tut_escuro", "Escuridão!", "As casas escuras escondem a peça. Um conjunto do lado ilumina por alguns turnos. O faro do lobo clareia tudo.", "ui_pata")
 	board.quadrados = Unlocks.has("quadrado")
 	board.locked = false
@@ -330,7 +373,11 @@ func _tutoriais14() -> void:
 		return
 	if n == 100 or board.locked:
 		return
-	if lobo and Unlocks.has("quadrado") and not GameData.seen_story.has("tut_quad_lobo"):
+	if cav and not GameData.seen_story.has("tut_cav_peca"):
+		await cav.ensina_peca()
+	elif duo and not GameData.seen_story.has("tut_duo"):
+		await duo.ensina()
+	elif lobo and Unlocks.has("quadrado") and not GameData.seen_story.has("tut_quad_lobo"):
 		await _ensina_quadrado("tut_quad_lobo", 0, "Quadrado de Flechas ou Patas chama o lobo: ele ataca junto! Arraste e veja.")
 	elif Unlocks.has("quadrado") and not GameData.seen_story.has("tut_quad") and not GameData.seen_story.has("tut_quad_lobo"):
 		await _ensina_quadrado("tut_quad", 0, "Novidade: quatro peças iguais em quadrado também formam conjunto. Arraste esta aqui!")
@@ -553,7 +600,7 @@ func _build_ui() -> void:
 	if int(st.tochas) > 0:
 		ui.set_meta("tocha_chip", _chip_lugar(row, "ic_tocha", Color("ffd08a")))
 	if int(st.cipos) > 0:
-		ui.set_meta("cipo_chip", _chip_lugar(row, "ic_cipo", Color("c4f0a0")))
+		ui.set_meta("cipo_chip", _chip_lugar(row, "ic_esporo", Color("dcbaff")) if int(st.esporos) > 0 else _chip_lugar(row, "ic_cipo", Color("c4f0a0")))
 	if int(st.pedras) > 0:
 		ui.set_meta("pedra_chip", _chip_lugar(row, "pedra", Color("e0dbd0")))
 	tl.visible = tl.visible or int(st.pedras) > 0
@@ -610,12 +657,21 @@ func _build_ui() -> void:
 	if com_lobo:
 		lobo_btn = Widgets.SkillButton.new()
 		lobo_btn.modo = "lobo"
-		lobo_btn.position = Vector2(530, bar_y + 18)
-		lobo_btn.size = Vector2(160, 160)
+		lobo_btn.position = Vector2(530, bar_y + 18) if not cav else Vector2(545, bar_y + 20)
+		lobo_btn.size = Vector2(160, 160) if not cav else Vector2(150, 150)
 		lobo_btn.fired.connect(_on_lobo)
 		root.add_child(lobo_btn)
+	if cav:
+		cav.btn = Widgets.SkillButton.new()
+		cav.btn.name = "BotaoCavaleiro"
+		cav.btn.modo = "cavaleiro"
+		cav.btn.position = Vector2(394 if com_lobo else 530, bar_y + 20)
+		cav.btn.size = Vector2(150, 150)
+		cav.btn.fired.connect(cav.toque)
+		root.add_child(cav.btn)
 	# herói (placa de couro embaixo à esquerda)
-	var hp := Hud.plate(Vector2(12, bar_y + 18), 512 if com_lobo else 672)
+	var larg := 672.0 - (160.0 if com_lobo else 0.0) - (136.0 if cav else 0.0)
+	var hp := Hud.plate(Vector2(12, bar_y + 18), larg)
 	root.add_child(hp)
 	hero_panel = hp
 	hp.visible = Unlocks.has("defesa")
@@ -626,7 +682,7 @@ func _build_ui() -> void:
 	var hr := UiKit.hbox(8, false)
 	hv.add_child(hr)
 	hr.add_child(UiKit.label("Arch", 26, UiKit.CREAM, 6, HORIZONTAL_ALIGNMENT_LEFT, true))
-	if Unlocks.has("obras"):
+	if Unlocks.has("obras") and not cav:
 		hr.add_child(UiKit.label(tr("Nível %d") % GameData.hero_level(), 19, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
 	var sp := Control.new()
 	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -646,7 +702,7 @@ func _build_ui() -> void:
 	var heart := Widgets.icon(Widgets.IC_HEART, 15)
 	heart.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	hb.add_child(heart)
-	hp_bar = Widgets.bar(Vector2(426 if com_lobo else 586, 50), Color("43c159"))
+	hp_bar = Widgets.bar(Vector2(larg - 86.0, 50), Color("43c159"))
 	hp_bar.max_v = GameData.max_hp()
 	hp_bar.low_warn = 0.25
 	hb.add_child(hp_bar)
@@ -654,48 +710,70 @@ func _build_ui() -> void:
 		desp_bar = Widgets.DespBar.new()
 		desp_bar.name = "Despertar"
 		desp_bar.position = Vector2(20, bar_y + 156)
-		desp_bar.size = Vector2(496 if com_lobo else 656, 50)
+		desp_bar.size = Vector2(larg - 16.0, 50)
 		desp_bar.total = GameData.DESP_JOGADAS
 		desp_bar.tocou.connect(_on_despertar)
 		root.add_child(desp_bar)
 
-	# inimigo (placa embaixo à direita): intenção grande + nome + vida
-	var ep := Hud.plate(Vector2(12, y0 + FOE_Y), 876)
+	# inimigo (placa no alto): intenção grande + nome + vida. Na luta contra dois, uma placa para cada
+	if duo:
+		duo.placas(root, y0 + FOE_Y)
+		return
+	var pl := _placa_inimigo(root, Vector2(12, y0 + FOE_Y), 876.0)
+	ui.set_meta("intent", pl["medal"])
+	enemy_name_lbl = pl["nome"]
+	wave_lbl = pl["wave"]
+	enemy_bar = pl["bar"]
+	count_lbl = pl["count"]
+	est_foe = pl["est"]
+
+
+func _placa_inimigo(root: Control, pos: Vector2, larg: float) -> Dictionary:
+	const Hud = preload("res://scripts/ui_hud.gd")
+	var meia := larg < 600.0
+	var lb := larg - (162.0 if not meia else 122.0)
+	var ep := Hud.plate(pos, larg)
 	root.add_child(ep)
-	var eh := UiKit.hbox(10, false)
+	var eh := UiKit.hbox(10 if not meia else 6, false)
+	eh.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ep.add_child(eh)
 	var medal = Hud.Intent.new()
-	medal.custom_minimum_size = Vector2(108, 108)
+	medal.custom_minimum_size = Vector2(108, 108) if not meia else Vector2(84, 84)
 	medal.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	eh.add_child(medal)
-	ui.set_meta("intent", medal)
+	if meia:
+		medal.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var ev := VBoxContainer.new()
 	ev.add_theme_constant_override("separation", 4)
 	ev.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	eh.add_child(ev)
 	var er := UiKit.hbox(8, false)
+	er.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ev.add_child(er)
-	enemy_name_lbl = UiKit.label("", 24, UiKit.CREAM, 6, HORIZONTAL_ALIGNMENT_LEFT, true)
-	er.add_child(enemy_name_lbl)
+	var nome := UiKit.label("", 24 if not meia else 19, UiKit.CREAM, 6, HORIZONTAL_ALIGNMENT_LEFT, true)
+	er.add_child(nome)
 	var sp2 := Control.new()
 	sp2.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sp2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	er.add_child(sp2)
-	wave_lbl = UiKit.label("", 18, Color(1, 0.95, 0.85, 0.75), 4, HORIZONTAL_ALIGNMENT_RIGHT, true)
-	er.add_child(wave_lbl)
-	enemy_bar = Widgets.bar(Vector2(714, 40), Color("e5484d"))
-	ev.add_child(enemy_bar)
-	count_lbl = UiKit.label("", 19, Color("ffcfa8"), 5, HORIZONTAL_ALIGNMENT_LEFT, true)
+	var onda := UiKit.label("", 18, Color(1, 0.95, 0.85, 0.75), 4, HORIZONTAL_ALIGNMENT_RIGHT, true)
+	er.add_child(onda)
+	var barra := Widgets.bar(Vector2(lb, 40 if not meia else 36), Color("e5484d"))
+	ev.add_child(barra)
+	var conta := UiKit.label("", 19, Color("ffcfa8"), 5, HORIZONTAL_ALIGNMENT_LEFT, true)
 	var cr := UiKit.hbox(8, false)
-	cr.custom_minimum_size = Vector2(714, 30)
+	cr.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cr.custom_minimum_size = Vector2(lb, 30)
 	ev.add_child(cr)
-	count_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	cr.add_child(count_lbl)
-	est_foe = Widgets.Estados.new()
-	est_foe.direita = true
-	est_foe.lado = 32.0
-	est_foe.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	cr.add_child(est_foe)
+	conta.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	cr.add_child(conta)
+	var est := Widgets.Estados.new()
+	est.direita = true
+	est.lado = 32.0 if not meia else 26.0
+	est.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	cr.add_child(est)
+	est.set_meta("lim", lb - 10.0)
+	return {"placa": ep, "medal": medal, "nome": nome, "wave": onda, "bar": barra, "count": conta, "est": est}
 
 
 ## Contador de uma mecânica do lugar (tochas, cipós), ao lado do gelo e das bolotas.
@@ -757,6 +835,17 @@ func _update_ui() -> void:
 			var tw := moves_panel.create_tween().set_loops()
 			tw.tween_property(moves_panel, "modulate", Color(1.35, 0.85, 0.8), 0.35)
 			tw.tween_property(moves_panel, "modulate", Color.WHITE, 0.35)
+	if cav:
+		cav.btn.meter = cav.meter
+		cav.btn.na_fila = _fila == "cavaleiro"
+	if duo and duo.seta:
+		duo.cada(_ui_inimigo)
+	else:
+		_ui_inimigo()
+	_ui_dicas()
+
+
+func _ui_inimigo() -> void:
 	if not enemy.is_empty():
 		enemy_name_lbl.text = enemy.name
 		var dead: bool = enemy.get("dead", false)
@@ -765,7 +854,7 @@ func _update_ui() -> void:
 		medal.dorme = hooks != null and hooks.dormindo()
 		medal.set_state(countdown, int(enemy.every), int(enemy.atk), dead)
 		var total: int = st.enemies.size()
-		wave_lbl.text = "%d/%d" % [wave + 1, total] if total > 1 else ""
+		wave_lbl.text = "%d/%d" % [wave + 1, total] if total > 1 and not duo else ""
 		wave_lbl.label_settings.font_color = Color(1, 0.95, 0.85, 0.75)
 		# o medalhão já conta os turnos: a linha só diz a força do golpe (e avisa a investida)
 		count_lbl.text = ""
@@ -776,7 +865,9 @@ func _update_ui() -> void:
 				count_lbl.text = (tr("Golpe mágico %d") if magico() else tr("Golpe físico %d")) % gd
 			else:
 				count_lbl.text = tr("Golpe %d") % gd
-			if bool(pv["warn"]):
+			if bool(pv["warn"]) and duo:
+				count_lbl.text = "%d · %s" % [gd, tr(str(pv["text"]))]
+			elif bool(pv["warn"]):
 				count_lbl.text += " · " + tr(str(pv["text"]))
 		if _golpe > 0:
 			count_lbl.text = tr("GOLPE DO INVERNO em %d!") % _golpe
@@ -785,7 +876,13 @@ func _update_ui() -> void:
 			count_lbl.label_settings.font_color = Color("ff7a6a") if countdown <= 1 or bool(pv["warn"]) else Color("ffcfa8")
 		var cw := UiKit.bold_font().get_string_size(count_lbl.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x / 100.0
 		_mostra_estados(dead)
-		count_lbl.label_settings.font_size = mini(UiKit.fs(19), int((704.0 - est_foe.custom_minimum_size.x) / maxf(cw, 1.0)))
+		count_lbl.label_settings.font_size = mini(UiKit.fs(19), int((float(est_foe.get_meta("lim", 704.0)) - est_foe.custom_minimum_size.x) / maxf(cw, 1.0)))
+		if duo:
+			var nw := UiKit.bold_font().get_string_size(tr(str(enemy.name)), HORIZONTAL_ALIGNMENT_LEFT, -1, 100).x / 100.0
+			enemy_name_lbl.label_settings.font_size = mini(UiKit.fs(19), int(300.0 / maxf(nw, 1.0)))
+
+
+func _ui_dicas() -> void:
 	skill_btn.meter = meter
 	skill_btn.na_fila = _fila == "arco"
 	# dicas de primeira vez (no máximo uma por sessão)
@@ -799,7 +896,8 @@ func _update_ui() -> void:
 		elif int(st.tochas) > 0:
 			UiKit.tip(ui, "tip_tocha", "Junte peças ao lado das tochas. Com todas acesas, elas atiram fogo!", ui.get_meta("tocha_chip").get_global_rect().get_center() + Vector2(0, 30), true)
 		elif int(st.cipos) > 0:
-			UiKit.tip(ui, "tip_cipo", "Corte os cipós juntando peças ao lado. Se nenhum for cortado, eles crescem.", ui.get_meta("cipo_chip").get_global_rect().get_center() + Vector2(0, 30), true)
+			if int(st.esporos) == 0:
+				UiKit.tip(ui, "tip_cipo", "Corte os cipós juntando peças ao lado. Se nenhum for cortado, eles crescem.", ui.get_meta("cipo_chip").get_global_rect().get_center() + Vector2(0, 30), true)
 		elif bool(st.hard):
 			UiKit.tip(ui, "tip_moves", "Aqui as jogadas são contadas.", Vector2(700, Lay.top() + 100), true)
 		elif int(enemy.get("every", 0)) > 0 and countdown <= 1 and not enemy.get("dead", false):
@@ -824,25 +922,31 @@ func _mostra_estados(dead: bool) -> void:
 		if int(enemy.get("couraca", 0)) > 0:
 			li.append({"id": "couraca", "art": "ui_gelo", "txt": "x%d" % int(enemy["couraca"]), "cor": Color("cfeaff")})
 	est_foe.define(li)
-	est_foe.custom_minimum_size = Vector2(minf(400.0, est_foe.largura()), 34)
+	est_foe.custom_minimum_size = Vector2(minf(400.0 if not duo else 190.0, est_foe.largura()), 34)
+	if duo and duo.atual != duo.alvo:
+		return      # o que vai entrar em Arch é somado uma vez só, com o alvo
 	var la := []
 	hp_bar.previsto = []
+	if cav and cav.bencao > 0:
+		la.append({"id": "bencao", "art": "ui_oracao", "txt": "×%d" % cav.bencao, "cor": Color("ffd98a")})
 	if poison > 0:
 		var q := _dano_veneno()
 		la.append({"id": "veneno", "art": "it_fungo", "txt": "-%d ×%d" % [int(q), poison], "cor": Color("9be36a")})
 		hp_bar.previsto.append([minf(q * poison, GameData.hp), Color("8adf3a"), poison])
 	# o próximo golpe já descontado do escudo, quando é na próxima jogada
-	if not dead and hooks and int(enemy.every) > 0 and countdown <= 1 and _golpe < 0 and not hooks.oculto() and not hooks.dormindo():
-		var g := _golpe_liquido()
+	if duo and duo.seta or not duo and not dead and hooks and int(enemy.every) > 0 and countdown <= 1 and _golpe < 0 and not hooks.oculto() and not hooks.dormindo():
+		var g: float = duo.golpe_previsto() if duo else _golpe_liquido()
 		if g > 0.5:
 			hp_bar.previsto.append([g, Color("ff4a3a"), 1])
 			la.append({"id": "golpe", "art": "ui_espada", "txt": "-%d" % int(round(g)), "cor": Color("ff7a6a")})
 	est_arch.define(la)
-	est_arch.custom_minimum_size = Vector2(minf(172.0 if lobo_btn else 320.0, est_arch.largura()), 34)
+	est_arch.custom_minimum_size = Vector2(minf((172.0 if lobo_btn else 320.0) - (20.0 if cav else 0.0), est_arch.largura()), 34)
 
 
 ## Quanto o próximo golpe tira da saúde, com o escudo e a capa de agora.
 func _golpe_liquido() -> float:
+	if cav and cav.bencao > 0:
+		return 0.0
 	var d: float = hooks.attack_damage()
 	if GameData.wears("capa_mar"):
 		d = roundf(d * 0.9)
@@ -1037,6 +1141,7 @@ func _process(delta: float) -> void:
 			match f:
 				"arco": _on_skill()
 				"lobo": _on_lobo()
+				"cavaleiro": cav.toque()
 				"despertar": _on_despertar()
 		_update_ui()
 	var robo := GameData.args.has("robo") and get_tree().root.find_children("*", "CanvasLayer", true, false).filter(func(c): return c.layer >= 30 and c.layer < 100 and c.visible).is_empty()
@@ -1048,6 +1153,8 @@ func _process(delta: float) -> void:
 				_on_despertar()
 			elif lobo_btn and lobo_meter >= CHEIO and not enemy.get("dead", false):
 				_on_lobo()
+			elif cav and not enemy.get("dead", false) and cav.robo_usa():
+				cav.toque()
 			elif skill_btn.ready_to_fire():
 				_on_skill()
 			else:
@@ -1073,6 +1180,7 @@ func _kind_value(kind: int) -> float:
 		3: return GameData.feather_charge()
 		4: return GameData.ouro_peca(n)
 		5: return GameData.paw_charge()
+		6: return 1.0
 	return 0.0
 
 
@@ -1084,7 +1192,11 @@ func _kind_target(kind: int) -> Vector2:
 		3: return _ctrl_pos(skill_btn)
 		4: return _ctrl_pos(coin_icon)
 		5: return _ctrl_pos(lobo_btn) if lobo_btn else _hero_pos()
+		6: return cav.topo() if cav else _hero_pos()
 	return Vector2.ZERO
+
+
+var _carga_cav := 0.0
 
 
 func _on_cleared(entries: Array) -> void:
@@ -1103,6 +1215,9 @@ func _on_cleared(entries: Array) -> void:
 			if bool(e.get("crit", false)):
 				n_crit += 1
 		var n_orbs := mini(list.size(), cap)
+		if kind == GameData.CAVALEIRO:
+			# peças levadas por especiais carregam o círculo mais depressa
+			_carga_cav = GameData.cav_carga() * (list.size() + 0.7 * n_crit) / n_orbs
 		var per := total / n_orbs
 		var col: Color = GameData.KIND_COLORS[kind]
 		if kind == 3:
@@ -1126,8 +1241,13 @@ func _on_cleared(entries: Array) -> void:
 			var dur := randf_range(0.42, 0.6)
 			var style := 1 if kind == 0 else 0
 			var delay := float(e.delay) + 0.12 + i * 0.035
+			if kind == 0 and desp_t > 0:
+				col = Color("ffd45a")       # desperto: flechas de luz
 			var crit: bool = kind == 0 and n_crit * 2 >= list.size() and bool(e.get("crit", false))
-			fx.orb(e.pos, _kind_target(kind), col.lightened(0.25), delay, dur, _land.bind(kind, per, crit), style, 11.0)
+			if kind == GameData.CAVALEIRO:
+				fx.orb(e.pos, _kind_target(kind), col.lightened(0.35), delay, dur, _land_cav.bind(per, _carga_cav, bool(e.get("crit", false))), 0, 12.0)
+				continue
+			fx.orb(e.pos, _kind_target(kind), col.lightened(0.25), delay, dur, _land.bind(kind, per, crit), style, 16.0 if kind == 0 and desp_t > 0 else 11.0)
 			if kind == 0:
 				plan.append(delay + dur)
 		if kind == 0:
@@ -1175,6 +1295,13 @@ func _hero_shoot(strength := 0.5) -> void:
 	if hero.has_method("look_at_point") and enemy_node:
 		hero.look_at_point(enemy_node.global_position)
 	Sfx.play("arrow", randf_range(0.9, 1.15), -4.0, 0.05)
+
+
+func _land_cav(partes: float, carga: float, crit: bool) -> void:
+	in_flight = maxi(0, in_flight - 1)
+	if cav:
+		cav.peca(partes, carga, crit)
+	_update_ui()
 
 
 func _land(kind: int, v: float, crit := false) -> void:
@@ -1290,6 +1417,8 @@ func _damage_enemy(v: float, big: bool, crit := false, puro := false) -> void:
 		v *= GameData.DESP_MULT
 	if marca_t > 0:
 		v *= 1.15
+	if cav and cav.bencao > 0:
+		v *= GameData.BENCAO_DANO
 	if not big and not crit and not puro:
 		flechas_dano += v
 	var before := float(enemy.hp_cur)
@@ -1544,6 +1673,13 @@ func _enemy_landed() -> void:
 
 ## Ícone de intenção + pose de antecipação no turno anterior ao ataque.
 func _refresh_intent() -> void:
+	if duo and duo.seta and not duo.ocupado:
+		duo.cada(_refresh_intent_um)
+	else:
+		_refresh_intent_um()
+
+
+func _refresh_intent_um() -> void:
 	if intent == null:
 		return
 	var alive: bool = not enemy.is_empty() and not enemy.get("dead", false) and int(enemy.get("every", 0)) > 0 and not ended
@@ -1559,12 +1695,17 @@ func _refresh_intent() -> void:
 	var attacks: bool = not enemy.is_empty() and not enemy.get("dead", false) and int(enemy.get("every", 0)) > 0 and not ended
 	var was: bool = intent.urgent
 	var some: bool = hooks != null and (hooks.oculto() or hooks.dormindo())
-	intent.set_state(int(_enemy_ability_preview()["dmg"]) if hooks else int(round(float(enemy.get("atk", 0)))), countdown, alive and not some)
+	intent.set_state(int(_enemy_ability_preview()["dmg"]) if hooks else int(round(float(enemy.get("atk", 0)))), countdown, alive and not some and not duo)
 	if enemy_node and enemy_node.has_method("anticipate"):
 		enemy_node.anticipate(attacks and countdown <= 1 and not some)
 	if intent.urgent and not was:
 		Sfx.play("intent", 1.0, -4.0)
 		fx.ring(fx.to_local(intent.global_position), Color(1, 0.35, 0.25), 80, 6, 0.35)
+
+
+## Ainda há inimigo depois deste?
+func _resta() -> bool:
+	return duo.vivo(1 - duo.atual) if duo else wave + 1 < st.enemies.size()
 
 
 func _enemy_defeated() -> void:
@@ -1608,7 +1749,7 @@ func _enemy_defeated() -> void:
 	var luto := n == 100     # a Sombra cai, mas Bram também caiu: ninguém comemora
 	var sobrio: bool = n in GameData.SEM_FESTA       # vitórias que a história não comemora
 	if not luto:
-		fx.text(p + Vector2(0, -130), GameData.FIM_TXT.get(n, "EXPULSO!" if boss else "Derrotado!") if wave + 1 >= st.enemies.size() else "Derrotado!", Color("ffe08a"), 60 if boss else 48, 1.6, Vector2(0, -40), 1.3, -0.05, Color(1, 0.75, 0.2, 0.4))
+		fx.text(p + Vector2(0, -130), GameData.FIM_TXT.get(n, "EXPULSO!" if boss else "Derrotado!") if not _resta() else "Derrotado!", Color("ffe08a"), 60 if boss else 48, 1.6, Vector2(0, -40), 1.3, -0.05, Color(1, 0.75, 0.2, 0.4))
 	fx.text(p + Vector2(0, 40), "+%d %s" % [amt, tr(GameData.MATERIALS[drop].name)], GameData.MATERIALS[drop].color.lightened(0.3), 26, 1.6, Vector2(0, -30), 0.5)
 	Sfx.play("bighit", 0.8)
 	Sfx.play("drum", 0.9, -2.0)
@@ -1622,7 +1763,7 @@ func _enemy_defeated() -> void:
 	_refresh_intent()
 	var en := enemy_node
 	var used_actor := false
-	if GameData.FIM_TXT.has(n) and wave + 1 >= st.enemies.size():
+	if GameData.FIM_TXT.has(n) and not _resta():
 		# Íris, Teodor e Bram não fogem: param de lutar e a conversa vem depois
 		_rende(en)
 		used_actor = true
@@ -1642,15 +1783,19 @@ func _enemy_defeated() -> void:
 			tw.tween_callback(_poof.bind(p))
 	if luto:
 		_luto()
-	elif sobrio and wave + 1 >= st.enemies.size():
+	elif sobrio and not _resta():
 		hero.mood = -0.6
 		hero.look_at_point(enemy_node.global_position)
-	elif hero.has_method("celebrate") and wave + 1 >= st.enemies.size():
+	elif hero.has_method("celebrate") and not _resta():
 		var twc := create_tween()
 		twc.tween_interval(0.5)
 		twc.tween_callback(hero.celebrate)
+		if cav:
+			twc.tween_callback(cav.ator.celebrate)
 	_update_ui()
-	if wave + 1 < st.enemies.size():
+	if duo and _resta():
+		duo.caiu()
+	elif not duo and _resta():
 		var tw2 := create_tween()
 		tw2.tween_interval(0.9)
 		tw2.tween_callback(_spawn_enemy.bind(wave + 1, true))
@@ -1745,19 +1890,19 @@ func _on_settled(_c: int) -> void:
 		return
 	if ended:
 		return
-	if not enemy.get("dead", false) and int(enemy.every) > 0 and _golpe < 0:
-		hooks.on_turn_end()
-		if GameData.hp <= 0.0:
-			_update_ui()
-			_defeat(false)
-			return
-		if not hooks.dormindo():
-			countdown -= 1
-		if countdown <= 0:
-			await _enemy_attack()
-			countdown = int(enemy.every)
-	if marca_t > 0:
-		marca_t -= 1
+	if duo:
+		await duo.turno()
+	else:
+		await _turno_inimigo()
+	if victory_pending and GameData.hp > 0.0:
+		_victory()
+		return
+	if GameData.hp <= 0.0:
+		_update_ui()
+		_defeat(false)
+		return
+	if cav:
+		cav.passa_jogada()
 	if desp_t > 0:
 		desp_t -= 1
 		if desp_t == 0:
@@ -1778,7 +1923,24 @@ func _on_settled(_c: int) -> void:
 		fx.text(_ctrl_pos(hp_bar) + Vector2(0, -60), "Saúde baixa! Junte Ervas e Escudos", Color("ff8a7a"), 26, 1.6)
 	await board.garante_jogada()
 	board.locked = false
+	if cav:
+		await cav.ensina_poder()
 	_ensina_reacao()
+
+
+## A vez de um inimigo: o que ele faz todo turno, a contagem e, se zerar, o ataque.
+func _turno_inimigo() -> void:
+	if not enemy.get("dead", false) and int(enemy.every) > 0 and _golpe < 0:
+		hooks.on_turn_end()
+		if GameData.hp <= 0.0:
+			return
+		if not hooks.dormindo():
+			countdown -= 1
+		if countdown <= 0:
+			await _enemy_attack()
+			countdown = int(enemy.every)
+	if marca_t > 0:
+		marca_t -= 1
 
 
 ## Depois da jogada e antes do inimigo: tochas atiram, cipós crescem, o lobo morde.
@@ -1790,7 +1952,9 @@ func _fim_da_jogada() -> void:
 		await _fogo()
 	if int(st.cipos) > 0:
 		if board.cresce_cipo():
-			fx.text(_board_top() + Vector2(0, 60), "Os cipós cresceram!", Color("b8f08a"), 30, 1.1, Vector2(0, -16), 0.7)
+			fx.text(_board_top() + Vector2(0, 60), "Os esporos se espalharam!" if board.esporo else "Os cipós cresceram!", Color("dcbaff") if board.esporo else Color("b8f08a"), 30, 1.1, Vector2(0, -16), 0.7)
+			if board.esporo and not (cav and cav.bencao > 0):
+				poison = maxi(poison, 1)
 			if board.find_moves().is_empty():
 				await board._shuffle()
 		board.cortou = false
@@ -1798,6 +1962,8 @@ func _fim_da_jogada() -> void:
 	board.passa_jogada()
 	if not enemy.get("dead", false) and not victory_pending:
 		await _elementos()
+	if duo and not victory_pending:
+		await duo.queima_outro()
 	if n == 100 and not enemy.get("dead", false) and not victory_pending:
 		await _final_turno()
 	if int(st.vento) > 0 and moves_used % 3 == 0 and not enemy.get("dead", false) and not victory_pending:
@@ -1805,8 +1971,11 @@ func _fim_da_jogada() -> void:
 			fx.text(_board_top() + Vector2(0, 60), "O vento empurrou uma linha!", Color("e6f6ff"), 30, 1.2, Vector2(0, -14), 0.7)
 			await get_tree().create_timer(0.45).timeout
 	if poison > 0 and not ended:
-		var perda := _dano_veneno()
+		var perda := _dano_veneno() if not (cav and cav.bencao > 0) else 0.0
 		poison -= 1
+		if perda <= 0.0:
+			_update_ui()
+			return
 		_perde_vida(minf(perda, GameData.hp - 1.0))
 		GameData.hp = maxf(1.0, GameData.hp - perda)
 		fx.text(_hero_pos() + Vector2(30, -180), "-%d" % int(perda), Color("b8f07a"), 30, 1.0)
@@ -1912,13 +2081,7 @@ func _elementos() -> void:
 			burn = mini(burn + 1, GameData.carga_max("fogo"))
 		if burn > 0 or int(laco[1]) > 0:
 			# _damage_enemy já dobra no Despertar
-			var d := _dano_fogo() / (GameData.DESP_MULT if desp_t > 0 else 1.0)
-			laco[1] = maxi(0, int(laco[1]) - 1)
-			hooks.racha_couraca(1)
-			fx.sparks(p, Color(1, 0.6, 0.2), 12, 520, 0.55, Vector2(0, -1), 1.0)
-			fx.glow_flash(p, Color(1, 0.55, 0.2), 120, 0.25)
-			Sfx.play("fuse", 1.4, -8.0)
-			_damage_enemy(d, false, false, true)
+			_queima_brasas()
 			if enemy.get("dead", false):
 				return
 			await get_tree().create_timer(0.2).timeout
@@ -1952,6 +2115,18 @@ func _elementos() -> void:
 	_update_ui()
 
 
+## Brasas e laço queimam quem está com eles (_damage_enemy já dobra no Despertar).
+func _queima_brasas() -> void:
+	var p := _enemy_hit_pos()
+	var d := _dano_fogo() / (GameData.DESP_MULT if desp_t > 0 else 1.0)
+	laco[1] = maxi(0, int(laco[1]) - 1)
+	hooks.racha_couraca(1)
+	fx.sparks(p, Color(1, 0.6, 0.2), 12, 520, 0.55, Vector2(0, -1), 1.0)
+	fx.glow_flash(p, Color(1, 0.55, 0.2), 120, 0.25)
+	Sfx.play("fuse", 1.4, -8.0)
+	_damage_enemy(d, false, false, true)
+
+
 func cargas(el: String) -> int:
 	return {"fogo": burn, "gelo": frost, "raio": raios}.get(el, 0)
 
@@ -1965,6 +2140,12 @@ func _zera_cargas(el: String) -> void:
 
 ## O poder do arco cobra todas as cargas, um elemento de cada vez. O efeito muda com o poder (GameData.REACOES).
 func _reage(poder: String) -> void:
+	# desperto, quem tiver 3 cargas ou mais vira golpe novo; cada elemento forte a mais aumenta o seguinte
+	var fortes := []
+	if desp_t > 0:
+		fortes = GameData.TREE_ORDER.filter(func(e): return cargas(e) >= GameData.DESP_CARGAS)
+	var feitos := 0
+	var soma := 0.0
 	for el: String in GameData.TREE_ORDER:
 		var c := cargas(el)
 		if c <= 0 or enemy.get("dead", false) or victory_pending:
@@ -1973,6 +2154,20 @@ func _reage(poder: String) -> void:
 		GameData.count("reacao")
 		var d: Dictionary = GameData.REACOES[el][poder]
 		_update_ui()
+		if el in fortes:
+			d = GameData.DESPERTOS[el][poder]
+			soma += GameData.reacao_dmg(el) * _elem(el) * c
+			GameData.count("desperto")
+			await golpes_desp.combo(el, poder, c, 1.0 + 0.18 * (c - GameData.DESP_CARGAS) + 0.35 * feitos, _reacao_bate.bind(el, poder, c, true))
+			feitos += 1
+			await _wait_flight()
+			if feitos == 3 and not enemy.get("dead", false):
+				await golpes_desp.convergencia(1.0 + 0.1 * c, _convergencia_bate.bind(soma))
+				await _wait_flight()
+			if fortes.size() == 1 and not GameData.seen_story.has("desp_%s_%s" % [el, poder]):
+				GameData.seen_story["desp_%s_%s" % [el, poder]] = true
+				fx.text(_board_top() + Vector2(0, 150), str(d["desc"]), Color("ffe7a0"), 27, 2.6, Vector2(0, -6), 0.8)
+			continue
 		await detona.reacao(el, poder, c, _reacao_bate.bind(el, poder, c))
 		await _wait_flight()
 		if not GameData.seen_story.has("reac_%s_%s" % [el, poder]):
@@ -1981,11 +2176,21 @@ func _reage(poder: String) -> void:
 
 
 ## O instante em que a reação acerta (chamado por detona.gd).
-func _reacao_bate(el: String, poder: String, c: int) -> void:
+func _convergencia_bate(soma: float) -> void:
+	fx.text(_board_top() + Vector2(0, 40), "CONVERGÊNCIA!", Color("fff4d0"), 78, 2.2, Vector2(0, -10), 1.7, 0.0, Color(1, 0.6, 0.2, 0.7))
+	_damage_enemy(roundf(soma * 0.8), true, true, true)
+	_update_ui()
+
+
+func _reacao_bate(el: String, poder: String, c: int, forte := false) -> void:
 	var p := _enemy_hit_pos()
-	var cheio := GameData.reacao_dmg(el) * _elem(el) * c
-	var d: Dictionary = GameData.REACOES[el][poder]
-	fx.text(p + Vector2(0, -250), str(d["name"]) + "!", (GameData.TREE[el]["cor"] as Color).lightened(0.35), 46, 1.5, Vector2(0, -30), 1.3, -0.04, Color(GameData.TREE[el]["cor"], 0.45))
+	var cheio := GameData.reacao_dmg(el) * _elem(el) * c * ((1.5 + 0.1 * (c - GameData.DESP_CARGAS)) if forte else 1.0)
+	var d: Dictionary = (GameData.DESPERTOS if forte else GameData.REACOES)[el][poder]
+	if forte:
+		fx.text(_board_top() + Vector2(0, 40), tr(str(d["name"])) + "!", (GameData.TREE[el]["cor"] as Color).lightened(0.45), 66 + 3 * mini(c, 8), 1.35, Vector2(0, -10), 1.6, 0.0, Color(GameData.TREE[el]["cor"], 0.6))
+		_bonus_desperto(el + "_" + poder)
+	if not forte:
+		fx.text(p + Vector2(0, -250), tr(str(d["name"])) + "!", (GameData.TREE[el]["cor"] as Color).lightened(0.35), 46, 1.5, Vector2(0, -30), 1.3, -0.04, Color(GameData.TREE[el]["cor"], 0.45))
 	Vibra.ev("skill")
 	hooks.acorda()
 	var dano := cheio
@@ -1994,7 +2199,7 @@ func _reacao_bate(el: String, poder: String, c: int) -> void:
 			hooks.racha_couraca(2)
 		"fogo_corda":
 			dano = cheio * 0.4
-			laco = [roundf(cheio * 0.32), 3]
+			laco = [roundf(cheio * 0.32), 4 if forte else 3]
 		"fogo_solar":
 			dano = cheio * 0.7
 			_cura(GameData.max_hp() * 0.025 * c)
@@ -2022,6 +2227,33 @@ func _reacao_bate(el: String, poder: String, c: int) -> void:
 		reacoes.choque()
 	_damage_enemy(roundf(dano), true, true, true)
 	_update_ui()
+
+
+## O que cada golpe do Despertar dá além do dano (a reação comum do par também vale).
+func _bonus_desperto(par: String) -> void:
+	match par:
+		"fogo_mira":
+			_cura(GameData.max_hp() * 0.12)
+		"fogo_solar":
+			burn = mini(burn + 2, GameData.carga_max("fogo"))
+		"gelo_mira":
+			if int(enemy.get("every", 0)) > 0:
+				countdown += 2
+				reacoes.congelou()
+				_refresh_intent()
+		"gelo_corda":
+			marca_t = maxi(marca_t, 2)
+			if int(enemy.get("every", 0)) > 0:
+				countdown += 1
+				_refresh_intent()
+		"gelo_solar":
+			poison = 0
+			block = minf(block + GameData.max_hp() * 0.15, GameData.max_hp() * 0.75)
+			shield_icon.bump()
+		"raio_corda":
+			meter = minf(2.0, meter + 0.6)
+		"raio_solar":
+			hooks.cria_perfurantes(4)
 
 
 func _cura(v: float) -> void:
@@ -2368,7 +2600,15 @@ func _on_lobo() -> void:
 		if board.escuro > 0 or not board.tinta.is_empty():
 			board.clareia_tudo(3)
 			fx.text(_board_top() + Vector2(0, 80), "Faro do lobo! Tudo claro", Color("ffe7b0"), 32, 1.3)
+	_depois_do_poder()
+
+
+## Fim de um poder tocado (lobo, Cavaleiro): confere se a luta acabou e devolve o tabuleiro.
+func _depois_do_poder() -> void:
+	_refresh_intent()
 	_update_ui()
+	if ended:
+		return
 	if victory_pending:
 		_victory()
 		return
@@ -2424,17 +2664,25 @@ func _enemy_attack() -> void:
 	if en.has_method("anticipate"):
 		en.anticipate(false)
 	Sfx.play("roar", randf_range(0.85, 1.1), -2.0)
-	await _defense_qte(en)
+	if not (cav and cav.bencao > 0):
+		await _defense_qte(en)
+	else:
+		qte = null
+	if cav:
+		cav.ator.look_at_point(en.global_position)
 	if en.has_method("play_attack") and en.has_signal("hit_frame"):
 		en.connect("hit_frame", _enemy_strike, CONNECT_ONE_SHOT)
 		var d = en.play_attack()
 		var dur: float = float(d) if d != null else 0.6
 		if PROJETIL.has(_enemy_id):
 			# o Armadilheiro joga a rede de verdade (rede.gd); os outros, uma flecha
-			var rede := _enemy_id == "armadilheiro"
+			var rede := _enemy_id.begins_with("armadilheiro")
+			var raiz := _enemy_id == "coracao_fungico"
 			var voo := Actor.REDE_VOO if rede else 0.17
 			get_tree().create_timer(maxf(0.01, en.attack_lead() - voo)).timeout.connect(func():
-				if is_instance_valid(en) and rede:
+				if is_instance_valid(en) and raiz:
+					_tentaculo_golpe()
+				elif is_instance_valid(en) and rede:
 					var r = preload("res://scripts/rede.gd").new()
 					r.lanca(_enemy_hit_pos() + Vector2(-46, -84) * ACTOR_S, _hero_pos(), voo, ACTOR_S)
 					fx.add_child(r)
@@ -2468,12 +2716,39 @@ func _enemy_attack() -> void:
 	await tw2.finished
 
 
+## O Coração Fúngico bate por baixo: o chão racha e um tentáculo sobe onde o grupo está.
+func _tentaculo_golpe() -> void:
+	var sp := Sprite2D.new()
+	sp.texture = Art.tex("tentaculo")
+	sp.centered = false
+	sp.offset = Vector2(-sp.texture.get_width() * 0.5, -sp.texture.get_height())
+	var onde: Vector2 = (CAV_POS if cav else HERO_POS) + Vector2(66.0 * ACTOR_S, 16)
+	sp.position = onde
+	var k: float = 250.0 * ACTOR_S / sp.texture.get_height()
+	sp.scale = Vector2(k * 1.2, 0.02)
+	world.add_child(sp)
+	world.move_child(sp, board.get_index())
+	fx.dust(_to_fx(onde), 10, 90, 34, 0.8, Color(0.36, 0.26, 0.40, 0.8))
+	Sfx.play("thud", 0.6)
+	var tw := sp.create_tween()
+	tw.tween_property(sp, "scale:y", k, 0.17).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(sp, "rotation", -0.5, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_property(sp, "rotation", 0.05, 0.3).set_trans(Tween.TRANS_SINE)
+	tw.tween_property(sp, "scale:y", 0.02, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	tw.tween_callback(sp.queue_free)
+
+
 ## O instante do golpe (hit_frame): escudo absorve com efeito próprio, depois o dano.
 func _enemy_strike() -> void:
 	if _struck:
 		return
 	_struck = true
 	var dmg: float = hooks.attack_damage() if hooks else float(enemy.atk)
+	if cav and cav.bencao > 0:
+		cav.protegeu(dmg)
+		dmg = 0.0
+	elif cav:
+		cav.ator.ergue_guarda(0.45)
 	var parte := _qte_block()
 	var saved := roundf(dmg * parte)
 	if saved > 0.0:
@@ -2528,6 +2803,8 @@ func _enemy_strike() -> void:
 		fx.sparkles(hp_pos, Color(1, 0.9, 0.6), 6, 60, 0.6)
 		fx.dust(_to_fx(HERO_POS), 6, 60, 26, 0.6)
 		_actor_hit(hero, minf(1.0, dmg / 25.0 + 0.3))
+		if cav:
+			_actor_hit(cav.ator, minf(0.7, dmg / 40.0 + 0.2))
 		Vibra.ev("hurt")
 		hitstop(float(jh["hitstop"]))
 		add_trauma(float(jh["trauma"]), push)
@@ -2571,7 +2848,7 @@ func _start_qte(id: String, pos: Vector2, strike_lead: float, slow := 1.0) -> No
 
 ## Explica o desafio na primeira vez, com o jogo parado.
 func _qte_tutorial(key: String, title: String, text: String, art: String) -> bool:
-	if GameData.seen_story.has(key) or _qte_robot() or _qte_mode() == 2:
+	if GameData.seen_story.has(key) or _qte_robot() or _qte_mode() == 2 and key.begins_with("qte"):
 		return false
 	GameData.seen_story[key] = true
 	GameData.save_game()
@@ -2694,6 +2971,8 @@ func _skill_hit(id: String) -> void:
 		enemy["dodge"] = 0
 		board.clareia_tudo(3)
 		fx.text(p + Vector2(0, -210), "Luz do amuleto!" if not luz_alvo else "A luz queima a sombra!", Color("fff0b0"), 36, 1.4)
+	if desp_t > 0:
+		golpes_desp.impacto(id)
 	# desperto, cada poder ganha um efeito a mais (o da Corda é 1 turno extra)
 	if desp_t > 0 and solar:
 		var cura := GameData.max_hp() * 0.15
@@ -2817,7 +3096,7 @@ func _fecha_fase() -> void:
 				txt = "Para mais uma estrela: acenda todas as tochas."
 			elif int(st.cipos) > 0:
 				feito = board.cipo_left() == 0
-				txt = "Para mais uma estrela: corte todos os cipós."
+				txt = "Para mais uma estrela: limpe todos os esporos." if int(st.esporos) > 0 else "Para mais uma estrela: corte todos os cipós."
 			else:
 				feito = board.pedras_left() == 0
 				txt = "Para mais uma estrela: quebre todas as pedras."
@@ -2835,10 +3114,9 @@ func _fecha_fase() -> void:
 	var heal := mh * 0.15
 	var hp_before := GameData.hp
 	GameData.hp = minf(mh, GameData.hp + heal)
-	var act_end := n == GameData.stages.size()
+	var act_end := n == 100          # fim do Ato 2: a Sombra se desfaz e a história segue para Alcor
 	if act_end:
 		GameData.hp = mh
-		GameData.act_done = true
 	GameData.coins += reward_coins
 	nivel_antes = GameData.hero_level()
 	GameData.xp += GameData.XP_WIN if first else GameData.XP_AGAIN
@@ -2858,6 +3136,8 @@ func _fecha_fase() -> void:
 		drops[k] = int(drops.get(k, 0)) + int(fixo[k])
 	var new_unlock := n + 1 if (n + 1 > GameData.unlocked and n < GameData.stages.size()) else 0
 	GameData.unlocked = maxi(GameData.unlocked, mini(n + 1, GameData.stages.size()))
+	if n == GameData.stages.size():
+		GameData.act_done = true
 	GameData.stars[str(n)] = maxi(GameData.stage_stars(n), s)
 	GameData.best_combo = maxi(GameData.best_combo, best_combo)
 	GameData.save_game()
@@ -3140,7 +3420,7 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, _healed: float
 	var btns := UiKit.hbox(16)
 	if win:
 		primary = UiKit.button("Continuar" if not act_end else "Ir para Alcor", Vector2(480, 88), true, 34)
-		primary.pressed.connect(_leave.bind({"cidade": true} if act_end else {"unlocked": new_unlock, "open": mini(n + 1, GameData.stages.size())}))
+		primary.pressed.connect(_leave.bind({"cidade": true} if act_end else {"unlocked": new_unlock, "open": n + 1 if n < GameData.stages.size() else 0}))
 	else:
 		var mapa := UiKit.button("Mapa", Vector2(220, 80), false, 26)
 		mapa.pressed.connect(_leave.bind({}))
@@ -3249,7 +3529,7 @@ func _leave(params: Dictionary) -> void:
 	else:
 		await Ads.interstitial()
 	# no teste, um convite para opinar depois de cada grande confronto (uma vez cada)
-	if GameData.beta() and params.has("unlocked") and n in [5, 10, 20, 30, 40, 50, 60, 70, 80, 90] and not GameData.autotest and not GameData.seen_story.has("op%d" % n):
+	if GameData.beta() and params.has("unlocked") and n in [5, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150] and not GameData.autotest and not GameData.seen_story.has("op%d" % n):
 		GameData.seen_story["op%d" % n] = true
 		GameData.save_game()
 		await Opiniao.open(self, n, true).closed

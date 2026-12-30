@@ -214,7 +214,7 @@ func _perto_de_tocha(c: Vector2i) -> bool:
 
 
 func _no_escuro(c: Vector2i) -> bool:
-	if tab.escuro == 1 and c.y < tab.H / 2:
+	if tab.escuro == 1 and c.y < tab.H / 2 or tab.na_lanterna(c):
 		return false
 	return int(tab.luz.get(c, 0)) <= 0 and not _perto_de_tocha(c)
 

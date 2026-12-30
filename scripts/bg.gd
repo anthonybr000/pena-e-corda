@@ -12,22 +12,28 @@ const ALT := 1080.0
 const FROST := Color("cfeaff")
 ## cor do alto do céu e da borda de baixo do chão, por região (continuam a imagem para fora)
 const TOPO := [Color("3190e6"), Color("4b8dd1"), Color("17123d"), Color("3f7051"), Color("2c86e0"), Color("5c79c8"), Color("4b6d69"), Color("248dde"),
-	Color("3a8ad8"), Color("1c1612"), Color("120e10"), Color("0c0e1c"), Color("c8704a"), Color("248dde"), Color("4f8fd6"), Color("4583cc"), Color("4b74a8"), Color("0c1238")]
+	Color("3a8ad8"), Color("1c1612"), Color("120e10"), Color("0c0e1c"), Color("c8704a"), Color("248dde"), Color("4f8fd6"), Color("4583cc"), Color("4b74a8"), Color("0c1238"),
+	Color("2c86e0"), Color("3a2b36"), Color("5c79c8"), Color("1c1612"), Color("1c1612"), Color("377cbf"), Color("3f7051"), Color("5f432f"), Color("493349")]
 const BASE := [Color("357a33"), Color("6f6429"), Color("1f3d5c"), Color("1d4a2c"), Color("4f8636"), Color("7a5230"), Color("2f4630"), Color("c9a970"),
-	Color("8a9a40"), Color("3a3028"), Color("2a2420"), Color("1c2030"), Color("6a5a30"), Color("c9a970"), Color("cfdcec"), Color("c6d6ea"), Color("c8c0cc"), Color("22366a")]
+	Color("8a9a40"), Color("3a3028"), Color("2a2420"), Color("1c2030"), Color("6a5a30"), Color("c9a970"), Color("cfdcec"), Color("c6d6ea"), Color("c8c0cc"), Color("22366a"),
+	Color("4f8636"), Color("2e2519"), Color("7a5230"), Color("343024"), Color("3a2c20"), Color("507335"), Color("1d4a2c"), Color("503726"), Color("3e2b25")]
 ## Ato 2: de que cenário cada região empresta a arte (8 = caverna, 9 = Serra Branca, 10 = Trono de Gelo) e o tom por cima
-const ARTE := [0, 1, 2, 3, 4, 5, 6, 7, 4, 8, 8, 8, 4, 7, 9, 9, 9, 10]
+const ARTE := [0, 1, 2, 3, 4, 5, 6, 7, 4, 8, 8, 8, 4, 7, 9, 9, 9, 10,
+	4, 11, 5, 8, 8, 12, 3, 13, 14]
 const ARTE_SEM := {8: 2}      # sem a arte da caverna: noite da colina, bem escura
 const TOM := [Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE, Color.WHITE,
-	Color(1.0, 0.96, 0.84), Color(0.92, 0.84, 0.76), Color(0.62, 0.58, 0.60), Color(0.46, 0.52, 0.70), Color(1.0, 0.80, 0.68), Color(0.94, 0.94, 1.0), Color.WHITE, Color(0.90, 0.95, 1.05), Color(1.0, 0.85, 0.80), Color.WHITE]
+	Color(1.0, 0.96, 0.84), Color(0.92, 0.84, 0.76), Color(0.62, 0.58, 0.60), Color(0.46, 0.52, 0.70), Color(1.0, 0.80, 0.68), Color(0.94, 0.94, 1.0), Color.WHITE, Color(0.90, 0.95, 1.05), Color(1.0, 0.85, 0.80), Color.WHITE,
+	Color.WHITE, Color.WHITE, Color(0.86, 0.78, 0.76), Color(0.74, 0.90, 0.66), Color(1.0, 0.82, 0.60), Color.WHITE, Color(0.94, 0.90, 0.84), Color.WHITE, Color.WHITE]
 ## névoa ou nuvens andando: cor e altura acima do chão
 const NEVOA := [Color(1, 1, 1, 0.5), Color(1, 0.90, 0.76, 0.34), Color(0.62, 0.64, 0.92, 0.26), Color(0.78, 1.0, 0.72, 0.26), Color(1, 1, 1, 0.45), Color(1, 0.86, 0.72, 0.30), Color(0.86, 0.95, 0.82, 0.42), Color(1, 1, 1, 0.40),
-	Color(1, 0.96, 0.86, 0.40), Color(0.7, 0.62, 0.56, 0.22), Color(0.5, 0.48, 0.56, 0.20), Color(0.5, 0.62, 0.9, 0.22), Color(1, 0.8, 0.7, 0.30), Color(1, 1, 1, 0.40), Color(1, 1, 1, 0.45), Color(1, 1, 1, 0.5), Color(0.9, 0.92, 1, 0.42), Color(0.86, 0.9, 1, 0.55)]
-const NEVOA_Y := [560.0, 250.0, 250.0, 210.0, 560.0, 300.0, 190.0, 560.0, 560.0, 180.0, 160.0, 160.0, 520.0, 560.0, 300.0, 520.0, 300.0, 260.0]
+	Color(1, 0.96, 0.86, 0.40), Color(0.7, 0.62, 0.56, 0.22), Color(0.5, 0.48, 0.56, 0.20), Color(0.5, 0.62, 0.9, 0.22), Color(1, 0.8, 0.7, 0.30), Color(1, 1, 1, 0.40), Color(1, 1, 1, 0.45), Color(1, 1, 1, 0.5), Color(0.9, 0.92, 1, 0.42), Color(0.86, 0.9, 1, 0.55),
+	Color(1, 0.95, 0.9, 0.42), Color(0.36, 0.28, 0.27, 0.55), Color(0.8, 0.66, 0.6, 0.32), Color(0.62, 0.86, 0.5, 0.24), Color(1.0, 0.72, 0.42, 0.20), Color(1, 0.96, 0.9, 0.40), Color(0.86, 0.94, 0.8, 0.30), Color(0.6, 0.56, 0.5, 0.24), Color(0.72, 0.5, 0.9, 0.30)]
+const NEVOA_Y := [560.0, 250.0, 250.0, 210.0, 560.0, 300.0, 190.0, 560.0, 560.0, 180.0, 160.0, 160.0, 520.0, 560.0, 300.0, 520.0, 300.0, 260.0, 560.0, 330.0, 300.0, 170.0, 180.0, 560.0, 210.0, 170.0, 150.0]
 ## partículas: cor da folha e quantos vaga-lumes (0..1)
 const FOLHA := [Color("9ad86a"), Color("f0a93a"), Color("9ad86a"), Color("7fcf6a"), Color("f0d060"), Color("e8963a"), Color("8fae5a"), Color("fff2d0"),
-	Color("e0c860"), Color("b0a080"), Color("8a8070"), Color("9ab0d0"), Color("e89a50"), Color("fff2d0"), Color("6a9a5a"), Color("c8d070"), Color("c0b8a8"), Color("ffffff")]
-const VAGA := [0.0, 0.0, 0.35, 0.45, 0.0, 0.0, 0.8, 0.0, 0.0, 0.25, 0.55, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	Color("e0c860"), Color("b0a080"), Color("8a8070"), Color("9ab0d0"), Color("e89a50"), Color("fff2d0"), Color("6a9a5a"), Color("c8d070"), Color("c0b8a8"), Color("ffffff"),
+	Color("f0d060"), Color("ff9a4a"), Color("d8803a"), Color("8a9a60"), Color("ffb060"), Color("f0d060"), Color("7fcf6a"), Color("b0a080"), Color("c78aff")]
+const VAGA := [0.0, 0.0, 0.35, 0.45, 0.0, 0.0, 0.8, 0.0, 0.0, 0.25, 0.55, 0.7, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.55, 0.0, 0.5, 0.3, 0.0, 0.3, 0.3, 0.85]
 ## neve garantida (cume) e geada base de cada região do Ato 2
 const NEVE := {14: 0.75, 15: 0.85, 16: 0.9, 17: 1.0}
 

@@ -15,6 +15,7 @@ const Lives = preload("res://scripts/lives.gd")
 const Unlocks = preload("res://scripts/unlocks.gd")
 const City = preload("res://scripts/city.gd")
 
+const Cinema = preload("res://scripts/cinema.gd")
 var main: Node
 var fails := 0
 
@@ -233,6 +234,11 @@ func _run() -> void:
 		print("QA done fails=%d" % fails)
 		get_tree().quit()
 		return
+	if GameData.args.has("so015"):
+		await _test_015()
+		print("QA done fails=%d" % fails)
+		get_tree().quit()
+		return
 	await _test_old_saves()
 	await _test_map_battle_settings()
 	_test_farm()
@@ -244,6 +250,7 @@ func _run() -> void:
 	await _test_012()
 	await _test_013()
 	await _test_014()
+	await _test_015()
 	await _test_dev()
 	await _test_unlocks()
 	await _test_chest()
@@ -1570,6 +1577,178 @@ func _test_014() -> void:
 		for id in GameData.stage(f)["enemies"]:
 			todos = todos and bool(GameData.ENEMIES[id].get("espectro", false))
 	_check(todos, "0.14: 96 a 100 só com espectros")
+	main._state_010(41)
+	main.goto_map({})
+	await _wait_screen(MapScreen)
+
+
+## Estado de quem chegou à fase n do Ato 3, com os tutoriais já vistos.
+func _ato3(n: int) -> void:
+	load("res://scripts/dev_panel.gd").estado(n)
+	GameData.autotest = false
+	for k in ["tut_cav", "tut_cav_peca", "tut_cav_golpe", "tut_cav_oracao", "tut_duo", "tut_duo0", "tut_lanterna", "tut_esporo", "tut_escuro", "tut_pedra", "tut_lobo", "tut_vento", "tut_desp", "tut_quad", "tut_quad_lobo", "tut_bolsa", "tut_tipo", "tut_reac", "qte_def", "qte_sk", "tut_igreja", "tut_postura"]:
+		GameData.seen_story[k] = true
+	for k in GameData.STORY:
+		GameData.seen_story[k] = true
+
+
+func _test_015() -> void:
+	# 1. dados das fases 101 a 150
+	var ruins := []
+	for n in range(101, 151):
+		var st: Dictionary = GameData.stage(n)
+		for id in st["enemies"]:
+			if not GameData.ENEMIES.has(id):
+				ruins.append("%d %s" % [n, id])
+	_check(GameData.stages.size() == 150 and ruins.is_empty(), "0.15: 150 fases, todas com inimigos que existem %s" % str(ruins))
+	for id in ["cavaleiro", "cavalo", "cavalo_natal", "coracao_fungico"]:
+		_check(ResourceLoader.exists("res://art/pers/%s/atlas.png" % id), "0.15: desenho de %s" % id)
+	# 2. save de quem terminou o Ato 2 abre a 101
+	GameData.reset_progress(false)
+	var est := {}
+	for i in range(1, 101):
+		est[str(i)] = 2
+	var fh := FileAccess.open(GameData.save_path, FileAccess.WRITE)
+	fh.store_string(JSON.stringify({"v": 5, "unlocked": 100, "act_done": true, "coins": 777, "stars": est, "mats": {}, "xp": 9900, "seen_story": {}, "buildings": {"horta": 3}}))
+	fh.close()
+	GameData.load_game()
+	_check(GameData.unlocked == 101 and not GameData.act_done and GameData.coins == 777 and GameData.bld("horta") == 3, "0.15: quem venceu a 100 começa a 101 com tudo guardado")
+	# 3. sem Cavaleiro até a 134; com ele, Escudo e Moeda saem
+	_ato3(134)
+	var b = await _luta(134)
+	_check(b.cav == null and b.board.grid[0][0].kind != 6, "0.15: na 134 ele ainda não luta")
+	_ato3(137)
+	b = await _luta(137)
+	var tipos := {}
+	for x in b.board.W:
+		for y in b.board.H:
+			tipos[int(b.board.grid[x][y].kind)] = true
+	_check(b.cav != null and tipos.has(6) and not tipos.has(1) and not tipos.has(4), "0.15: na 137 as peças são %s" % str(tipos.keys()))
+	b.block = 0.0
+	var v0: float = b.enemy.hp_cur
+	b.cav.peca(3.0, 0.2, false)
+	_check(b.block > 0.0 and float(b.enemy.hp_cur) < v0 and b.cav.meter >= 0.19, "0.15: a peça de aço dá dano, escudo e carga")
+	# 4. um círculo: golpe; dois: oração que protege por duas jogadas
+	b.cav.meter = 1.0
+	b.block = 0.0
+	v0 = b.enemy.hp_cur
+	await b.cav.toque()
+	_check(b.block > 0.0 and (float(b.enemy.hp_cur) < v0 or b.enemy.get("dead", false)) and b.cav.meter < 0.5, "0.15: golpe de um círculo")
+	await _espera(func(): return not b.board.locked and not b.enemy.get("dead", false), 10.0)
+	b.cav.meter = 2.0
+	await b.cav.toque()
+	_check(b.cav.bencao == 2 and b.cav.meter < 0.05, "0.15: oração vale duas jogadas")
+	b.block = 0.0
+	var h0 := GameData.hp
+	await b._enemy_attack()
+	_check(GameData.hp == h0, "0.15: abençoados não perdem saúde")
+	b.cav.passa_jogada()
+	b.cav.passa_jogada()
+	_check(b.cav.bencao == 0, "0.15: a bênção acaba")
+	# 5. dois inimigos ao mesmo tempo
+	_ato3(140)
+	b = await _luta(140)
+	_check(b.duo != null and b.duo.vivo(0) and b.duo.vivo(1), "0.15: a 140 tem dois inimigos de pé")
+	if b.duo:
+		var um: float = b.enemy.hp_cur
+		var a0: int = b.duo.alvo
+		b.duo.escolhe(1 - a0)
+		_check(b.duo.alvo == 1 - a0, "0.15: tocar no outro muda o alvo")
+		b._damage_enemy(50.0, true)
+		b.duo.usa(a0)
+		_check(float(b.enemy.hp_cur) == um, "0.15: o dano fica só no alvo")
+		b.duo.usa(1 - a0)
+		b._damage_enemy(9999999.0, true, true)
+		await _espera(func(): return b.duo.alvo == a0 and not b.board.locked, 12.0)
+		_check(not b.ended and not b.victory_pending and b.duo.vivo(a0), "0.15: um cai, a luta continua com o outro")
+		b._damage_enemy(9999999.0, true, true)
+		if not b.board.locked:
+			b.board.locked = true
+			b._depois_do_poder()
+		_check(await _espera(func(): return b.ended, 15.0), "0.15: os dois no chão, vitória")
+	# 6. mina: lanterna em dois terços e esporos
+	_ato3(143)
+	b = await _luta(143)
+	_check(await _espera(func(): return b.board.lanterna, 8.0) and b.board.cipo_left() > 0, "0.15: na 143 há lanterna e %d esporos" % b.board.cipo_left())
+	var e0: int = b.board.cipo_left()
+	b.board.cortou = false
+	h0 = GameData.hp
+	await b._fim_da_jogada()
+	_check(b.board.cipo_left() > e0 and GameData.hp < h0, "0.15: esporo que ninguém limpa cresce e envenena")
+	# 7. Coração Fúngico: regenera com esporos, não sem eles
+	_ato3(150)
+	b = await _luta(150)
+	b.enemy.hp_cur = float(b.enemy.hp) * 0.5
+	if b.board.cipo_left() == 0:
+		b.board.semeia(3)
+		await _wait(0.6)
+	v0 = b.enemy.hp_cur
+	b.hooks.on_turn_end()
+	_check(float(b.enemy.hp_cur) > v0, "0.15: com esporos o Coração se cura")
+	# 8. fase inteira de cada grupo joga sem travar
+	for n in [104, 112, 127, 133, 139, 141, 148, 150]:
+		_ato3(n)
+		b = await _luta(n)
+		for i in 4:
+			if b.ended:
+				break
+			var mv: Array = b.board.find_moves()
+			if mv.is_empty():
+				break
+			b.board.try_swap(mv[0][0], mv[0][1])
+			await _espera(func(): return b.board.busy or b.board.locked, 3.0)
+			await _espera(func(): return not (b.board.busy or b.board.locked) or b.ended, 25.0)
+		_check(not (b.board.busy or b.board.locked) or b.ended, "0.15: fase %d joga sem travar" % n)
+	# 9. combos do Despertar com três cargas
+	for c in [["fogo", "solar"], ["gelo", "mira"], ["raio", "corda"]]:
+		_ato3(120)
+		GameData.power = c[1]
+		b = await _luta(120)
+		b.enemy.hp = 999999.0
+		b.enemy.hp_cur = 999999.0
+		b.desp_t = 3
+		match c[0]:
+			"fogo": b.burn = 4
+			"gelo": b.frost = 3
+			"raio": b.raios = 4
+		b.meter = 1.0
+		b._on_skill()
+		_check(await _espera(func(): return GameData.seen_story.has("desp_%s_%s" % c) and not b.board.locked, 16.0), "0.15: Despertar com %s e %s libera o combo novo" % c)
+	# 10. Igreja: comprar, trocar arma e aparência
+	_ato3(140)
+	GameData.coins = 99999
+	for m in ["joia", "ferro", "couro"]:
+		GameData.mats[m] = 99
+	var dano0 := GameData.cav_pec_dano()
+	var esc0 := GameData.cav_pec_escudo()
+	_check(GameData.cav_up("galope") and GameData.cav_pec_dano() > dano0 and GameData.cav_pec_escudo() > esc0, "0.15: o cavalo melhora dano e escudo")
+	main.goto_igreja()
+	await _wait(1.4)
+	main.current._set_tab("cavalo")
+	await _wait(0.4)
+	_check(main.current.find_child("Aparencias", true, false) == null, "0.15: sem aparência ganha, sem seletor")
+	# 11. presente do dia: sete dias, cavalo de Natal só no teste e uma vez só
+	GameData.args["beta"] = "1"
+	GameData.daily_i = 0
+	for i in 7:
+		GameData.daily_last = ""
+		var r := GameData.daily_reward(GameData.daily_i)
+		_check(not r.is_empty() and r.has("skin_cavalo_natal") == (i == 6), "0.15: presente do dia %d: %s" % [i + 1, str(r)])
+		GameData.daily_take()
+	_check(GameData.skins.has("cavalo_natal") and GameData.cavalo_look() == "cavalo_natal", "0.15: no 7º dia, o Cavalo de Natal")
+	_check(not GameData.daily_reward(13).has("skin_cavalo_natal"), "0.15: na semana seguinte vem só o baú")
+	GameData.args.erase("beta")
+	GameData.load_game()
+	_check(GameData.cavalo_look() == "cavalo_natal", "0.15: o cavalo ganho continua fora do teste")
+	GameData.skins = {}
+	_check(not GameData.daily_reward(6).has("skin_cavalo_natal"), "0.15: fora do teste não aparece")
+	GameData.skins = {"cavalo_natal": 1}
+	main.current._refresh()
+	await _wait(0.3)
+	_check(main.current.find_child("Aparencias", true, false) != null, "0.15: o seletor aparece na Igreja")
+	# 12. cenas antes da 101, da 104 e da 150 existem
+	for k in ["festa", "cinzas", "tesouro"]:
+		_check(Cinema.tem(k), "0.15: cena %s" % k)
 	main._state_010(41)
 	main.goto_map({})
 	await _wait_screen(MapScreen)

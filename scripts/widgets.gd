@@ -247,6 +247,7 @@ class SkillButton extends Control:
 		var r := minf(size.x, size.y) * 0.42
 		var rdy := ready_to_fire() and enabled
 		var lobo := modo == "lobo"
+		var cav := modo == "cavaleiro"
 		var sc := 1.0 - press * 0.08 + (0.05 * sin(t * 6.0) if rdy else 0.0)
 		r *= sc
 		if rdy:
@@ -269,26 +270,33 @@ class SkillButton extends Control:
 		# progresso radial
 		var prog := clampf(shown, 0.0, 1.0)
 		if prog > 0.003:
-			draw_arc(c, r - 2, -PI / 2.0, -PI / 2.0 + TAU * prog, 72, Color("f2c94c") if rdy else (Color("d9955a") if lobo else Color("b98af7")), 11.0, true)
+			draw_arc(c, r - 2, -PI / 2.0, -PI / 2.0 + TAU * prog, 72, Color("f2c94c") if rdy else (Color("d9955a") if lobo else Color("c4d2ea") if cav else Color("b98af7")), 11.0, true)
 		# reserva: a sobra das Penas fica guardada para a próxima carga (anel interno)
 		var res := clampf(shown - 1.0, 0.0, 1.0)
 		if res > 0.003:
-			draw_arc(c, r + 6, -PI / 2.0, -PI / 2.0 + TAU * res, 72, Color("c9a6ff"), 5.0, true)
+			draw_arc(c, r + 6, -PI / 2.0, -PI / 2.0 + TAU * res, 72, Color("ffd98a") if cav else Color("c9a6ff"), 9.0 if cav else 5.0, true)
 		# marcas de 25%
 		for i in 4:
 			var d := Vector2.from_angle(-PI / 2.0 + TAU * i / 4.0)
 			draw_line(c + d * (r - 8), c + d * (r + 4), Color(0, 0, 0, 0.5), 2.0, true)
-		var inner := (Color("b0703a") if rdy else Color("4a3020")) if lobo else (Color("7c52c9") if rdy else Color("34264f"))
+		var inner := (Color("b0703a") if rdy else Color("4a3020")) if lobo else (Color("6d7f9e") if rdy else Color("333c4e")) if cav else (Color("7c52c9") if rdy else Color("34264f"))
 		draw_circle(c, r - 9, inner.darkened(0.25))
 		draw_circle(c + Vector2(0, -2), r - 12, inner)
 		draw_circle(c + Vector2(-r * 0.25, -r * 0.3), r * 0.25, Color(1, 1, 1, 0.12))
 		if lobo:
 			Art.draw(self, "ui_pata", c, r * 1.35, Color.WHITE if rdy else Color(0.8, 0.72, 0.62, 0.9))
+		elif cav:
+			# um círculo: a arma; dois: a oração
+			Art.draw(self, "ui_oracao" if meter >= 2.0 * CHEIO else str(GameData.CAV_ARMAS[GameData.cav_arma]["icon"]), c, r * 1.7, Color.WHITE if rdy else Color(0.74, 0.76, 0.82, 0.9))
+			for i in 2:
+				var q := c + Vector2.from_angle(-PI / 2.0 + (i - 0.5) * 0.52) * (r + 14)
+				draw_circle(q, 9.0, Color("2a1c0c"))
+				draw_circle(q, 6.5, (Color("eaf1ff") if i == 0 else Color("ffd45a")) if meter >= (i + 1) * CHEIO else Color(0.25, 0.24, 0.3))
 		else:
 			Art.draw(self, "ui_solar" if power == "solar" else "ui_corda" if power == "corda" else "eq_" + (str(GameData.gear_on["arco"]) if str(GameData.gear_on["arco"]) != "" else "arco"), c, r * 1.75, Color.WHITE if rdy else Color(0.72, 0.68, 0.82, 0.9))
 		# selo de estado
-		var txt := (tr("MORDER!") if lobo else tr("PRONTO!")) if rdy else "%d%%" % mini(99, int(floor(prog * 100)))
-		if rdy and res > 0.003:
+		var txt := (tr("MORDER!") if lobo else (tr("ORAÇÃO!") if meter >= 2.0 * CHEIO else tr("GOLPE!")) if cav else tr("PRONTO!")) if rdy else "%d%%" % mini(99, int(floor(prog * 100)))
+		if rdy and res > 0.003 and not cav:
 			txt += " +%d%%" % int(round(res * 100))
 		var fsz := 27 if rdy else 26
 		var w := font.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
@@ -413,6 +421,10 @@ class Portrait extends Control:
 		"eco_sombra": [-6.0, -176.0, 170.0], "teodor": [-10.0, -172.0, 180.0], "bram": [-8.0, -168.0, 170.0], "urso_branco": [-29.0, -76.0, 202.0],
 		"guarda_geada": [-10.0, -172.0, 170.0], "guardiao_gelo": [-10.0, -178.0, 200.0], "eco_cardo": [-10.0, -178.0, 170.0],
 		"eco_grumo": [-10.0, -178.0, 190.0], "eco_teodor": [-10.0, -172.0, 180.0], "corvo_espectro": [2.0, -126.0, 185.0],
+		"cavaleiro": [-8.0, -168.0, 190.0], "cavalo": [-40.0, -170.0, 190.0], "cavalo_natal": [-40.0, -180.0, 200.0], "coracao_fungico": [0.0, -190.0, 230.0], "goblin_pai": [-10.0, -178.0, 200.0],
+		"goblin_xama": [-10.0, -116.0, 150.0], "goblin_guerreiro": [-10.0, -116.0, 150.0], "batedor_mina": [-8.0, -156.0, 150.0], "batedor_fungo": [-8.0, -156.0, 150.0],
+		"arqueiro_mina": [-10.0, -156.0, 150.0], "arqueiro_fungo": [-10.0, -156.0, 150.0], "armadilheiro_mina": [-8.0, -158.0, 160.0],
+		"brutamontes_mina": [-12.0, -158.0, 200.0], "brutamontes_fungo": [-12.0, -158.0, 200.0], "auroque_brasa": [-36.0, -76.0, 190.0],
 		"urso_espectro": [-29.0, -76.0, 202.0], "vigia_espectro": [-10.0, -172.0, 180.0],
 	}
 	var look := "alvo"

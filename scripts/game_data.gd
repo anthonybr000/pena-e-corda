@@ -5,9 +5,10 @@ const UiKit = preload("res://scripts/ui_kit.gd")
 
 signal data_changed
 
-const KIND_COLORS := [Color("e5484d"), Color("3b8cf2"), Color("43c159"), Color("a56ef0"), Color("f2c037"), Color("cf8a45")]
-const KIND_NAMES := ["Flecha", "Escudo", "Erva", "Pena", "Moeda", "Pata"]
+const KIND_COLORS := [Color("e5484d"), Color("3b8cf2"), Color("43c159"), Color("a56ef0"), Color("f2c037"), Color("cf8a45"), Color("a9b5c9")]
+const KIND_NAMES := ["Flecha", "Escudo", "Erva", "Pena", "Moeda", "Pata", "Cavaleiro"]
 const PATA := 5
+const CAVALEIRO := 6         # peça cinza: ataca, dá escudo e carrega o Cavaleiro
 const COLLECT := 9
 
 # cat: "raw" (cai de inimigos/fases), "craft" (feito na Oficina), "booster" (consumível de começo de fase)
@@ -31,6 +32,8 @@ const MATERIALS := {
 	"cristal": {"name": "Cristal do Eco", "color": Color("7fe0ff"), "cat": "raw"},
 	"gelo_eterno": {"name": "Gelo Eterno", "color": Color("bfe8ff"), "cat": "raw"},
 	"pena_aguia": {"name": "Pena de Águia", "color": Color("c8a070"), "cat": "raw"},
+	# Ato 3
+	"joia": {"name": "Joia da Capela", "color": Color("ff6a86"), "cat": "raw"},
 	"corda": {"name": "Corda Trançada", "color": Color("c8a064"), "cat": "craft"},
 	"corda_ref": {"name": "Corda Reforçada", "color": Color("a8794a"), "cat": "craft"},
 	"couro_cur": {"name": "Couro Curtido", "color": Color("7a4526"), "cat": "craft"},
@@ -41,7 +44,7 @@ const MATERIALS := {
 	"b_capa": {"name": "Capa de Lã", "color": Color("8fc0ff"), "cat": "booster", "desc": "Começa a fase com 30 de escudo."},
 	"b_isca": {"name": "Isca de Fumaça", "color": Color("b9b2c8"), "cat": "booster", "desc": "O 1º inimigo ataca 2 turnos mais tarde."},
 }
-const MATERIAL_ORDER := ["palha", "pelagem", "penas", "couro", "bolota", "presa", "la", "ferro", "mel", "erva_lua", "concha", "chifre", "seda", "fungo", "brasa", "cristal", "gelo_eterno", "pena_aguia"]
+const MATERIAL_ORDER := ["palha", "pelagem", "penas", "couro", "bolota", "presa", "la", "ferro", "mel", "erva_lua", "concha", "chifre", "seda", "fungo", "brasa", "cristal", "gelo_eterno", "pena_aguia", "joia"]
 ## Essência de cada elemento da árvore de habilidades.
 const ESSENCIA := {"fogo": "brasa", "gelo": "gelo_eterno", "raio": "cristal"}
 const CRAFT_ORDER := ["corda", "corda_ref", "couro_cur", "manta", "corda_arq"]
@@ -131,6 +134,21 @@ const ENEMIES := {
 	"urso_espectro": {"name": "Urso Espectral", "hp": 620, "atk": 42, "every": 4, "drop": "gelo_eterno", "drop_n": 3, "look": "urso_espectro", "ability": "hiberna", "fraco": "fogo", "resiste": "gelo", "extra": {"presa": 5}, "tipo": "magico", "espectro": true},
 	"vigia_espectro": {"name": "Vigia Espectral", "hp": 880, "atk": 40, "every": 4, "drop": "gelo_eterno", "drop_n": 4, "look": "vigia_espectro", "ability": "couraca", "couraca": 5, "fraco": "fogo", "resiste": "gelo", "extra": {"ferro": 6}, "tipo": "magico", "espectro": true},
 	"sombra_final": {"name": "A Sombra", "hp": 1600, "atk": 41, "every": 3, "drop": "gelo_eterno", "drop_n": 8, "look": "sombra_alada", "boss": true, "ability": "final", "tipo": "magico", "espectro": true},
+	# Ato 3 (0.15): o rastro do dragão, os goblins do velho rei, os ladrões da mina e o Coração Fúngico
+	"auroque_brasa": {"name": "Auroque em Brasa", "hp": 830, "atk": 40, "every": 3, "drop": "chifre", "drop_n": 10, "look": "auroque_brasa", "boss": true, "ability": "estouro", "fraco": "gelo", "resiste": "fogo", "extra": {"brasa": 3, "couro": 6}},
+	"goblin_guerreiro": {"name": "Goblin de Escudo", "hp": 290, "atk": 33, "every": 3, "drop": "ferro", "drop_n": 4, "look": "goblin_guerreiro", "ability": "guarda", "fraco": "raio", "resiste": "fogo", "extra": {"couro": 3}},
+	"goblin_xama": {"name": "Goblin Xamã", "hp": 255, "atk": 30, "every": 3, "drop": "couro", "drop_n": 4, "look": "goblin_xama", "ability": "mandinga", "fraco": "gelo", "resiste": "raio", "extra": {"cristal": 1}, "tipo": "magico"},
+	"goblin_cavador": {"name": "Goblin Cavador", "hp": 275, "atk": 31, "every": 3, "drop": "couro", "drop_n": 4, "look": "goblin", "ability": "desliza", "fraco": "fogo", "extra": {"ferro": 3}},
+	"xama_mor": {"name": "Xamã do Fogo Verde", "hp": 860, "atk": 39, "every": 3, "drop": "cristal", "drop_n": 4, "look": "goblin_xama", "boss": true, "ability": "mandinga", "fraco": "gelo", "resiste": "raio", "extra": {"couro": 8, "ferro": 6}, "tipo": "magico"},
+	"goblin_pai": {"name": "Grumaço, o Velho Rei", "hp": 1080, "atk": 41, "every": 3, "drop": "ferro", "drop_n": 14, "look": "goblin_pai", "boss": true, "ability": "martelo", "fraco": "raio", "resiste": "gelo", "extra": {"couro": 10}},
+	"batedor_mina": {"name": "Ladrão da Mina", "hp": 285, "atk": 32, "every": 3, "drop": "joia", "drop_n": 2, "look": "batedor_mina", "ability": "rouba", "fraco": "fogo", "extra": {"ferro": 2}},
+	"arqueiro_mina": {"name": "Besteiro da Mina", "hp": 270, "atk": 34, "every": 3, "drop": "joia", "drop_n": 2, "look": "arqueiro_mina", "ability": "perfura", "fraco": "raio", "extra": {"ferro": 2}},
+	"armadilheiro_mina": {"name": "Armador da Mina", "hp": 300, "atk": 31, "every": 3, "drop": "joia", "drop_n": 2, "look": "armadilheiro_mina", "ability": "rede", "fraco": "fogo", "extra": {"couro": 3}},
+	"brutamontes_mina": {"name": "Capataz", "hp": 420, "atk": 42, "every": 4, "drop": "joia", "drop_n": 3, "look": "brutamontes_mina", "ability": "guarda", "fraco": "raio", "extra": {"ferro": 5}},
+	"batedor_fungo": {"name": "Ladrão Contaminado", "hp": 290, "atk": 32, "every": 3, "drop": "joia", "drop_n": 2, "look": "batedor_fungo", "ability": "contagio", "fraco": "fogo", "resiste": "gelo", "extra": {"fungo": 3}, "tipo": "magico"},
+	"arqueiro_fungo": {"name": "Besteiro Contaminado", "hp": 285, "atk": 34, "every": 3, "drop": "joia", "drop_n": 2, "look": "arqueiro_fungo", "ability": "veneno", "fraco": "fogo", "resiste": "gelo", "extra": {"fungo": 3}, "tipo": "magico"},
+	"brutamontes_fungo": {"name": "Capataz Contaminado", "hp": 440, "atk": 41, "every": 4, "drop": "joia", "drop_n": 3, "look": "brutamontes_fungo", "ability": "contagio", "fraco": "fogo", "resiste": "gelo", "extra": {"fungo": 5}, "tipo": "magico"},
+	"coracao_fungico": {"name": "Coração Fúngico", "hp": 1250, "atk": 43, "every": 3, "drop": "joia", "drop_n": 14, "look": "coracao_fungico", "boss": true, "ability": "fungico", "fraco": "fogo", "resiste": "gelo", "extra": {"fungo": 12, "cristal": 4}, "tipo": "magico"},
 }
 
 # Textos curtos das habilidades (painel da fase e vila).
@@ -174,6 +192,11 @@ const ABILITY_INFO := {
 	"espectral": {"name": "Espectral", "desc": "Feito de geada: Flechas comuns causam metade. A Flecha Solar acerta em cheio."},
 	"nevasca": {"name": "Nevasca", "desc": "Cada ataque congela algumas peças."},
 	"final": {"name": "???", "desc": "Ninguém sabe o que ela é."},
+	# 0.15
+	"mandinga": {"name": "Fumaça verde", "desc": "Cada ataque esconde 3 peças na fumaça e recupera 6% da saúde dele."},
+	"martelo": {"name": "Martelada", "desc": "Um ataque sim, outro não, a martelada causa 60% a mais e quebra o escudo que sobrar. Com metade da saúde, também derruba 2 pedras."},
+	"contagio": {"name": "Contágio", "desc": "Cada ataque espalha 2 esporos no tabuleiro. Junte peças ao lado para limpar."},
+	"fungico": {"name": "Coração Fúngico", "desc": "Cada ataque envenena e espalha esporos. Enquanto houver esporos no tabuleiro, ele se regenera. Com metade da saúde, tentáculos saem do chão e agarram peças."},
 }
 
 ## Elementos da árvore de habilidades (fraqueza = +25%, resistência = -25%).
@@ -181,7 +204,7 @@ const ELEMENT_NAMES := {"fogo": "Fogo", "gelo": "Gelo", "raio": "Raio"}
 const TIPO_NAMES := {"fisico": "Físico", "magico": "Mágico"}
 
 # Curva "serrote": por bloco de 10 fases, 7 fáceis, 2 médias e 1 difícil (a única com jogadas máximas).
-const MEDIUM_STAGES := [6, 9, 15, 18, 25, 28, 33, 39, 44, 48, 54, 58, 63, 67, 73, 78, 83, 88, 93, 98]
+const MEDIUM_STAGES := [6, 9, 15, 18, 25, 28, 33, 39, 44, 48, 54, 58, 63, 67, 73, 78, 83, 88, 93, 98, 105, 109, 118, 125, 128, 133, 138, 143, 148]
 const MEDIUM_HP := 1.18
 
 # itens garantidos da fase, além do que os inimigos soltam (100%, com qualquer número de estrelas)
@@ -197,15 +220,24 @@ const STAGE_BONUS := {
 	66: {"brasa": 2}, 67: {"ferro": 5, "fungo": 3}, 68: {"brasa": 1, "presa": 4}, 69: {"gelo_eterno": 2},
 	71: {"presa": 3}, 73: {"ferro": 5, "presa": 3}, 74: {"gelo_eterno": 2}, 76: {"ferro": 5}, 77: {"presa": 5}, 78: {"ferro": 5}, 79: {"ferro": 5}, 80: {"presa": 5},
 	81: {"ferro": 5}, 84: {"gelo_eterno": 2}, 88: {"ferro": 5}, 89: {"pena_aguia": 2}, 94: {"brasa": 2}, 96: {"gelo_eterno": 3},
+	# Ato 3: ferro e presa para as últimas aulas de Alcor, e as joias que os ladrões deixaram cair
+	101: {"ferro": 6, "presa": 5}, 103: {"presa": 5, "ferro": 5}, 104: {"brasa": 2}, 106: {"ferro": 6}, 107: {"presa": 6}, 108: {"ferro": 6}, 109: {"brasa": 2},
+	112: {"presa": 5}, 115: {"cristal": 2}, 117: {"presa": 6}, 119: {"cristal": 2}, 122: {"presa": 6}, 124: {"cristal": 2}, 127: {"presa": 6}, 131: {"ferro": 8}, 132: {"presa": 6}, 133: {"ferro": 8},
+	135: {"joia": 4, "ferro": 6}, 137: {"joia": 2}, 139: {"joia": 2}, 142: {"joia": 2}, 145: {"joia": 3}, 148: {"joia": 3},
 }
 
 # Regiões do mapa: última fase de cada uma.
-const REGION_END := [9, 15, 20, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100]
+const REGION_END := [9, 15, 20, 30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 95, 100, 103, 110, 114, 122, 130, 135, 140, 146, 150]
 ## Fase liberada a partir da qual cada coisa do Ato 2 existe.
 const ARVORE_AT := 66        # parede de Teodor vencida (65): árvore de habilidades
 const SOLAR_AT := 71         # amuleto (Teodor vencido na 70): Flecha Solar
 const PONTO_99 := 100        # ponto extra da árvore quando a 99 é vencida
 const ALCOR_AT := 36          # fase liberada que abre a cidade
+## Ato 3
+const BAIRRO_AT := 105        # a Vila queimou (104): construções, loja e missões passam para Alcor
+const CAV_AT := 135           # o Cavaleiro luta da 135 em diante; saem Moeda e Escudo, entra a peça cinza
+const IGREJA_AT := 136        # a igreja aparece no mapa
+const DUO_AT := 140           # primeira luta contra dois ao mesmo tempo
 
 # [inimigos, tamanho do tabuleiro, nº de tipos, gelo, bolotas, jogadas máximas (0 = sem limite), nome,
 #  (opcional) mecânicas do lugar: tochas = quantas, cipos = quantos no começo]
@@ -326,24 +358,83 @@ const STAGE_TABLE := [
 	[["vigia_espectro"], 8, 5, 6, 0, 0, "O Vigia do Gelo", {"tochas": 4}],
 	[["eco_cardo", "eco_grumo", "eco_teodor"], 8, 5, 0, 0, 0, "O Trono de Gelo", {"nevasca": 1}],
 	[["sombra_final"], 8, 5, 0, 0, 0, "A Sombra"],
+	# Ato 3: a estrada de casa
+	[["lebre", "gaviao"], 8, 5, 0, 3, 0, "Depois da Festa"],
+	[["cervo", "lebre", "lebre"], 8, 5, 0, 0, 0, "Bichos em Fuga"],
+	[["lince", "gaviao"], 8, 5, 0, 0, 0, "Céu Vermelho", {"pedras": 4}],
+	# Pedravale em chamas e o rastro do dragão
+	[["abutre", "abutre"], 8, 5, 0, 0, 0, "Pedravale em Chamas", {"tochas": 4}],
+	[["urso_caverna"], 8, 5, 0, 0, 0, "Cinzas"],
+	[["cabra", "gaviao"], 8, 5, 0, 4, 0, "Rastro Queimado"],
+	[["auroque"], 8, 5, 0, 0, 0, "Pasto Vazio", {"pedras": 5}],
+	[["abutre", "lince"], 8, 5, 0, 0, 0, "Marcas de Garra", {"tochas": 3}],
+	[["cervo", "auroque"], 8, 5, 0, 0, 0, "Vento de Brasa", {"vento": 1}],
+	[["auroque_brasa"], 8, 5, 0, 0, 40, "Auroque em Brasa", {"tochas": 3}],
+	# Colinas goblins: a menina
+	[["goblin_cavador", "goblin_cavador"], 8, 5, 0, 0, 0, "A Menina na Estrada"],
+	[["mastim", "goblin_guerreiro"], 8, 5, 0, 3, 0, "Pegadas Pequenas"],
+	[["goblin_xama", "goblin_cavador"], 8, 5, 0, 0, 0, "Fumaça Verde", {"pedras": 4}],
+	[["goblin_guerreiro", "goblin_guerreiro"], 8, 5, 0, 0, 0, "Sentinelas da Toca"],
+	# Caverna goblin
+	[["morcego", "goblin_cavador"], 8, 5, 0, 0, 0, "Boca da Toca", {"tochas": 3}],
+	[["goblin_guerreiro", "goblin_xama"], 8, 5, 0, 0, 0, "Túnel Baixo", {"pedras": 5}],
+	[["goblin_cavador", "goblin_cavador", "goblin_cavador"], 8, 5, 0, 0, 0, "Turno de Escavação", {"pedras": 6}],
+	[["goblin_xama", "goblin_guerreiro"], 8, 5, 0, 0, 0, "Olhos no Escuro", {"escuro": 1, "tochas": 3}],
+	[["escorpiao", "goblin_xama"], 8, 5, 0, 4, 0, "Despensa Goblin"],
+	[["xama_mor"], 8, 5, 0, 0, 40, "O Fogo Verde", {"tochas": 4}],
+	[["goblin_guerreiro", "goblin_cavador"], 8, 5, 0, 0, 0, "Ponte de Ossos", {"pedras": 5}],
+	[["morcego", "goblin_xama"], 8, 5, 0, 0, 0, "Poço Fundo", {"escuro": 1}],
+	# Salão do velho rei
+	[["goblin_guerreiro", "goblin_guerreiro"], 8, 5, 0, 0, 0, "Portão de Ferro", {"tochas": 4}],
+	[["goblin_xama", "goblin_xama"], 8, 5, 0, 3, 0, "Caldeirões"],
+	[["goblin_guerreiro", "goblin_xama", "goblin_cavador"], 8, 5, 0, 0, 0, "Vozes nas Celas"],
+	[["goblin_cavador", "goblin_guerreiro"], 8, 5, 0, 0, 0, "Pedreira", {"pedras": 7}],
+	[["mastim", "mastim", "goblin_xama"], 8, 5, 0, 0, 0, "Canil do Rei"],
+	[["goblin_guerreiro", "goblin_guerreiro", "goblin_xama"], 8, 5, 0, 0, 0, "Guarda Real", {"tochas": 3}],
+	[["goblin_xama", "goblin_guerreiro"], 8, 5, 0, 0, 0, "Antes do Trono", {"escuro": 1, "tochas": 4}],
+	[["goblin_pai"], 8, 5, 0, 0, 44, "O Velho Rei", {"tochas": 3}],
+	# Estrada da capela
+	[["lebre", "cervo"], 8, 5, 0, 4, 0, "Estrada Aberta"],
+	[["gaviao", "lince"], 8, 5, 0, 0, 0, "Rumo a Solstício", {"vento": 1}],
+	[["urso_caverna", "cabra"], 8, 5, 0, 0, 0, "Marcas de Fogo", {"pedras": 4}],
+	[["batedor_mina", "batedor_mina"], 8, 5, 0, 0, 0, "Botas na Lama"],
+	[["batedor_mina", "arqueiro_mina"], 8, 5, 0, 0, 0, "A Capela Ferida"],
+	# O rastro dos cavalos
+	[["armadilheiro_mina", "batedor_mina"], 8, 5, 0, 3, 0, "Rastro dos Cavalos"],
+	[["arqueiro_mina", "arqueiro_mina"], 8, 5, 0, 0, 0, "Emboscada na Mata"],
+	[["brutamontes_mina", "batedor_mina"], 8, 5, 0, 0, 0, "Acampamento Frio", {"tochas": 3}],
+	[["armadilheiro_mina", "arqueiro_mina"], 8, 5, 0, 0, 0, "Trilha da Pedreira", {"pedras": 5}],
+	[["brutamontes_mina", "arqueiro_mina"], 8, 5, 0, 0, 42, "Dois Contra Dois", {"duo": 1}],
+	# A mina velha: o cavalo ilumina dois terços do tabuleiro
+	[["batedor_mina", "armadilheiro_mina"], 8, 5, 0, 0, 0, "Entrada da Mina", {"escuro": 3}],
+	[["brutamontes_mina"], 8, 5, 0, 0, 0, "Trilhos Velhos", {"escuro": 3, "pedras": 4}],
+	[["arqueiro_mina", "batedor_mina"], 8, 5, 0, 0, 0, "Primeiros Esporos", {"escuro": 3, "esporos": 4}],
+	[["batedor_mina", "armadilheiro_mina"], 8, 5, 0, 0, 0, "Vagonetes", {"escuro": 3, "duo": 1}],
+	[["brutamontes_mina", "arqueiro_mina"], 8, 5, 0, 0, 0, "Escoras Podres", {"escuro": 3, "esporos": 5}],
+	[["batedor_fungo", "batedor_fungo"], 8, 5, 0, 0, 0, "Tosse no Escuro", {"escuro": 3, "esporos": 6}],
+	# O fundo da mina
+	[["batedor_fungo", "arqueiro_fungo"], 8, 5, 0, 0, 0, "Jardim Roxo", {"escuro": 3, "esporos": 6, "duo": 1}],
+	[["brutamontes_fungo"], 8, 5, 0, 0, 0, "O Capataz", {"escuro": 3, "esporos": 8}],
+	[["brutamontes_fungo", "arqueiro_fungo"], 8, 5, 0, 0, 0, "Antes do Tesouro", {"escuro": 3, "esporos": 8, "duo": 1}],
+	[["coracao_fungico"], 8, 5, 0, 0, 50, "Coração Fúngico", {"esporos": 6}],
 ]
 
 # tiers: material pedido a cada faixa de 3 níveis. Os itens feitos na Oficina (cat "craft")
 # reaproveitam materiais antigos: palha → corda → corda reforçada → corda de arqueiro.
 const UPGRADES := [
-	{"id": "arco", "name": "Arco de Teixo", "desc": "Cada Flecha causa +15% de dano.", "icon": 0, "max": 15, "base": 30, "tiers": ["palha", "corda", "corda_ref", "corda_arq"]},
-	{"id": "escudo", "name": "Escudo de Couro", "desc": "Cada Escudo bloqueia +20%.", "icon": 1, "max": 15, "base": 28, "tiers": ["palha", "pelagem", "couro_cur", "presa"]},
-	{"id": "ervas", "name": "Bolsa de Ervas", "desc": "Cada Erva cura +20%.", "icon": 2, "max": 15, "base": 26, "tiers": ["palha", "pelagem", "bolota", "manta"]},
-	{"id": "vigor", "name": "Gibão de Vigia", "desc": "+12 de saúde máxima.", "icon": 5, "max": 15, "base": 45, "tiers": ["pelagem", "couro", "manta", "presa"]},
-	{"id": "aljava", "name": "Aljava Encantada", "desc": "Disparo Certeiro: carga +6% e dano +12%.", "icon": 3, "max": 15, "base": 40, "tiers": ["palha", "penas", "couro_cur", "corda_arq"]},
-	{"id": "pontas", "name": "Pontas Afiadas", "desc": "Peças de especiais e combos valem +12%.", "icon": 6, "max": 15, "base": 50, "tiers": ["pelagem", "bolota", "penas", "presa"]},
+	{"id": "arco", "name": "Arco de Teixo", "desc": "Cada Flecha causa +15% de dano.", "icon": 0, "max": 20, "base": 30, "tiers": ["palha", "corda", "corda_ref", "corda_arq"]},
+	{"id": "escudo", "name": "Escudo de Couro", "desc": "Cada Escudo bloqueia +20%.", "icon": 1, "max": 20, "base": 28, "tiers": ["palha", "pelagem", "couro_cur", "presa"]},
+	{"id": "ervas", "name": "Bolsa de Ervas", "desc": "Cada Erva cura +20%.", "icon": 2, "max": 20, "base": 26, "tiers": ["palha", "pelagem", "bolota", "manta"]},
+	{"id": "vigor", "name": "Gibão de Vigia", "desc": "+12 de saúde máxima.", "icon": 5, "max": 20, "base": 45, "tiers": ["pelagem", "couro", "manta", "presa"]},
+	{"id": "aljava", "name": "Aljava Encantada", "desc": "Disparo Certeiro: carga +6% e dano +12%.", "icon": 3, "max": 20, "base": 40, "tiers": ["palha", "penas", "couro_cur", "corda_arq"]},
+	{"id": "pontas", "name": "Pontas Afiadas", "desc": "Peças de especiais e combos valem +12%.", "icon": 6, "max": 20, "base": 50, "tiers": ["pelagem", "bolota", "penas", "presa"]},
 ]
 
 # A Vila ensina cada peça até o nível 5; os treinadores de Alcor levam até o 10.
 const VILA_MAX := 5
 const VILA_TETO := 7        # 0.12: Pedravale ensina até o 7 (com ferro), Alcor segue depois
 ## Quanto cada lugar ensina, pela fase liberada (a espera entre a Vila e Alcor ficou curta).
-const UPG_CAPS := [[1, 5], [21, 6], [28, 7], [36, 10], [56, 12], [71, 15]]
+const UPG_CAPS := [[1, 5], [21, 6], [28, 7], [36, 10], [56, 12], [71, 15], [101, 16], [106, 17], [112, 18], [121, 19], [131, 20]]
 # Nível de Arch: 100 de experiência por nível. A Vila forma até o 30; Alcor, até o 50.
 const XP_LEVEL := 100
 const XP_WIN := 100          # primeira vitória na fase
@@ -351,6 +442,7 @@ const XP_AGAIN := 25         # fase repetida
 const LEVEL_CAP_VILA := 30
 const LEVEL_CAP := 50
 const LEVEL_CAP_ATO2 := 100   # a parede de Teodor abre a árvore e o teto vai a 100
+const LEVEL_CAP_ATO3 := 150
 
 # Forja de Brígida (Alcor): arcos e capas. Só um de cada fica em uso.
 const GEAR := [
@@ -407,6 +499,29 @@ const AWAKE := [
 	{"id": "despertar", "at": 100, "name": "Despertar", "icon": "ui_despertar", "desc": "A barra dourada enche conforme Arch perde saúde. Cheia, toque nela: por 3 jogadas, ele causa o dobro de dano e leva o dobro de dano."},
 	{"id": "", "at": 200}, {"id": "", "at": 300}, {"id": "", "at": 400}, {"id": "", "at": 500},
 ]
+# ---------- o Cavaleiro (Ato 3) ----------
+
+## Duas maneiras de lutar, trocadas na janela da fase ou na Igreja. pec = peça cinza (parte da Flecha e do Escudo);
+## p1 = poder de 1 círculo (parte do Disparo Certeiro e da saúde máxima em escudo).
+const CAV_ARMAS := {
+	"maca": {"name": "Maça e escudo", "icon": "eq_maca", "desc": "Mais escudo. O golpe de 1 círculo quebra guardas e couraças.", "pec_dano": 0.42, "pec_escudo": 0.70, "p1_dano": 0.55, "p1_escudo": 0.10},
+	"espada": {"name": "Espada de duas mãos", "icon": "eq_espadao", "desc": "Mais dano. O golpe de 1 círculo acerta também o segundo inimigo.", "pec_dano": 0.68, "pec_escudo": 0.42, "p1_dano": 0.90, "p1_escudo": 0.055},
+}
+const CAV_MAX := 10
+const CAV_PECAS := [
+	{"id": "maca", "name": "Maça do Sol", "icon": "eq_maca", "desc": "+7% de dano com a maça."},
+	{"id": "espadao", "name": "Espadão da Vigília", "icon": "eq_espadao", "desc": "+7% de dano com a espada."},
+	{"id": "torre", "name": "Escudo de Torre", "icon": "eq_torre", "desc": "+7% em todo escudo que o Cavaleiro dá."},
+	{"id": "armadura", "name": "Armadura do Clero", "icon": "eq_armadura", "desc": "+10 de saúde máxima para o grupo nas lutas com ele."},
+]
+## Aprimoramentos do cavalo: só efeitos passivos. Os trancados chegam com a história.
+const CAVALO := [
+	{"id": "galope", "name": "Galope Abençoado", "icon": "eq_galope", "max": 5, "desc": "O dano e o escudo do Cavaleiro aumentam."},
+	{"id": "", "at": 200, "icon": "eq_ferradura"}, {"id": "", "at": 250, "icon": "eq_ferradura"},
+]
+const BENCAO_JOGADAS := 2      # oração: jogadas sem sofrer dano
+const BENCAO_DANO := 1.10
+
 const DESP_JOGADAS := 3
 const DESP_MULT := 2.0
 const DESP_PERDA := 0.7      # saúde perdida na luta (parte da máxima) que enche a barra
@@ -443,6 +558,26 @@ const REACOES := {
 		"mira": {"name": "Trovão", "desc": "Um raio enorme cai com toda a carga."},
 		"corda": {"name": "Corda Elétrica", "desc": "A carga volta pela corda e recarrega o arco."},
 		"solar": {"name": "Tempestade", "desc": "Raios caem no tabuleiro e criam Perfurantes."},
+	},
+}
+## Com o Despertar ativo e DESP_CARGAS ou mais cargas do elemento, a reação vira outro golpe (desperto.gd):
+## dano x1,5 e mais 10% por carga acima de 3. Três elementos fortes no mesmo tiro: Convergência.
+const DESP_CARGAS := 3
+const DESPERTOS := {
+	"fogo": {
+		"mira": {"name": "Fênix", "desc": "Uma ave de fogo atravessa o inimigo e cura Arch."},
+		"corda": {"name": "Ciclone de Fogo", "desc": "O laço vira um redemoinho e queima por 4 jogadas."},
+		"solar": {"name": "Supernova", "desc": "O sol explode do tamanho da tela e deixa 2 brasas acesas."},
+	},
+	"gelo": {
+		"mira": {"name": "Zero Absoluto", "desc": "Tudo congela: o inimigo perde 2 turnos."},
+		"corda": {"name": "Cárcere Glacial", "desc": "O inimigo perde 2 turnos e recebe 15% a mais por 2 jogadas."},
+		"solar": {"name": "Aurora", "desc": "Um escudo enorme cobre Arch e limpa o veneno."},
+	},
+	"raio": {
+		"mira": {"name": "Ira do Céu", "desc": "Raios em sequência, cada um mais forte."},
+		"corda": {"name": "Rede Elétrica", "desc": "A carga volta inteira e recarrega 60% do arco."},
+		"solar": {"name": "Juízo do Sol", "desc": "Colunas de luz criam 4 Perfurantes no tabuleiro."},
 	},
 }
 const TREE_RESPEC_SECS := 3600
@@ -511,6 +646,10 @@ var tree := {}                # árvore de habilidades: elemento -> grau (0..4)
 var tree_lock := 0            # hora (unix) em que os pontos voltam depois de refazer a árvore
 var awake := {}               # árvore do Despertar: id -> 1
 var postura := "ofensiva"     # Lobo da Serra: ofensiva, defensiva ou elemental
+var cav := {}                  # peças do Cavaleiro e do cavalo: id -> nível (1 = como veio)
+var skins := {}                # aparências ganhas: "cavalo_natal" -> 1
+var skin_cavalo := ""          # "" = a de sempre, ou "natal"
+var cav_arma := "maca"         # "maca" ou "espada"
 var loss_row := {}            # derrotas seguidas em cada fase (zera ao vencer)
 var shop_day := ""            # dia do estoque da loja
 var shop_out := {}            # quanto já foi comprado hoje: material -> unidades
@@ -569,8 +708,9 @@ func _build_stages() -> void:
 		var kinds = [0, 2, 3, 4] if int(r[2]) == 4 else [0, 1, 2, 3, 4]
 		var extra: Dictionary = r[7] if r.size() > 7 else {}
 		stages.append({
-			"tochas": int(extra.get("tochas", 0)), "cipos": int(extra.get("cipos", 0)),
+			"tochas": int(extra.get("tochas", 0)), "cipos": int(extra.get("cipos", extra.get("esporos", 0))),
 			"pedras": int(extra.get("pedras", 0)), "escuro": int(extra.get("escuro", 0)), "nevasca": int(extra.get("nevasca", 0)), "vento": int(extra.get("vento", 0)),
+			"duo": int(extra.get("duo", 0)) > 0, "esporos": int(extra.get("esporos", 0)),
 			"n": i + 1, "enemies": r[0], "size": r[1], "kinds": kinds, "ice": r[3],
 			"collect": r[4], "moves": r[5], "hard": int(r[5]) > 0, "title": r[6],
 			"medium": MEDIUM_STAGES.has(i + 1),
@@ -584,6 +724,9 @@ func stage(n: int) -> Dictionary:
 ## Tipos de peça da luta: com o lobo junto, entra a Pata.
 func stage_kinds(n: int) -> Array:
 	var k: Array = (stage(n)["kinds"] as Array).duplicate()
+	if cav_fights(n):
+		# sempre cinco peças: saem Escudo e Moeda, entra a do Cavaleiro (sem o lobo, a Moeda fica)
+		k = [0, 2, 3, CAVALEIRO] if pet_fights(n) else [0, 2, 3, 4, CAVALEIRO]
 	if pet_fights(n) and not k.has(PATA):
 		k.append(PATA)
 	return k
@@ -606,8 +749,12 @@ func region_of(n: int) -> int:
 
 ## Vida dos inimigos ao longo da campanha. Na estrada (21 a 35) a curva quase para, porque as peças
 ## só voltam a melhorar em Alcor; depois ela retoma.
+## Acerto fino do Ato 3 (medido com o robô): fases da mina que caíam depressa demais, e as quatro primeiras mais mansas.
+const HP_ATO3 := {101: 0.82, 102: 0.74, 103: 0.95, 135: 1.40, 136: 1.25, 137: 1.60, 138: 1.35, 139: 1.35, 140: 1.40, 141: 1.55, 142: 1.95, 143: 1.55, 144: 1.70, 145: 1.60, 146: 1.40, 147: 1.45, 148: 1.60, 149: 1.65, 150: 1.35}
+
+
 func hp_curve(n: int) -> float:
-	var k := 0.03 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 15) + 0.036 * clampi(n - 35, 0, 15) + 0.0418 * clampi(n - 50, 0, 20) + 0.058 * maxi(0, n - 70)
+	var k := 0.03 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 15) + 0.036 * clampi(n - 35, 0, 15) + 0.0418 * clampi(n - 50, 0, 20) + 0.058 * clampi(n - 70, 0, 30) + 0.034 * clampi(n - 100, 0, 34) + 0.30 * clampi(n - 134, 0, 12) + 0.12 * maxi(0, n - 146) + (5.6 if n >= CAV_AT else 0.0)
 	return 1.0 + k
 
 
@@ -615,8 +762,8 @@ func enemy_stats(id: String, n: int) -> Dictionary:
 	var e: Dictionary = ENEMIES[id].duplicate(true)
 	e["id"] = id
 	var hp_mult := MEDIUM_HP if MEDIUM_STAGES.has(n) else 1.0
-	e["hp"] = roundf(float(e.hp) * hp_curve(n) * hp_mult)
-	e["atk"] = roundf(float(e.atk) * (1.0 + 0.02 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 30) + 0.005 * maxi(0, n - 50)) * (1.0 if n <= 38 else (0.83 if n <= 44 else (0.73 if n <= 70 else 1.04))))
+	e["hp"] = roundf(float(e.hp) * hp_curve(n) * hp_mult * float(HP_ATO3.get(n, 1.0)))
+	e["atk"] = roundf(float(e.atk) * (1.0 + 0.02 * (mini(n, 20) - 1) + 0.012 * clampi(n - 20, 0, 30) + 0.005 * clampi(n - 50, 0, 50) + 0.011 * maxi(0, n - 106) + (1.45 if n >= CAV_AT else 0.0) + (0.75 if n > CAV_AT else 0.0) + (0.55 if n >= CAV_AT + 5 else 0.0) - (0.65 if n == 150 else 0.0) - (0.28 if n > 100 and n < 105 else 0.0)) * (1.0 if n <= 38 else (0.83 if n <= 44 else (0.73 if n <= 70 else 1.04))))
 	e["hp_cur"] = e.hp
 	# estado da habilidade (por inimigo, zera a cada novo inimigo)
 	e["ab_n"] = 0
@@ -634,10 +781,11 @@ func enemy_stats(id: String, n: int) -> Dictionary:
 
 # ---------- ouro das fases (0.14: mais ouro no caminho, menos itens parados na bolsa) ----------
 
+## Com o Cavaleiro não há mais peças de Moeda: o que elas davam entra no prêmio.
 ## Prêmio da vitória. A primeira vitória vale mais: quem só avança tem de conseguir melhorar.
 ## Até a 30 quase nada muda (lá falta palha, não ouro); da 31 em diante o prêmio cresce com o preço das aulas.
 func ouro_fase(n: int, primeira: bool) -> int:
-	return 8 + 2 * n + n * n / 100 + ((16 + n + 5 * maxi(0, n - 30)) if primeira else 0)
+	return 8 + 2 * n + n * n / 100 + ((16 + n + 5 * maxi(0, n - 30)) if primeira else 0) + (140 if n >= CAV_AT else 0)
 
 
 ## Moedas que um inimigo solta ao cair.
@@ -821,6 +969,11 @@ func upgrade_cost(u: Dictionary, em := -1) -> Dictionary:
 			c["ferro"] = 3 + (lvl - 10)
 			# do 11 em diante, materiais do Ato 2 na ordem em que aparecem (caverna, volta, serra)
 			c[["seda", "fungo", "gelo_eterno", "chifre", "pena_aguia"][mini(lvl - 10, 4)]] = 3 + (lvl - 10) * 2
+		if lvl >= 15:
+			# Ato 3: couro, ferro e presa da terra dos goblins
+			c.erase("pena_aguia")
+			c["ferro"] = 6 + (lvl - 15)
+			c["couro"] = 5 + (lvl - 15)
 	return c
 
 
@@ -908,6 +1061,8 @@ func build_stars() -> int:
 # ---------- nível de Arch ----------
 
 func level_cap() -> int:
+	if unlocked > 100:
+		return LEVEL_CAP_ATO3
 	if unlocked >= ARVORE_AT:
 		return LEVEL_CAP_ATO2
 	return LEVEL_CAP if alcor() else LEVEL_CAP_VILA
@@ -997,6 +1152,91 @@ func pet_fights(n: int) -> bool:
 	return pet > 0 and n != 20
 
 
+# ---------- Cavaleiro ----------
+
+## Da 105 em diante a Vila é um bairro dentro de Alcor (as construções e os bônus são os mesmos).
+func bairro() -> bool:
+	return unlocked >= BAIRRO_AT
+
+
+func cav_fights(n: int) -> bool:
+	return n >= CAV_AT
+
+
+## Desenho do cavalo com a aparência escolhida.
+func cavalo_look() -> String:
+	return "cavalo_" + skin_cavalo if skin_cavalo != "" else "cavalo"
+
+
+func cav_aberto() -> bool:
+	return unlocked >= CAV_AT
+
+
+## Nível de uma peça dele (vem com tudo no 1).
+func cav_lv(id: String) -> int:
+	return clampi(int(cav.get(id, 1)), 1, CAV_MAX)
+
+
+func cav_max(id: String) -> int:
+	return 5 if id == "galope" else CAV_MAX
+
+
+## O cavalo aumenta o dano e o escudo do Cavaleiro.
+func galope(lv := -1) -> float:
+	return 0.10 + 0.02 * ((cav_lv("galope") if lv < 0 else lv) - 1)
+
+
+func _cav_a(k: String) -> float:
+	return float(CAV_ARMAS[cav_arma][k])
+
+
+func cav_dano_mult() -> float:
+	return (1.0 + 0.07 * (cav_lv("maca" if cav_arma == "maca" else "espadao") - 1)) * (1.0 + galope())
+
+
+func cav_escudo_mult() -> float:
+	return (1.0 + 0.07 * (cav_lv("torre") - 1)) * (1.0 + galope())
+
+
+## Cada peça cinza: dano, escudo (o Escudo de Couro de Arch continua valendo aqui) e carga do círculo.
+func cav_pec_dano() -> float:
+	return arrow_dmg() * _cav_a("pec_dano") * cav_dano_mult()
+
+
+func cav_pec_escudo() -> float:
+	return shield_val() * _cav_a("pec_escudo") * cav_escudo_mult()
+
+
+func cav_carga() -> float:
+	return 0.044
+
+
+## Poder de 1 círculo.
+func cav_p1_dano() -> float:
+	return skill_dmg() * _cav_a("p1_dano") * cav_dano_mult()
+
+
+func cav_p1_escudo() -> float:
+	return max_hp() * _cav_a("p1_escudo") * cav_escudo_mult() * (1.0 + 0.01 * upg("escudo"))
+
+
+func cav_cost(id: String, lv := -1) -> Dictionary:
+	var l := cav_lv(id) if lv < 0 else lv
+	if id == "galope":
+		return {"coins": 900 + 500 * (l - 1), "joia": 4 + 2 * l, "couro": 6 + 2 * l}
+	return {"coins": int(round(420.0 * pow(1.22, l - 1) / 10.0)) * 10, "joia": 1 + l / 2, "ferro": 3 + l}
+
+
+func cav_up(id: String) -> bool:
+	if not cav_aberto() or cav_lv(id) >= cav_max(id) or not can_afford(cav_cost(id)):
+		return false
+	_pay(cav_cost(id))
+	cav[id] = cav_lv(id) + 1
+	save_game()
+	data_changed.emit()
+	return true
+
+
 func postura_ativa() -> String:
 	return postura if pet >= POSTURA_AT else ""
 
@@ -1010,7 +1250,7 @@ func _pay(cost: Dictionary) -> void:
 
 
 func max_hp() -> float:
-	return 100.0 + (hero_level() - 1) + 12.0 * upg("vigor") + (10.0 if bld("curral") >= 2 else 0.0)
+	return 100.0 + (hero_level() - 1) + 12.0 * upg("vigor") + (10.0 if bld("curral") >= 2 else 0.0) + (10.0 * (cav_lv("armadura") - 1) if cav_aberto() else 0.0)
 
 func arrow_dmg() -> float:
 	return 3.0 * level_mult() * (1.0 + 0.15 * upg("arco")) * (1.08 if bld("campo") >= 3 else 1.0)
@@ -1223,27 +1463,40 @@ func daily_ready() -> bool:
 	return unlocked >= DAILY_AT and daily_last != Time.get_date_string_from_system()
 
 
-## O que o dia i do calendário dá (cresce com o progresso).
+## O Cavalo de Natal é só de quem jogou o teste: sai no 7º dia e, uma vez ganho, fica para sempre.
+func skin_de_teste() -> bool:
+	return (beta() or OS.has_feature("dev") or args.has("dev")) and not skins.has("cavalo_natal")
+
+
+## O que o dia i do calendário dá (cresce com o progresso). 4º dia: ouro. 7º dia: baú bom e, no teste, o cavalo.
 func daily_reward(i: int) -> Dictionary:
 	var dia := i % 7
 	var g := 1.0 + unlocked / 20.0
-	var mat_r := "palha"
-	for m in ["pelagem", "couro", "presa", "ferro", "concha", "chifre", "seda", "gelo_eterno", "pena_aguia"]:
+	var tem := []
+	for m in ["pelagem", "couro", "presa", "ferro", "concha", "chifre", "seda", "gelo_eterno", "pena_aguia", "joia"]:
 		for n in range(1, unlocked + 1):
 			if stage_loot(n, 1).has(m):
-				mat_r = m
+				tem.append(m)
 				break
+	var m1: String = tem[-1] if tem.size() > 0 else "palha"
+	var m2: String = tem[-2] if tem.size() > 1 else "palha"
+	var q := 5 + unlocked / 10
+	var q1 := 4 if m1 == "joia" else q      # joia é rara: vale por fase inteira
+	var q2 := 4 if m2 == "joia" else q + 4
 	match dia:
-		0: return {"coins": int(60 * g)}
-		1: return {"b_cha": 1, "coins": int(30 * g)}
-		2: return {mat_r: 3 + unlocked / 15, "coins": int(40 * g)}
-		3: return {"b_perf": 1, "coins": int(50 * g)}
-		4: return {"coins": int(120 * g)}
-		5: return {"b_capa": 1, "b_isca": 1}
-	return {"bau": 1}
+		0: return {"coins": int(140 * g), "b_cha": 1}
+		1: return {m1: q1, "coins": int(100 * g)}
+		2: return {"b_perf": 2, "b_capa": 1, "coins": int(80 * g)}
+		3: return {"coins": int(360 * g)}
+		4: return {m2: q2, m1: q1, "b_isca": 1} if m1 != m2 else {m1: q + 6, "b_isca": 1}
+		5: return {"coins": int(220 * g), "b_perf": 2, "b_cha": 2}
+	var r := {"bau": 1, "coins": int(300 * g)}
+	if skin_de_teste():
+		r["skin_cavalo_natal"] = 1
+	return r
 
 
-## Pega a recompensa do dia. "bau" = abre um Baú do Dia (com chance maior de raro).
+## Pega a recompensa do dia. "bau" = abre um Baú do Dia (pelo menos de Ouro).
 func daily_take() -> Dictionary:
 	if not daily_ready():
 		return {}
@@ -1253,11 +1506,15 @@ func daily_take() -> Dictionary:
 	for k in rew:
 		if k == "coins":
 			coins += int(rew[k])
+		elif k == "skin_cavalo_natal":
+			skins["cavalo_natal"] = 1
+			skin_cavalo = "natal"
 		elif k != "bau":
 			add_mat(k, int(rew[k]))
 	save_game()
 	data_changed.emit()
 	return rew
+
 
 func fx_mult() -> float:
 	return FX_MULT[clampi(int(settings.fx_quality), 0, 3)]
@@ -1326,6 +1583,10 @@ func reset_progress(save := true) -> void:
 	chest_pity = 0
 	awake = {}
 	postura = "ofensiva"
+	cav = {}
+	skins = {}
+	skin_cavalo = ""
+	cav_arma = "maca"
 	loss_row = {}
 	shop_day = ""
 	shop_out = {}
@@ -1385,7 +1646,7 @@ func _read_save(path: String) -> Variant:
 
 func save_game() -> void:
 	var d := {
-		"v": 5, "unlocked": unlocked, "stars": stars, "coins": coins, "mats": mats,
+		"v": 6, "unlocked": unlocked, "stars": stars, "coins": coins, "mats": mats,
 		"upgrades": upgrades, "hp": hp, "seen_story": seen_story, "best_combo": best_combo, "act_done": act_done,
 		"stars_spent": stars_spent, "buildings": buildings, "counters": counters, "quests": quests,
 		"quest_next": quest_next, "chests_opened": chests_opened, "streak": streak, "next_booster": next_booster,
@@ -1394,6 +1655,7 @@ func save_game() -> void:
 		"tally": tally, "days": days, "day_last": day_last,
 		"secrets": secrets, "tree": tree, "tree_lock": tree_lock, "daily_i": daily_i, "daily_last": daily_last,
 		"chest_pity": chest_pity, "awake": awake, "postura": postura, "loss_row": loss_row, "shop_day": shop_day, "shop_out": shop_out,
+		"cav": cav, "cav_arma": cav_arma, "skins": skins, "skin_cavalo": skin_cavalo,
 	}
 	_write_safe(JSON.stringify(d))
 
@@ -1486,6 +1748,20 @@ func load_game() -> void:
 	postura = str(d.get("postura", "ofensiva"))
 	if not POSTURAS.has(postura):
 		postura = "ofensiva"
+	cav = {}
+	var cv := _dict(d, "cav")
+	for id in ["maca", "espadao", "torre", "armadura", "galope"]:
+		if cv.has(id):
+			cav[id] = clampi(int(cv[id]), 1, cav_max(id))
+	skins = {}
+	for k in _dict(d, "skins"):
+		skins[str(k)] = 1
+	skin_cavalo = str(d.get("skin_cavalo", ""))
+	if not skins.has("cavalo_" + skin_cavalo):
+		skin_cavalo = ""
+	cav_arma = str(d.get("cav_arma", "maca"))
+	if not CAV_ARMAS.has(cav_arma):
+		cav_arma = "maca"
 	loss_row = _dict(d, "loss_row")
 	shop_day = str(d.get("shop_day", ""))
 	shop_out = _dict(d, "shop_out")
@@ -1495,6 +1771,8 @@ func load_game() -> void:
 		_migra_v4()
 	if _num(d, "v", 1) < 5:
 		_migra_v5()
+	if _num(d, "v", 1) < 6:
+		_migra_v6()
 	hp = clampf(float(d["hp"]) if _is_num(d.get("hp")) else max_hp(), 1.0, max_hp())
 
 
@@ -1536,6 +1814,13 @@ func _migra_v5() -> void:
 	quest_next = (quest_next / 19) * Q.size() + quest_next % 19
 	if act_done:
 		seen_story.erase("fim2")
+
+
+## Saves de antes da 0.15: quem terminou a 100 segue para o Ato 3.
+func _migra_v6() -> void:
+	if act_done or stage_stars(100) > 0:
+		act_done = false
+		unlocked = maxi(unlocked, 101)
 
 
 func _is_num(v) -> bool:

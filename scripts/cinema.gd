@@ -44,7 +44,7 @@ const RECORTE := {
 	"caverna2_frente": [0.0, 0.0, 1.3333],
 }
 
-const TITULOS := [["farol", "O farol apagado"], ["caverna", "A Caverna do Eco"], ["parede", "A parede de Teodor"], ["trono", "O Trono de Gelo"], ["fim100", "Amanhecer no cume"]]
+const TITULOS := [["farol", "O farol apagado"], ["caverna", "A Caverna do Eco"], ["parede", "A parede de Teodor"], ["trono", "O Trono de Gelo"], ["fim100", "Amanhecer no cume"], ["festa", "A festa no castelo"], ["cinzas", "Pedravale em chamas"], ["tesouro", "A sala do tesouro"]]
 
 const CENAS := {
 	"farol": [
@@ -71,6 +71,19 @@ const CENAS := {
 		{"c": [["fim1_fundo", 0.0]], "cam": [[0, 60, 1.10], [0, -70, 1.0]], "dur": 7.0, "txt": "E a neve preta, enfim, ficou branca.", "faz": "fim1", "som": [[0.8, "chime", 0.45, -10.0], [2.2, "whoosh", 0.3, -8.0], [4.4, "chime", 0.6, -12.0]]},
 		{"c": [["fim2_fundo", 0.1], ["fim2_meio", 0.7]], "cam": [[-20, -90, 1.0], [14, 50, 1.14]], "dur": 7.4, "txt": "Descansa, tio.", "faz": "fim2", "som": [[1.0, "note4", 0.5, -9.0], [2.2, "note2", 0.5, -9.0], [3.6, "note0", 0.5, -8.0]]},
 		{"c": [["fim3_fundo", 0.0], ["fim3_montes", 0.12], ["fim3_meio", 0.45], ["fim3_gente", 0.5], ["fim3_frente", -1.0]], "cam": [[0, 180, 1.12], [0, -40, 1.0]], "dur": 8.6, "txt": "Pela primeira vez em doze anos, amanheceu quente no cume.", "faz": "fim3", "som": [[0.6, "note0", 1.0, -10.0], [1.3, "note2", 1.0, -10.0], [2.0, "note4", 1.0, -9.0], [3.0, "chime", 0.8, -8.0], [5.0, "chime", 1.0, -12.0]]},
+	],
+	"festa": [
+		{"c": [["festa1_fundo", 0.0], ["festa1_meio", 0.4], ["festa1_frente", 1.0]], "cam": [[0, -170, 1.12], [0, 90, 1.0]], "dur": 6.8, "txt": "Alcor acendeu todas as janelas.", "faz": "festa1", "som": [[0.9, "whoosh", 1.3, -10.0], [1.5, "bomb", 1.7, -12.0], [2.7, "whoosh", 1.4, -10.0], [3.3, "bomb", 1.5, -12.0], [4.6, "bomb", 1.9, -13.0]]},
+		{"c": [["festa2_fundo", 0.15]], "cam": [[-26, 150, 1.08], [22, 210, 1.22]], "dur": 7.6, "txt": "Uma noite inteira sem vigiar nada.", "faz": "festa2", "som": [[0.4, "fanfare", 1.0, -10.0], [2.4, "chime", 1.1, -10.0], [4.4, "chime", 1.3, -10.0]]},
+		{"c": [["festa3_fundo", 0.0], ["festa3_meio", 0.5]], "cam": [[0, 60, 1.0], [30, -130, 1.12]], "dur": 7.6, "txt": "Longe dali, o degelo acordou mais alguém.", "faz": "festa3", "som": [[0.4, "whoosh", 0.35, -12.0], [2.6, "whoosh", 0.3, -4.0], [3.6, "whoosh", 0.28, -4.0], [4.8, "roar", 0.45, -5.0]]},
+	],
+	"cinzas": [
+		{"c": [["cinzas_fundo", 0.0], ["cinzas_meio", 0.6]], "cam": [[-16, -120, 1.0], [12, 110, 1.14]], "dur": 6.8, "txt": "Pedravale.", "faz": "cinzas1", "som": [[0.2, "whoosh", 0.4, -8.0], [1.4, "fuse", 0.6, -10.0], [3.2, "fuse", 0.5, -10.0], [4.4, "drum", 0.45, -8.0]]},
+		{"c": [["cinzas_fundo", 0.0], ["cinzas_meio", 0.6]], "cam": [[60, 190, 1.30], [-30, 170, 1.40]], "dur": 6.6, "txt": "O sino ainda balançava.", "faz": "cinzas2", "som": [[0.4, "chime", 0.4, -8.0], [2.2, "chime", 0.4, -11.0], [4.0, "chime", 0.4, -14.0]]},
+	],
+	"tesouro": [
+		{"c": [["tesouro_fundo", 0.0], ["tesouro_meio", 0.7]], "cam": [[0, 40, 1.0], [0, 130, 1.26]], "dur": 6.8, "txt": "O ponto mais fundo da mina.", "faz": "tesouro1", "som": [[0.3, "thud", 0.7, -10.0], [1.5, "thud", 0.75, -11.0], [2.7, "thud", 0.7, -12.0], [4.2, "chime", 0.4, -12.0]]},
+		{"c": [["tesouro_fundo", 0.05], ["tesouro_ouro", 0.7]], "cam": [[0, 330, 1.20], [0, 160, 1.0]], "dur": 8.0, "txt": "Os ladrões esconderam o ouro. O fungo gostou do esconderijo.", "faz": "tesouro2", "som": [[0.8, "coin", 0.8, -12.0], [2.4, "drum", 0.42, -7.0], [2.7, "drum", 0.38, -9.0], [4.0, "drum", 0.42, -5.0], [4.3, "drum", 0.38, -7.0], [5.4, "roar", 0.4, -6.0]]},
 	],
 }
 
@@ -1436,6 +1449,223 @@ func _p_fim2(_x := 0) -> void:
 		im.position.y = _pos_y("fim2_meio") - 0.006 * sin(tt * 1.9) * im.texture.get_size().y * _esc_y("fim2_meio"))
 	var n := _chuvisco("neve", 46, Color(1.0, 0.97, 0.95, 0.9), Vector2(-10, 40), Vector2(4, 12))
 	n.balanco = 34.0
+
+
+# ======================= Ato 3: a festa, as cinzas e a sala do tesouro =======================
+
+## Fogo de artifício: sobe um risco e abre uma flor de pontos (tudo sai do tempo).
+class Fogos extends Node2D:
+	var tex: Texture2D
+	var tiros: Array = []      # [instante, x, y, cor]
+	var tt := 0.0
+
+	func _process(d: float) -> void:
+		tt += d
+		queue_redraw()
+
+	func _draw() -> void:
+		var reg := Rect2(896, 128, 128, 128)
+		for q in tiros:
+			var u: float = tt - float(q[0])
+			if u < 0.0 or u > 2.6:
+				continue
+			var c: Color = q[3]
+			var alvo := Vector2(q[1], q[2] + 60.0)
+			if u < 0.6:
+				var p := alvo + Vector2(0, 520.0 * pow(1.0 - u / 0.6, 2.0))
+				draw_texture_rect_region(tex, Rect2(p - Vector2(5, 26), Vector2(10, 52)), reg, Color(1, 0.9, 0.7, 0.8))
+				continue
+			var k := (u - 0.6) / 2.0
+			var a := (1.0 - k) * (1.0 - k)
+			draw_texture_rect_region(tex, Rect2(alvo - Vector2(150, 150) * (0.4 + k), Vector2(300, 300) * (0.4 + k)), reg, Color(c, 0.55 * a))
+			for anel in 2:
+				for i in 18:
+					var d := Vector2.from_angle(TAU * i / 18.0 + anel * 0.17)
+					var r := (150.0 + 70.0 * anel) * (1.0 - pow(1.0 - minf(1.0, k * 1.5), 3.0))
+					var p := alvo + d * r + Vector2(0, 90.0 * k * k)
+					var s := 27.0 * (1.0 - 0.6 * k)
+					draw_texture_rect_region(tex, Rect2(p - Vector2(s, s), Vector2(s, s) * 2.0), reg, Color(c.lightened(0.35 * (1 - anel)), minf(1.0, a * 1.5)))
+
+
+func _fogos(em: Node2D, tiros: Array) -> void:
+	var f := Fogos.new()
+	f.tex = Art.tex("fx_atlas")
+	f.tiros = tiros
+	f.material = soma()
+	em.add_child(f)
+
+
+## Dragão: tirinha de três quadros de voo (asas em cima, no meio, embaixo).
+func _dragao(em: Node2D, larg: float, tom: Color) -> Sprite2D:
+	var s := Sprite2D.new()
+	s.texture = Art.tex("cine/dragao")
+	s.hframes = 3
+	s.scale = Vector2.ONE * larg / (s.texture.get_width() / 3.0)
+	s.modulate = tom
+	em.add_child(s)
+	_cada.append(func(tt: float, _d: float):
+		s.frame = [0, 1, 2, 1][int(fposmod(tt * 1.15, 1.0) * 4.0)])
+	return s
+
+
+func _p_festa1(_x := 0) -> void:
+	var ceu := _acha("festa1_fundo")
+	var c := _acha("festa1_meio")
+	_fogos(ceu, [[0.6, -210.0, -520.0, Color("ffb04a")], [1.7, 170.0, -610.0, Color("7ad0ff")], [2.5, -40.0, -430.0, Color("ff7ab0")], [3.5, 250.0, -470.0, Color("a0ff9a")], [4.3, -250.0, -640.0, Color("ffe27a")], [5.0, 40.0, -560.0, Color("c89aff")]])
+	var j := _luz(c, Vector2(0, 40), 420, Color(1.0, 0.72, 0.36, 0.18), 0.7)
+	_cada.append(func(tt: float, _d: float): j.modulate.a = 0.17 + 0.04 * sin(tt * 2.1))
+
+
+func _p_festa2(_x := 0) -> void:
+	var c := _acha("festa2_fundo")
+	var rei := Sprite2D.new()
+	rei.texture = Art.tex("cine/g_rei_festa")
+	rei.centered = false
+	var q := rei.texture.get_size()
+	rei.offset = Vector2(-q.x * 0.45, -q.y * 0.99)
+	rei.scale = Vector2.ONE * 330.0 / q.y
+	rei.position = Vector2(196, 420)
+	_mancha(c, Vector2(196, 418), Vector2(110, 26))
+	c.add_child(rei)
+	var oren := _boneco(c, "oren", Vector2(-262, 396), 1.05, 1.0)
+	var arch := _boneco(c, "arch", Vector2(-84, 470), 1.18, 1.0)
+	var lobo := _boneco(c, "lobo", Vector2(-214, 548), 1.0, -1.0)
+	arch.mood = 1.0
+	lobo.mood = 1.0
+	_cada.append(func(tt: float, _d: float):
+		rei.rotation = 0.03 * sin(tt * 2.2)
+		rei.position.y = 420.0 - absf(sin(tt * 2.2)) * 8.0
+		if tt > 2.2 and arch.a_cel < 0.01:
+			arch.a_cel = 0.02
+			arch.celebrate(true)
+			lobo.celebrate(true)
+			oren.celebrate(true))
+	var ouro := _luz(c, Vector2(-84, 350), 210, Color(1.0, 0.84, 0.46, 0.0))
+	_cada.append(func(tt: float, _d: float): ouro.modulate.a = 0.30 * _s(tt, 1.6, 2.6) * (0.9 + 0.1 * sin(tt * 3.0)))
+	# confete de três cores
+	for k in [Color("ffd45a"), Color("ff7a9a"), Color("7ad8ff")]:
+		var cf := _chuvisco("neve", 22, k, Vector2(18, 105), Vector2(4, 8))
+		cf.tt = randf() * 40.0
+
+
+func _p_festa3(_x := 0) -> void:
+	var ceu := _acha("festa3_fundo")
+	var lua := _luz(ceu, Vector2(142, -430), 330, Color(0.66, 0.78, 1.0, 0.16))
+	_cada.append(func(tt: float, _d: float): lua.modulate.a = 0.15 + 0.03 * sin(tt * 1.1))
+	# a sombra atravessa a lua e desce na direção das luzinhas do vale
+	var d := _dragao(ceu, 330.0, Color(0.03, 0.03, 0.09))
+	_cada.append(func(tt: float, _dd: float):
+		var k := _s(tt, 1.4, 7.0)
+		var p := Vector2(560, -640).lerp(Vector2(-330, -30), k) + Vector2(0, -150.0 * sin(PI * k))
+		d.position = p
+		d.rotation = -0.10 - 0.16 * k + 0.03 * sin(tt * 2.0)
+		d.scale = Vector2.ONE * 330.0 * lerpf(1.15, 0.8, k) / (d.texture.get_width() / 3.0))
+	_chuvisco("neve", 26, Color(0.85, 0.92, 1.0, 0.6), Vector2(-40, 70), Vector2(3, 8))
+
+
+func _brasas(n: int) -> void:
+	var b := _chuvisco("brasa", n, Color(1.0, 0.56, 0.20, 0.95), Vector2(46, -150), Vector2(3, 9), true, 34.0)
+	b.tt = 20.0
+	_chuvisco("neve", 26, Color(0.30, 0.24, 0.24, 0.7), Vector2(30, 60), Vector2(3, 8))
+
+
+func _p_cinzas1(_x := 0) -> void:
+	var ceu := _acha("cinzas_fundo")
+	var c := _acha("cinzas_meio")
+	var f := _luz(ceu, Vector2(20, 190), 560, Color(1.0, 0.42, 0.14, 0.34), 0.6)
+	var g := _luz(c, Vector2(20, 90), 230, Color(1.0, 0.55, 0.2, 0.36), 0.7)
+	_cada.append(func(tt: float, _d: float):
+		var v := 0.86 + 0.09 * sin(tt * 8.0) + 0.06 * sin(tt * 19.0)
+		f.modulate.a = 0.32 * v
+		g.modulate.a = 0.38 * v)
+	# lá longe, quem fez isto ainda se afasta
+	var d := _dragao(ceu, 150.0, Color(0.22, 0.09, 0.07, 0.9))
+	_cada.append(func(tt: float, _dd: float):
+		d.position = Vector2(150, -250).lerp(Vector2(330, -520), _s(tt, 0.0, dur + 1.0))
+		d.scale.x = -absf(d.scale.y))
+	var a := _costas(c, "arch", Vector2.ZERO, 260.0, Color(1.0, 0.82, 0.70))
+	_anda(a, Vector2(-40, 690), Vector2(20, 330), 1.0, 0.56, 1.9)
+	var l := _costas(c, "lobo", Vector2.ZERO, 182.0, Color(1.0, 0.82, 0.72))
+	_anda(l, Vector2(118, 706), Vector2(100, 346), 1.0, 0.56, 2.3, 0.3)
+	_brasas(54)
+
+
+func _p_cinzas2(_x := 0) -> void:
+	var c := _acha("cinzas_meio")
+	var g := _luz(c, Vector2(20, 90), 260, Color(1.0, 0.55, 0.2, 0.36), 0.7)
+	_cada.append(func(tt: float, _d: float): g.modulate.a = 0.36 * (0.86 + 0.09 * sin(tt * 8.0) + 0.06 * sin(tt * 19.0)))
+	var oren := _boneco(c, "oren", Vector2(136, 356), 0.80, -1.0, Color(1.0, 0.84, 0.74))
+	oren.cara = ""
+	var arch := _boneco(c, "arch", Vector2(-360, 380), 0.80, 1.0, Color(1.0, 0.86, 0.76))
+	arch.mood = -1.0
+	var lobo := _boneco(c, "lobo", Vector2(-470, 402), 0.72, -1.0, Color(1.0, 0.84, 0.76))
+	lobo.scale.x = -0.72
+	lobo.face = 1.0
+	lobo.mood = -1.0
+	_cada.append(func(tt: float, _d: float):
+		# corre até o avô e para a um passo
+		var k := _s(tt, 0.3, 2.6)
+		arch.position.x = lerpf(-360.0, 26.0, k)
+		lobo.position.x = lerpf(-520.0, -100.0, _s(tt, 0.6, 3.1)))
+	_brasas(40)
+
+
+func _p_tesouro1(_x := 0) -> void:
+	var ceu := _acha("tesouro_fundo")
+	var r := _luz(ceu, Vector2(0, 40), 420, Color(0.72, 0.36, 1.0, 0.30))
+	_cada.append(func(tt: float, _d: float): r.modulate.a = 0.26 + 0.08 * sin(tt * 1.6))
+	var c := _acha("tesouro_meio")
+	var lan := _luz(c, Vector2(0, 520), 300, Color(1.0, 0.78, 0.42, 0.34), 0.7)
+	_cada.append(func(tt: float, _d: float):
+		lan.position = Vector2(20.0 * sin(tt * 1.3), lerpf(620.0, 420.0, tt / dur))
+		lan.modulate.a = 0.34 + 0.04 * sin(tt * 7.0))
+	var a := _costas(c, "arch", Vector2.ZERO, 250.0, Color(0.92, 0.84, 1.0))
+	_anda(a, Vector2(86, 700), Vector2(34, 380), 1.0, 0.58, 1.2)
+	var l := _costas(c, "lobo", Vector2.ZERO, 172.0, Color(0.92, 0.84, 1.0))
+	_anda(l, Vector2(-86, 712), Vector2(-40, 392), 1.0, 0.58, 1.6, 0.3)
+	# o Cavaleiro em primeiro plano, quase uma sombra, olhando para o fundo
+	var cav := _boneco(c, "cavaleiro", Vector2(-318, 960), 2.7, 1.0, Color(0.34, 0.28, 0.46))
+	cav.scale.x = -2.7
+	var p := _chuvisco("poeira", 60, Color(0.80, 0.52, 1.0, 0.9), Vector2(10, -26), Vector2(3, 9), true, 40.0)
+	p.tt = 9.0
+
+
+func _p_tesouro2(_x := 0) -> void:
+	var ceu := _acha("tesouro_fundo")
+	var o := _acha("tesouro_ouro")
+	var r := _luz(ceu, Vector2(0, 40), 460, Color(0.72, 0.36, 1.0, 0.26))
+	# o monte fica no chão da sala; daí para baixo é só sombra, e é dela que ele sai
+	var im: Sprite2D = o.get_node("img")
+	if not im.centered:
+		im.position -= im.texture.get_size() * im.scale * Vector2(0.225, 0.29)
+	im.scale *= 1.45
+	im.position.y += 290.0
+	# o ouro some no escuro do chão em vez de acabar num corte
+	var tam := im.texture.get_size() * im.scale
+	var pe := im.position.y + tam.y * (0.7245 - (0.5 if im.centered else 0.0))
+	var breu := Polygon2D.new()
+	var esc := Color(0.045, 0.02, 0.065)
+	var nada := Color(esc, 0.0)
+	breu.polygon = PackedVector2Array([Vector2(-900, pe - 170), Vector2(900, pe - 170), Vector2(900, pe - 14), Vector2(900, 1500), Vector2(-900, 1500), Vector2(-900, pe - 14)])
+	breu.vertex_colors = PackedColorArray([nada, nada, esc, esc, esc, esc])
+	breu.polygons = [PackedInt32Array([0, 1, 2, 5]), PackedInt32Array([5, 2, 3, 4])]
+	breu.color = Color.WHITE
+	o.add_child(breu)
+	# ele se ergue atrás do ouro, devagar, no compasso do coração
+	var cor := _boneco(ceu, "coracao_fungico", Vector2(0, 620), 2.3, 1.0, Color(0.10, 0.05, 0.14))
+	var peito := _luz(ceu, Vector2(0, 60), 90, Color(1.0, 0.42, 0.86, 0.0))
+	_cada.append(func(tt: float, _d: float):
+		var k := _s(tt, 1.8, 5.4)
+		cor.position = Vector2(0, lerpf(1350.0, 500.0, k))
+		cor.modulate = Color(0.10, 0.05, 0.14).lerp(Color(0.84, 0.76, 0.92), _s(tt, 3.4, 6.2))
+		var f := fmod(tt, 1.25)
+		var bate := exp(-f * 8.0) + 0.7 * exp(-absf(f - 0.26) * 12.0)
+		peito.position = cor.position + Vector2(-18, -212)
+		peito.modulate.a = k * (0.20 + 0.5 * bate)
+		r.modulate.a = 0.22 + 0.14 * bate * k)
+	var br := _luz(o, Vector2(0, 430), 240, Color(1.0, 0.84, 0.40, 0.26), 0.5)
+	_cada.append(func(tt: float, _d: float): br.modulate.a = 0.22 + 0.07 * sin(tt * 2.6))
+	_chuvisco("poeira", 60, Color(0.80, 0.52, 1.0, 0.9), Vector2(8, -30), Vector2(3, 9), true, 40.0)
 
 
 func _esc_y(img: String) -> float:

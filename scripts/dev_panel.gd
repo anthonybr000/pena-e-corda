@@ -8,9 +8,9 @@ const Lay = preload("res://scripts/lay.gd")
 const Meta = preload("res://scripts/meta.gd")
 const Unlocks = preload("res://scripts/unlocks.gd")
 
-const ATALHOS := [1, 5, 10, 20, 21, 30, 36, 40, 45, 50, 51, 55, 56, 61, 66, 70, 71, 76, 81, 90, 95, 99, 100]
+const ATALHOS := [1, 5, 10, 20, 21, 30, 36, 40, 45, 50, 51, 55, 56, 61, 66, 70, 71, 76, 81, 90, 95, 99, 100, 101, 104, 105, 110, 111, 120, 130, 131, 135, 136, 140, 141, 143, 146, 147, 150]
 ## Nível típico das peças ao chegar a cada fase (limitado pelo teto da fase).
-const NIVEL_TIPICO := [[1, 0], [4, 1], [6, 2], [9, 3], [13, 4], [18, 5], [24, 6], [30, 7], [38, 8], [44, 9], [50, 10], [60, 11], [68, 12], [78, 13], [88, 14], [96, 15]]
+const NIVEL_TIPICO := [[1, 0], [4, 1], [6, 2], [9, 3], [13, 4], [18, 5], [24, 6], [30, 7], [38, 8], [44, 9], [50, 10], [60, 11], [68, 12], [78, 13], [88, 14], [96, 15], [104, 16], [110, 17], [117, 18], [126, 19], [136, 20]]
 const LOBO := ["Ferido", "Filhote", "Jovem", "Guardião", "do Eco", "da Serra"]
 
 var main
@@ -364,6 +364,9 @@ static func estado(n: int, historia := true) -> void:
 			else:
 				capa = g["id"]
 	GameData.gear_on = {"arco": arco, "capa": capa}
+	if n > GameData.CAV_AT:
+		var nc := clampi(1 + (n - GameData.CAV_AT) / 4, 1, 5)
+		GameData.cav = {"maca": nc, "espadao": nc, "torre": nc, "armadura": maxi(1, nc - 1), "galope": clampi(1 + (n - GameData.CAV_AT) / 7, 1, 3)}
 	GameData.power = "solar" if n >= GameData.SOLAR_AT else "mira"
 	GameData.coins = 200 + n * 35
 	# materiais que as fases anteriores dão

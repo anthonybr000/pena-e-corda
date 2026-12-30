@@ -1,4 +1,17 @@
-# Pena & Corda — versão Godot 0.14 (fases 1 a 100)
+# Pena & Corda — versão Godot 0.15 (fases 1 a 150)
+
+## O que há de novo na 0.15.0
+- **Fases 101 a 150** (Ato 3): festa em Alcor, Pedravale em chamas, goblins (chefe 130), Cavaleiro (135), mina e Coração Fúngico (150). Regiões em `REGION_END`, roteiro em `historia.gd` (m101 a w150), cenas `festa`, `cinzas` e `tesouro` em `cinema.gd`.
+- **Cavaleiro** (`cavaleiro.gd`, da 135 em diante, `CAV_AT`): Escudo (1) e Moeda (4) saem do tabuleiro e entra a peça 6 (dano, escudo e carga). Só ele dá escudo. 1 círculo = golpe com escudo; 2 círculos = oração (2 jogadas sem dano, +10% para os dois). Armas em `CAV_ARMAS`: maça com escudo de torre ou espada de duas mãos. Fica num plano atrás de Arch; o cavalo só entra e sai no começo da luta.
+- **Igreja** (`igreja.gd`): melhora armas, escudo, armadura e o Galope com Joias da Capela. Seletor de aparência do cavalo (`skins`, `skin_cavalo`).
+- **Dois inimigos** (`duo.gd`): fase 140 e algumas da mina. Cada um tem vida e contagem; `usa(i)` troca o contexto da batalha.
+- **Mina:** `escuro: 3` (a lanterna do cavalo ilumina 43 das 64 casas) e `esporos` (cipó que envenena se não for limpo).
+- **Despertar** (`desperto.gd`, `DESPERTOS`): poderes maiores com o Despertar ativo; com 3 cargas ou mais de um elemento, 9 combos novos (Fênix, Ciclone de Fogo, Supernova, Zero Absoluto, Cárcere Glacial, Aurora, Ira do Céu, Rede Elétrica, Juízo do Sol). Os três elementos juntos fazem a Convergência.
+- **Vila em Alcor:** da 105 em diante a Vila vira o Bairro de Pedravale, com tudo o que já tinha.
+- **Presente do dia:** prêmios maiores, baú de Ouro para cima no 7º dia e, só nas versões de teste (`skin_de_teste`), o Cavalo de Natal. Uma vez ganho, fica no save também na versão final.
+- **Save v6:** quem venceu a 100 abre a 101 (`_migra_v6`). Dificuldade do Ato 3 em `hp_curve`, `HP_ATO3` e `enemy_stats`.
+- Testes: `-- --qa --so015`. Teste completo: `-- --qa --vidas`. Capturas: `-- --shots=/pasta --v15=<cena>` (lista no começo de `shots15.gd`).
+- Geradores da arte nova: `docs/arte_015/`. As fontes CJK só têm os caracteres usados: texto novo nesses idiomas pede refazer `fonts/{ja,ko,ko2,zh}.ttf` com `docs/arte_015/fontes.py`.
 
 ## O que há de novo na 0.14.0
 - **Fase 100:** a Sombra (`sombra_final`) trava em 1 de vida até o Golpe do Inverno derrubar Bram (`_damage_enemy`, `_final_turno`); no Despertar ela volta a pelo menos 25%. Efeitos em `cena100.gd`. Teste em `_test_014`.

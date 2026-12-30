@@ -24,6 +24,7 @@ const USES := {
 	"mel": "A Malva usa para curar e fortalecer o lobo.",
 	"erva_lua": "Só abre perto de tochas acesas. É o remédio do lobo.",
 	"concha": "Do litoral: últimos níveis das peças, Capa do Mar e o Lobo Guardião.",
+	"joia": "As joias roubadas da capela. Na Igreja viram melhorias do Cavaleiro e do cavalo.",
 	"corda": "Peça de obras e do Arco de Teixo.",
 	"corda_ref": "Corda mais forte, para obras maiores e o Arco.",
 	"couro_cur": "Para o Escudo, a Aljava e as obras finais.",

@@ -18,6 +18,7 @@ const VIRADAS := {
 	"cilada": ["O bando chegou!", Color("ffb45a")], "tremor": ["Clava no chão!", Color("ffd08a")],
 	"estouro": ["ESTOURO DA MANADA!", Color("ffe0a0")], "hiberna": ["Zzz... dormiu!", Color("bcd8ff")],
 	"tentaculos": ["Mais tentáculos!", Color("d0a8ff")], "couraca": ["Couraça de gelo!", Color("cfeaff")],
+	"martelo": ["O chão treme!", Color("ffd08a")], "fungico": ["As raízes acordaram!", Color("d8a8ff")],
 }
 const ECOS := ["rouba", "tinta", "congela", "rede", "mergulho"]
 
@@ -36,7 +37,7 @@ func _ready() -> void:
 	b.board.collected.connect(_on_collect)
 	b.board.group_formed.connect(func(shape, _k, _c, _n, _combo): if shape != "3": revela())
 	b.board.tocha_acesa.connect(func(_p, _f): GameData.count("tocha"))
-	b.board.cipo_cortado.connect(func(_p): GameData.count("cipo"))
+	b.board.cipo_cortado.connect(func(_p): GameData.count("esporo" if b.board.esporo else "cipo"))
 	b.board.pedra_quebrada.connect(func(_p, _f): GameData.count("pedra"))
 	_apply_start()
 
@@ -114,6 +115,11 @@ func _charge_next() -> bool:
 	return ability() == "investida" and int(b.enemy.get("ab_n", 0)) % 2 == 1
 
 
+## Grumaço: um ataque sim, outro não, o martelo desce com tudo.
+func _martelada() -> bool:
+	return ability() == "martelo" and int(b.enemy.get("ab_n", 0)) % 2 == 1
+
+
 ## Dano do próximo ataque do inimigo (antes do escudo).
 func attack_damage() -> float:
 	var e: Dictionary = b.enemy
@@ -123,6 +129,8 @@ func attack_damage() -> float:
 		dmg *= CHARGE_MULT
 	if bool(e.get("phase2", false)) and ability() in ["fases", "furia"]:
 		dmg *= FURY_ATK
+	if _martelada():
+		dmg *= 1.6
 	match ability():
 		"duelo":
 			dmg *= 1.0 + DUELO * int(e.get("tensao", 0))
@@ -214,7 +222,10 @@ func qte_id() -> String:
 	var id := str(b.enemy.get("id", "coelho"))
 	if ability() == "investida":
 		return "investida" if _charge_next() else ("javali" if id.begins_with("javali") else id)
-	id = str({"eco_cardo": "cardo", "eco_grumo": "goblin_rei", "eco_teodor": "teodor", "guarda_geada": "guarda", "guardiao_gelo": "brutamontes", "vigia_espectro": "brutamontes", "urso_branco": "urso_caverna", "urso_espectro": "urso_caverna", "corvo_espectro": "corvo"}.get(id, id))
+	id = str({"eco_cardo": "cardo", "eco_grumo": "goblin_rei", "eco_teodor": "teodor", "guarda_geada": "guarda", "guardiao_gelo": "brutamontes", "vigia_espectro": "brutamontes", "urso_branco": "urso_caverna", "urso_espectro": "urso_caverna", "corvo_espectro": "corvo",
+		"auroque_brasa": "auroque_branco", "goblin_guerreiro": "guarda", "goblin_xama": "iris", "goblin_cavador": "goblin", "xama_mor": "sombra_final", "goblin_pai": "goblin_rei",
+		"batedor_mina": "batedor", "arqueiro_mina": "arqueiro", "armadilheiro_mina": "armadilheiro", "brutamontes_mina": "brutamontes",
+		"batedor_fungo": "batedor", "arqueiro_fungo": "arqueiro", "brutamontes_fungo": "brutamontes", "coracao_fungico": "polvo"}.get(id, id))
 	if bool(b.enemy.get("phase2", false)):
 		var f := "alfa_furia" if id == "lobo_alfa" else id + "_furia"
 		if preload("res://scripts/qte.gd").PATTERNS.has(f):
@@ -237,6 +248,17 @@ func preview() -> Dictionary:
 		"tremor":
 			txt = "Derruba 2 pedras ao atacar" if virou else "Bate a clava com metade da saúde"
 			warn = virou
+		"mandinga":
+			txt = "Fumaça nas peças e cura 6%"
+		"martelo":
+			txt = "MARTELADA: +60% e quebra o escudo" if _martelada() else "Prepara a martelada"
+			warn = _martelada()
+		"contagio":
+			txt = "Espalha 2 esporos ao atacar"
+		"fungico":
+			var esp: bool = b.board.cipo_left() > 0
+			txt = "Regenera: limpe os esporos!" if esp else "Sem esporos ele não se cura"
+			warn = esp
 		"estouro":
 			txt = "Pisoteia uma linha ao atacar" if virou else "Estoura com metade da saúde"
 			warn = virou
@@ -390,10 +412,12 @@ func on_turn_end() -> void:
 				b.block -= seg
 				var hpos: Vector2 = b._hero_pos()
 				b.fx.streak(b._enemy_hit_pos(), hpos, Color("ffe0b0"), 16.0, 0.3)
-				if volta - seg >= 1.0:
+				if volta - seg >= 1.0 and not (b.cav and b.cav.bencao > 0):
 					b._perde_vida(minf(volta - seg, GameData.hp - 1.0))
 					GameData.hp = maxf(1.0, GameData.hp - (volta - seg))
 				b.fx.text(hpos + Vector2(50, -200), tr("Galhada -%d") % int(volta), Color("ffb08a"), 28, 1.0)
+	if ability() == "fungico" and b.board.cipo_left() > 0 and float(e.get("hp_cur", 0)) < float(e.get("hp", 0)):
+		_cura_inimigo(0.02)
 	if ability() == "regenera" and not e.get("dead", false) and float(e.get("hp_cur", 0)) < float(e.get("hp", 0)):
 		_cura_inimigo(0.04)
 	if int(b.countdown) == 2 and _charge_next():
@@ -433,6 +457,37 @@ func after_attack() -> void:
 			if virou and b.board.cai_pedras(2) > 0:
 				b.add_shake(16.0)
 				b.fx.text(b._board_top() + Vector2(0, 70), "Caíram pedras!", Color("e0dbd0"), 32, 1.3)
+		"mandinga":
+			b.board.espirra_tinta(3, b._enemy_hit_pos(), Color(0.12, 0.30, 0.10))
+			b.fx.text(b._board_top() + Vector2(0, 70), "Fumaça verde!", Color("b8f08a"), 32, 1.2)
+			_cura_inimigo(0.06)
+		"martelo":
+			# ab_n já andou: ímpar para par = acabou de bater com tudo
+			if int(e["ab_n"]) % 2 == 0:
+				b.add_shake(18.0)
+				b.fx.onda(b._hero_pos() + Vector2(40, 90), 320.0, 0.45)
+				if b.block >= 1.0:
+					b.block = 0.0
+					b.fx.text(b._hero_pos() + Vector2(110, -150), "Escudo quebrou!", Color("cfe2ff"), 30, 1.2)
+					Sfx.play("shield_break")
+				if virou and b.board.cai_pedras(2) > 0:
+					b.fx.text(b._board_top() + Vector2(0, 70), "Caíram pedras!", Color("e0dbd0"), 32, 1.3)
+			else:
+				b.fx.text(top, "Ergueu o martelo!", Color("ffd08a"), 32, 1.3)
+		"contagio":
+			if _semeia(2) > 0:
+				b.fx.text(b._board_top() + Vector2(0, 70), "Esporos!", Color("dcbaff"), 32, 1.2)
+		"fungico":
+			if not (b.cav and b.cav.bencao > 0):
+				b.poison = maxi(b.poison, 2)
+			if virou:
+				var col: int = randi() % int(b.board.W)
+				b.board.tentaculo(col)
+				b.board.tentaculo((col + 2 + randi() % (int(b.board.W) - 3)) % int(b.board.W))
+				b.fx.text(b._board_top() + Vector2(0, 70), "Tentáculos!", Color("d8a8ff"), 34, 1.3)
+			else:
+				_semeia(3)
+				b.fx.text(b._board_top() + Vector2(0, 70), "Esporos venenosos!", Color("dcbaff"), 32, 1.3)
 		"desliza":
 			if b.board.cai_pedras(1) > 0:
 				b.fx.text(b._board_top() + Vector2(0, 70), "Deslizamento!", Color("e0dbd0"), 30, 1.2)
@@ -499,7 +554,7 @@ func after_attack() -> void:
 			e["toca"] = 1
 			b.fx.text(top, "Entrou na toca!", Color("d9b48a"), 30, 1.1)
 			b.fx.dust(b._enemy_hit_pos() + Vector2(0, 80), 8, 90, 34, 0.8)
-		"veneno":
+		"veneno" when not (b.cav and b.cav.bencao > 0):
 			b.poison = 3
 			b.fx.text(b._hero_pos() + Vector2(40, -200), "Envenenado!", Color("b8f07a"), 30, 1.2)
 			Sfx.play("whoosh", 1.4, -8.0)
@@ -513,6 +568,12 @@ func after_attack() -> void:
 		b.board.congela(3)
 		b.fx.text(b._board_top() + Vector2(0, 110), "Nevasca! Peças congeladas", Color("dff4ff"), 30, 1.3)
 	b._update_ui()
+
+
+## Esporos dos contaminados e do Coração: mesmo em fase que começou sem eles, passam a contar.
+func _semeia(n: int) -> int:
+	b.board.esporo = true
+	return b.board.semeia(n, b._enemy_hit_pos())
 
 
 func _agarra(n: int, aviso: String) -> void:
