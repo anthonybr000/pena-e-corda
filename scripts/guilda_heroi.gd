@@ -74,7 +74,7 @@ func _ready() -> void:
 			b.set_meta("dot", dot)
 	rol = ScrollContainer.new()
 	rol.position = Vector2(16, y0 + ARENA + 96)
-	rol.size = Vector2(868, Lay.h() - Lay.bottom() - 100 - rol.position.y)
+	rol.size = Vector2(868, Lay.h() - Lay.bottom() - GUi.folga() - 100 - rol.position.y)
 	rol.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	rol.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	rol.scroll_deadzone = 14
@@ -85,7 +85,7 @@ func _ready() -> void:
 	rol.add_child(corpo)
 	var fe := GUi.bt("Fechar", Vector2(320, 76), false, 27)
 	fe.name = "FechaHeroi"
-	fe.position = Vector2(290, Lay.h() - Lay.bottom() - 90)
+	fe.position = Vector2(290, Lay.h() - Lay.bottom() - GUi.folga() - 90)
 	fe.pressed.connect(_fecha)
 	r.add_child(fe)
 	_troca(aba)

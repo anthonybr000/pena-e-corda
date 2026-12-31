@@ -43,7 +43,10 @@ const PROF := {
 	"ferreiro": {"nome": "Ferreiro", "faz": ["amolar", "broquel"], "diz": "Faz pedra de amolar e broquel na metade do tempo."},
 }
 const MAT := {"carne": ["Carne", "it_g_carne"], "erva": ["Erva", "it_erva_lua"], "minerio": ["Minério", "it_ferro"], "selo": ["Selos", "it_selo"],
-	"sopa": ["Sopa", "it_g_sopa"], "antidoto": ["Antídoto", "it_g_antidoto"], "amolar": ["Pedra de amolar", "it_g_amolar"], "oleo": ["Óleo", "it_g_oleo"], "broquel": ["Broquel", "it_g_broquel"]}
+	"sopa": ["Sopa", "it_g_sopa"], "antidoto": ["Antídoto", "it_g_antidoto"], "amolar": ["Pedra de amolar", "it_g_amolar"], "oleo": ["Óleo", "it_g_oleo"], "broquel": ["Broquel", "it_g_broquel"],
+	"la": ["Lã do Vale", "it_r_la"], "seda": ["Fio de seda", "it_r_seda"], "prego": ["Ferragens", "it_r_prego"], "viga": ["Viga reforçada", "it_r_viga"], "vidro": ["Vidro do farol", "it_r_vidro"], "eco": ["Cristal sonoro", "it_r_eco"], "cera": ["Cera de abelha", "it_r_cera"], "gelo": ["Gelo eterno", "it_r_gelo"], "brasa": ["Brasa viva", "it_r_brasa"], "corrente": ["Corrente das celas", "it_r_corrente"], "esporo": ["Cogumelo dourado", "it_r_esporo"]}
+## Materiais raros: cada um só cai em uma missão, e as obras pedem (MISSOES[m]["raro"], SALAS[id]["raros"]).
+const RAROS := ["la", "seda", "prego", "viga", "vidro", "eco", "cera", "gelo", "brasa", "corrente", "esporo"]
 ## Itens da mochila: o que fazem, o custo, e em que nível da Oficina aparecem (sopa e antídoto são da Cozinha).
 const ITEM := {
 	"sopa": {"diz": "Cura %d do grupo.", "n": 34, "custo": {"carne": 1, "erva": 1}, "vale": 7, "onde": "cozinha", "nv": 1},
@@ -81,19 +84,19 @@ const MISSOES := {
 	"celeiro": {"at": 26, "nome": "Barulho no celeiro", "lugar": "Fazenda do Vale", "seg": 300, "seg1": 45, "regiao": 4, "peca": 10, "pg": "ovelha", "cor": Color("dfe8ff"), "obj": "Ovelhas", "obj_n": 11,
 		"pedido": "Um lobo ronda o celeiro e as ovelhas fugiram. Ninguém dorme aqui faz três noites.",
 		"obj_diz": "Junte ovelhas: a cada 11, uma volta para o curral e anima o grupo, que recupera saúde.",
-		"obj_ok": "Ovelha salva! (%d de 3)", "desafio": "Salvar as 3 ovelhas", "salario": 0, "paga": 34, "mat": {"carne": 3, "erva": 2, "minerio": 2}, "xp": 40,
+		"obj_ok": "Ovelha salva! (%d de 3)", "desafio": "Salvar as 3 ovelhas", "salario": 0, "paga": 34, "mat": {"erva": 4}, "raro": "la", "xp": 40,
 		"inimigos": [{"nome": "Lobo faminto", "look": "lobo", "big": 1.15, "hp": 430, "seq": [["golpe", 2, 18], ["golpe", 2, 22], ["bote", 3, 58]]}],
 		"perigos": ["bote"], "final": "O lobo foi embora com um osso na boca. As ovelhas contaram o resto da noite em voz alta."},
 	"ninho": {"at": 31, "nome": "O ninho da Tecelã", "lugar": "Grutas do bosque", "seg": 600, "seg1": 240, "regiao": 10, "peca": 6, "pg": "casulo", "cor": Color("b79af2"), "obj": "Aldeões", "obj_n": 11,
 		"pedido": "Três aldeões sumiram perto das grutas. Só voltaram os fios de seda.",
 		"obj_diz": "Junte casulos: a cada 11, um aldeão se solta, cura o grupo e joga uma pedra na aranha.",
-		"obj_ok": "Aldeão solto! (%d de 3)", "desafio": "Soltar os 3 aldeões", "salario": 10, "paga": 40, "mat": {"erva": 4, "carne": 2, "minerio": 2}, "xp": 50,
+		"obj_ok": "Aldeão solto! (%d de 3)", "desafio": "Soltar os 3 aldeões", "salario": 10, "paga": 40, "mat": {"minerio": 4}, "raro": "seda", "xp": 50,
 		"inimigos": [{"nome": "Tecelã", "look": "aranha", "big": 1.55, "hp": 900, "seq": [["veneno", 2, 24], ["teia", 2, 20], ["bote", 3, 112]]}],
 		"perigos": ["veneno", "teia", "bote"], "final": "Os três voltaram para casa enrolados em seda. Dizem que nunca dormiram tão bem."},
 	"estrada": {"at": 36, "nome": "Emboscada na estrada", "lugar": "Estrada de Alcor", "seg": 1200, "seg1": 480, "regiao": 4, "peca": 7, "pg": "caixa", "cor": Color("e0a35c"), "obj": "Cargas", "obj_n": 11,
 		"pedido": "Dois ladrões param toda carroça que vem de Alcor. A comida da vila está com eles.",
 		"obj_diz": "Junte caixas: a cada 11, uma carga volta para vocês e vira escudo.",
-		"obj_ok": "Carga recuperada! (%d de 3)", "desafio": "Recuperar as 3 cargas", "salario": 12, "paga": 48, "mat": {"carne": 5, "minerio": 3}, "xp": 60,
+		"obj_ok": "Carga recuperada! (%d de 3)", "desafio": "Recuperar as 3 cargas", "salario": 12, "paga": 48, "mat": {"carne": 6}, "raro": "prego", "xp": 60,
 		"inimigos": [
 			{"nome": "Olho-Torto", "look": "batedor", "big": 1.0, "hp": 490, "seq": [["golpe", 2, 26], ["furto", 3, 18]]},
 			{"nome": "Mira-Fina", "look": "arqueiro", "big": 1.0, "hp": 440, "seq": [["mira", 3, 42], ["golpe", 2, 24]]}],
@@ -101,7 +104,7 @@ const MISSOES := {
 	"ponte": {"at": 41, "nome": "Pedágio de goblin", "lugar": "Ponte do Desfiladeiro", "seg": 1800, "seg1": 900, "regiao": 5, "peca": 11, "pg": "tabua", "cor": Color("e0a35c"), "obj": "Tábuas", "obj_n": 11,
 		"pedido": "Dois goblins desmontaram a ponte e cobram pedágio pela falta dela.",
 		"obj_diz": "Junte tábuas: a cada 11, um pedaço da ponte volta ao lugar, e cai na cabeça deles.",
-		"obj_ok": "Ponte consertada! (%d de 3)", "desafio": "Consertar a ponte toda", "salario": 14, "paga": 56, "mat": {"minerio": 5, "erva": 3}, "xp": 70,
+		"obj_ok": "Ponte consertada! (%d de 3)", "desafio": "Consertar a ponte toda", "salario": 14, "paga": 56, "mat": {"minerio": 6}, "raro": "viga", "xp": 70,
 		"inimigos": [
 			{"nome": "Tranca-Ponte", "look": "goblin_guerreiro", "big": 1.0, "hp": 720, "seq": [["pedra", 2, 18], ["golpe", 2, 38]]},
 			{"nome": "Conta-Moeda", "look": "goblin_xama", "big": 1.0, "hp": 590, "seq": [["veneno", 3, 24], ["furto", 3, 26]]}],
@@ -109,13 +112,13 @@ const MISSOES := {
 	"farol": {"at": 51, "nome": "A voz da maré", "lugar": "Enseada do farol", "seg": 2700, "seg1": 1500, "regiao": 7, "peca": 12, "pg": "lampada", "cor": Color("ffd86a"), "obj": "Lampiões", "obj_n": 11,
 		"pedido": "Toda noite uma voz canta no mar, e os pescadores acordam na água. Ajudem!",
 		"obj_diz": "Junte lampiões: a cada 11, a luz acorda todo mundo e queima a névoa do espectro.",
-		"obj_ok": "Mais uma luz! (%d de 3)", "desafio": "Acender as 3 luzes", "salario": 16, "paga": 64, "mat": {"carne": 5, "erva": 4}, "xp": 82,
+		"obj_ok": "Mais uma luz! (%d de 3)", "desafio": "Acender as 3 luzes", "salario": 16, "paga": 64, "mat": {"carne": 8}, "raro": "vidro", "xp": 82,
 		"inimigos": [{"nome": "Voz da Maré", "look": "espectro", "big": 1.25, "hp": 1900, "seq": [["sono", 2, 26], ["golpe", 2, 48], ["bote", 3, 150]]}],
 		"perigos": ["sono", "bote"], "final": "A voz só queria companhia. Agora canta baixinho, e a vila inteira dorme embalada."},
 	"cristal": {"at": 66, "nome": "Asas no escuro", "lugar": "Mina de cristal", "seg": 3600, "seg1": 2400, "regiao": 10, "peca": 13, "pg": "cristal", "cor": Color("c07aff"), "obj": "Cristais", "obj_n": 11,
 		"pedido": "Os cristais acenderam e acordaram dois morcegos do tamanho de uma mesa.",
 		"obj_diz": "Junte cristais: a cada 11, a luz deles dá carga aos três heróis.",
-		"obj_ok": "Cristal aceso! (%d de 3)", "desafio": "Acender os 3 cristais", "salario": 18, "paga": 74, "mat": {"minerio": 7, "erva": 4}, "xp": 94,
+		"obj_ok": "Cristal aceso! (%d de 3)", "desafio": "Acender os 3 cristais", "salario": 18, "paga": 74, "mat": {"minerio": 9}, "raro": "eco", "xp": 94,
 		"inimigos": [
 			{"nome": "Asa-Rota", "look": "morcego", "big": 1.25, "hp": 900, "seq": [["dreno", 2, 34], ["golpe", 2, 38]]},
 			{"nome": "Meia-Noite", "look": "morcego", "big": 1.4, "hp": 1000, "seq": [["dreno", 3, 48], ["mira", 3, 56]]}],
@@ -123,25 +126,25 @@ const MISSOES := {
 	"urso": {"at": 86, "nome": "O urso da caverna", "lugar": "Encosta fria", "seg": 5400, "seg1": 3600, "regiao": 11, "peca": 8, "pg": "mel", "cor": Color("ffb52e"), "obj": "Mel", "obj_n": 11,
 		"pedido": "Um urso enorme tomou a mina de ferro. Não queremos machucá-lo. Só mandar embora.",
 		"obj_diz": "Junte mel: a cada 11, o urso para e come. Ele perde 2 jogadas.",
-		"obj_ok": "Pausa para o mel! (%d de 3)", "desafio": "Meia saúde no fim", "salario": 20, "paga": 86, "mat": {"minerio": 9, "erva": 4}, "xp": 106,
+		"obj_ok": "Pausa para o mel! (%d de 3)", "desafio": "Meia saúde no fim", "salario": 20, "paga": 86, "mat": {"erva": 10}, "raro": "cera", "xp": 106,
 		"inimigos": [{"nome": "Rochedo", "look": "urso_caverna", "big": 1.2, "hp": 2900, "seq": [["couro", 1, 0], ["golpe", 2, 74], ["rugido", 2, 50], ["bote", 3, 200]]}],
 		"perigos": ["couro", "rugido", "bote"], "final": "Rochedo desceu a encosta com dois potes de mel e sem olhar para trás."},
 	"cume": {"at": 101, "nome": "O guardião esquecido", "lugar": "Trilha dos Vigias", "seg": 7200, "seg1": 5400, "regiao": 17, "peca": 14, "pg": "lenha", "cor": Color("ff9a3a"), "obj": "Fogueiras", "obj_n": 11,
 		"pedido": "O inverno acabou, mas um guardião de gelo não ficou sabendo. A trilha segue fechada.",
 		"obj_diz": "Junte lenha: a cada 11, uma fogueira derrete todo o gelo do tabuleiro e aquece o grupo.",
-		"obj_ok": "Fogueira acesa! (%d de 3)", "desafio": "Acender as 3 fogueiras", "salario": 22, "paga": 98, "mat": {"minerio": 8, "carne": 7}, "xp": 118,
+		"obj_ok": "Fogueira acesa! (%d de 3)", "desafio": "Acender as 3 fogueiras", "salario": 22, "paga": 98, "mat": {"carne": 11}, "raro": "gelo", "xp": 118,
 		"inimigos": [{"nome": "Último Inverno", "look": "guardiao_gelo", "big": 1.15, "hp": 2700, "seq": [["gelo", 2, 34], ["golpe", 2, 60], ["rugido", 2, 42], ["bote", 3, 165]]}],
 		"perigos": ["gelo", "rugido", "bote"], "final": "Quando o gelo rachou, havia uma pena cinzenta lá dentro. Toras guardou no salão."},
 	"cinzas": {"at": 111, "nome": "Fagulha", "lugar": "Pasto em cinzas", "seg": 10800, "seg1": 7200, "regiao": 19, "peca": 15, "pg": "balde", "cor": Color("6ab4f0"), "obj": "Baldes", "obj_n": 11,
 		"pedido": "Um auroque corre em chamas pelo pasto. Não é maldade: ele está com medo.",
 		"obj_diz": "Junte baldes: a cada 11, a água apaga o fogo do grupo e esfria o bicho.",
-		"obj_ok": "Água nele! (%d de 3)", "desafio": "Usar os 3 baldes", "salario": 24, "paga": 112, "mat": {"carne": 9, "erva": 7}, "xp": 130,
+		"obj_ok": "Água nele! (%d de 3)", "desafio": "Usar os 3 baldes", "salario": 24, "paga": 112, "mat": {"erva": 12}, "raro": "brasa", "xp": 130,
 		"inimigos": [{"nome": "Fagulha", "look": "auroque_brasa", "big": 1.15, "hp": 3700, "seq": [["brasa", 2, 34], ["golpe", 2, 72], ["brasa", 2, 40], ["bote", 3, 195]]}],
 		"perigos": ["brasa", "bote"], "final": "Sem as chamas, Fagulha era só um bezerro grande e assustado. Agora mora na fazenda."},
 	"celas": {"at": 131, "nome": "A última cela", "lugar": "Toca dos goblins", "seg": 14400, "seg1": 10800, "regiao": 22, "peca": 16, "pg": "chave", "cor": Color("ffd05a"), "obj": "Chaves", "obj_n": 11,
 		"pedido": "O velho rei caiu, mas os carcereiros não largaram as chaves. Ainda tem gente lá dentro.",
 		"obj_diz": "Junte chaves: a cada 11, uma cela se abre e o preso ajuda na luta.",
-		"obj_ok": "Cela aberta! (%d de 3)", "desafio": "Abrir as 3 celas", "salario": 26, "paga": 128, "mat": {"minerio": 11, "carne": 7}, "xp": 142,
+		"obj_ok": "Cela aberta! (%d de 3)", "desafio": "Abrir as 3 celas", "salario": 26, "paga": 128, "mat": {"minerio": 13}, "raro": "corrente", "xp": 142,
 		"inimigos": [
 			{"nome": "Tranca", "look": "goblin_guerreiro", "big": 1.15, "hp": 1900, "seq": [["pedra", 2, 26], ["bote", 3, 105]]},
 			{"nome": "Cochicho", "look": "goblin_xama", "big": 1.1, "hp": 1600, "seq": [["sono", 3, 26], ["furto", 2, 26], ["veneno", 3, 26]]}],
@@ -149,7 +152,7 @@ const MISSOES := {
 	"mina": {"at": 147, "nome": "O que cresce no fundo", "lugar": "Mina Velha", "seg": 21600, "seg1": 14400, "regiao": 25, "peca": 12, "pg": "lampada", "cor": Color("ffd86a"), "obj": "Lampiões", "obj_n": 11,
 		"pedido": "Dois ladrões ficaram para trás na mina, e os fungos tomaram conta deles. Tragam os dois de volta.",
 		"obj_diz": "Junte lampiões: a cada 11, a luz limpa todos os males e queima os fungos.",
-		"obj_ok": "Mais uma luz! (%d de 3)", "desafio": "Acender as 3 luzes", "salario": 28, "paga": 146, "mat": {"minerio": 12, "erva": 10}, "xp": 156,
+		"obj_ok": "Mais uma luz! (%d de 3)", "desafio": "Acender as 3 luzes", "salario": 28, "paga": 146, "mat": {"erva": 14}, "raro": "esporo", "xp": 156,
 		"inimigos": [
 			{"nome": "Barba-de-Fungo", "look": "brutamontes_fungo", "big": 1.1, "hp": 2150, "seq": [["couro", 2, 0], ["golpe", 2, 50], ["bote", 3, 110]]},
 			{"nome": "Olho-Roxo", "look": "arqueiro_fungo", "big": 1.0, "hp": 1800, "seq": [["veneno", 2, 28], ["mira", 3, 56], ["teia", 3, 28]]}],
@@ -159,15 +162,23 @@ const MISSOES := {
 ## Construções. at = quem precisa estar de pé antes; cada nível dá um pouco, e os marcos dão algo novo.
 const ORD_SALA := ["cozinha", "aloj", "portao", "patio", "oficina", "salao"]
 const SALAS := {
-	"salao": {"nome": "Salão dos Vigias", "art": "v_torre_", "looks": 2, "diz": "Aqui se decidem as missões e a ordem do dia.", "cada": "+4% de selos por missão", "marcos": {3: "Duas equipes na rua ao mesmo tempo", 6: "Duas obras ao mesmo tempo", 9: "Dano da equipe +10%"}, "mat": ["minerio", "carne"]},
-	"cozinha": {"nome": "Cozinha e Despensa", "art": "v_curral_", "looks": 2, "diz": "Aqui se guarda o que a guilda junta e se fazem sopa e antídoto.", "cada": "+3 lugares para cada material", "marcos": {1: "Ordem do dia e mochila", 3: "Mochila abre com 8 peças", 6: "Mochila abre com 7 peças", 9: "Mochila abre com 6 peças"}, "mat": ["minerio", "erva"]},
-	"aloj": {"nome": "Alojamento", "art": "v_estalagem_", "looks": 2, "diz": "Quem volta de missão descansa aqui.", "cada": "Descanso 6% mais curto", "marcos": {4: "Conversar descansa o dobro", 8: "Saúde da equipe +10%"}, "mat": ["carne", "erva"]},
-	"portao": {"nome": "Portão", "art": "v_portao_", "looks": 2, "diz": "Aqui chegam os vizinhos, o mercador e as visitas.", "cada": "Encomendas pagam 5% a mais", "marcos": {1: "Encomendas dos vizinhos", 2: "Mercador e visitas", 4: "Três encomendas por vez", 7: "Quatro encomendas por vez"}, "mat": ["minerio", "carne"]},
-	"patio": {"nome": "Pátio de Treino", "art": "v_campo_", "looks": 3, "diz": "Aqui se treina. O Pátio também decide até onde os heróis podem subir de nível.", "cada": "Nível máximo dos heróis +1", "marcos": {1: "Treinar", 5: "Treino rende o dobro"}, "mat": ["carne", "minerio"]},
-	"oficina": {"nome": "Oficina", "art": "v_oficina_", "looks": 3, "diz": "Aqui se fazem os itens de ferro e óleo.", "cada": "Itens da mochila 5% mais fortes", "marcos": {1: "Pedra de amolar", 2: "Óleo", 3: "Broquel"}, "mat": ["minerio", "erva"]},
+	"salao": {"nome": "Salão dos Vigias", "art": "v_torre_", "looks": 2, "diz": "Aqui se decidem as missões e a ordem do dia.", "cada": "+4% de selos por missão", "marcos": {3: "Duas equipes na rua ao mesmo tempo", 6: "Duas obras ao mesmo tempo", 9: "Dano da equipe +10%"}, "mat": "minerio",
+		"raros": [{}, {"seda": 2}, {"prego": 2}, {"viga": 3}, {"vidro": 3}, {"eco": 3, "vidro": 2}, {"cera": 3, "eco": 2}, {"gelo": 3, "vidro": 2}, {"brasa": 3, "cera": 2}, {"corrente": 3, "brasa": 2, "esporo": 2}]},
+	"cozinha": {"nome": "Cozinha e Despensa", "art": "v_curral_", "looks": 2, "diz": "Aqui se guarda o que a guilda junta e se fazem sopa e antídoto.", "cada": "+3 lugares para carne, erva e minério", "marcos": {1: "Ordem do dia e mochila", 3: "Mochila abre com 8 peças", 6: "Mochila abre com 7 peças", 9: "Mochila abre com 6 peças"}, "mat": "erva",
+		"raros": [{"la": 1}, {"la": 2}, {"prego": 2}, {"la": 3}, {"vidro": 2}, {"eco": 2, "la": 2}, {"cera": 3, "seda": 2}, {"gelo": 3, "la": 2}, {"brasa": 3, "cera": 2}, {"corrente": 3, "gelo": 2}]},
+	"aloj": {"nome": "Alojamento", "art": "v_estalagem_", "looks": 2, "diz": "Quem volta de missão descansa aqui.", "cada": "Descanso 6% mais curto", "marcos": {4: "Conversar descansa o dobro", 8: "Saúde da equipe +10%"}, "mat": "erva",
+		"raros": [{"la": 2}, {"seda": 2}, {"la": 3}, {"viga": 2}, {"vidro": 2}, {"eco": 2, "seda": 2}, {"cera": 3, "la": 2}, {"gelo": 2, "seda": 2}, {"brasa": 2, "la": 2}, {"corrente": 3, "cera": 2}]},
+	"portao": {"nome": "Portão", "art": "v_portao_", "looks": 2, "diz": "Aqui chegam os vizinhos, o mercador e as visitas.", "cada": "Encomendas pagam 5% a mais", "marcos": {1: "Encomendas dos vizinhos", 2: "Mercador e visitas", 4: "Três encomendas por vez", 7: "Quatro encomendas por vez"}, "mat": "carne",
+		"raros": [{"seda": 2}, {"la": 2}, {"prego": 2}, {"viga": 3}, {"viga": 3}, {"vidro": 3, "prego": 2}, {"eco": 3, "viga": 2}, {"gelo": 3, "prego": 2}, {"brasa": 2, "viga": 2}, {"corrente": 3, "eco": 2}]},
+	"patio": {"nome": "Pátio de Treino", "art": "v_campo_", "looks": 3, "diz": "Aqui se treina. O Pátio também decide até onde os heróis podem subir de nível.", "cada": "Nível máximo dos heróis +1", "marcos": {1: "Treinar", 5: "Treino rende o dobro"}, "mat": "carne",
+		"raros": [{"prego": 2}, {"seda": 2}, {"viga": 2}, {"prego": 3}, {"vidro": 2}, {"eco": 2, "viga": 2}, {"cera": 2, "prego": 2}, {"gelo": 3, "cera": 2}, {"brasa": 3, "gelo": 2}, {"esporo": 3, "brasa": 2}]},
+	"oficina": {"nome": "Oficina", "art": "v_oficina_", "looks": 3, "diz": "Aqui se fazem os itens de ferro e óleo.", "cada": "Itens da mochila 5% mais fortes", "marcos": {1: "Pedra de amolar", 2: "Óleo", 3: "Broquel"}, "mat": "minerio",
+		"raros": [{"viga": 2}, {"prego": 2}, {"seda": 3}, {"viga": 2}, {"vidro": 3}, {"eco": 3, "seda": 2}, {"cera": 2, "vidro": 2}, {"gelo": 2, "eco": 2}, {"brasa": 3, "eco": 2}, {"esporo": 3, "corrente": 2}]},
 }
 const NIVEL_SALA := 10
 ## Tempo de obra por nível: acompanha o tempo das missões da mesma altura do jogo.
+## Nome curto, para caber ao lado dos números.
+const CURTO := {"salao": "Salão", "cozinha": "Cozinha", "aloj": "Alojamento", "portao": "Portão", "patio": "Pátio", "oficina": "Oficina"}
 const SEG_OBRA := [300, 900, 1800, 2700, 3600, 5400, 7200, 10800, 14400, 21600]
 
 ## Lugares do mapa da guilda. tipo "sala" se reergue; "campo" já está lá. bg: interior ou região do cenário.

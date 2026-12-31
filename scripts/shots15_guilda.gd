@@ -41,7 +41,7 @@ func run(mm, a: Array) -> void:
 					Guilda.entra(h)
 			else:
 				_todos()
-				Guilda.e()["mat"] = {"carne": 6, "erva": 4, "minerio": 7}
+				Guilda.e()["mat"] = {"carne": 6, "erva": 4, "minerio": 7, "la": 3, "seda": 1, "prego": 1}
 				Guilda.e()["itens"] = {"sopa": 2, "antidoto": 1, "broquel": 1}
 				Guilda.e()["selo"] = 130
 				Guilda.e()["vistos"]["ordem"] = 1
@@ -521,7 +521,7 @@ func _fluxo() -> void:
 	Guilda.e()["salas"]["aloj"] = 1
 	Guilda.e()["salas"]["portao"] = 1
 	Guilda.e()["obras"]["portao"] = {"tot": 60, "resta": 0.0, "t": Guilda.agora()}
-	Guilda.e()["mat"] = {"carne": 9, "erva": 9, "minerio": 9}
+	Guilda.e()["mat"] = {"carne": 9, "erva": 9, "minerio": 9, "la": 9, "seda": 9, "prego": 9}
 	main.goto_guilda()
 	await main._wait_real(1.6)
 	await _foto("fx_36_mapa")

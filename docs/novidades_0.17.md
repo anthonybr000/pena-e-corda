@@ -1,4 +1,4 @@
-# Novidades da 0.17 para a Play Store
+# Novidades da 0.17.1 para a Play Store
 
 Escritas para quem está na **0.15**. Cole tudo no campo **Notas da versão** (o Play Console separa os idiomas pelas marcas). Cada idioma tem menos de 500 caracteres. Se o Console reclamar de um idioma, apague o bloco dele.
 
@@ -7,7 +7,7 @@ Escritas para quem está na **0.15**. Cole tudo no campo **Notas da versão** (o
 VERSÃO 0.17: A GUILDA
 • Novo modo: abra a guilda na fase 26
 • 6 heróis, cada um com peça, poderes e história
-• 11 missões que chegam conforme você avança
+• 11 missões, cada uma com um material só dela para as obras
 • Reerga a casa dos Vigias e passeie por ela
 • Escolha aprimoramentos que mudam o ataque e a roupa
 • Trabalho, encomendas, mercador e conversas na fogueira
@@ -21,7 +21,7 @@ Obrigado, testadores!
 VERSION 0.17: THE GUILD
 • New mode: open the guild at level 26
 • 6 heroes, each with their own piece, powers and story
-• 11 missions that arrive as you advance
+• 11 missions, each with its own building material
 • Rebuild the Wardens' house and walk around it
 • Pick upgrades that change attacks and outfits
 • Work, orders, a merchant and campfire talks
@@ -35,7 +35,7 @@ Thank you, testers!
 VERSIÓN 0.17: EL GREMIO
 • Nuevo modo: abre el gremio en el nivel 26
 • 6 héroes, cada uno con su pieza, poderes e historia
-• 11 misiones que llegan a medida que avanzas
+• 11 misiones, cada una con su propio material de obra
 • Reconstruye la casa de los Vigías y recórrela
 • Elige mejoras que cambian el ataque y la ropa
 • Trabajo, encargos, mercader y charlas en la hoguera
@@ -49,7 +49,7 @@ AÑO NUEVO
 0.17 版：公会
 • 全新模式：第26关开启公会
 • 6位英雄，各有专属棋子、技能和故事
-• 11个任务，随冒险推进陆续到来
+• 11个任务，每个都有独有的建筑材料
 • 重建守望者之家，四处逛逛
 • 选择强化，改变攻击方式和服装
 • 工作、订单、商人和篝火夜谈
@@ -63,7 +63,7 @@ AÑO NUEVO
 バージョン0.17：ギルド
 • 新モード：ステージ26でギルドが開く
 • 専用のピース、技、物語を持つヒーロー6人
-• 進むほど届く11の任務
+• 11の任務、それぞれに専用の建築素材
 • 守り人の家を建て直して歩き回ろう
 • 攻撃と見た目が変わる強化
 • 仕事、注文、商人、たき火の語らい
@@ -77,7 +77,7 @@ AÑO NUEVO
 0.17 버전: 길드
 • 새 모드: 스테이지 26에서 길드가 열려요
 • 저마다의 블록, 기술, 이야기를 가진 영웅 6명
-• 모험을 진행하면 찾아오는 임무 11개
+• 임무 11개, 저마다 고유한 건축 재료
 • 파수꾼의 집을 다시 세우고 둘러보세요
 • 공격과 옷이 달라지는 강화
 • 일, 주문, 상인, 모닥불 대화

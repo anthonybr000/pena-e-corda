@@ -18,7 +18,7 @@ general/ios/enabled=false
 
 config/name="Pena & Corda"
 config/description="Match-3 RPG de arqueiro — Ato 1: Pedravale"
-config/version="0.17.0"
+config/version="0.17.1"
 run/main_scene="res://scenes/main.tscn"
 config/quit_on_go_back=false
 config/features=PackedStringArray("4.6", "GL Compatibility")

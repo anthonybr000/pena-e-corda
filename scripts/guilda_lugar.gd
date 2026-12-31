@@ -678,6 +678,16 @@ func _folha_obra() -> void:
 		var falta: bool = Guilda.tem_mat(k) < int(custo[k])
 		q.add_child(UiKit.ink("%d/%d" % [Guilda.tem_mat(k), int(custo[k])], 22, Color("b3321f") if falta else UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true))
 		c.add_child(q)
+	# o que falta e só existe numa missão: diz onde e leva até lá
+	var ida := ""
+	for k in custo:
+		if not k in Guilda.RAROS or Guilda.tem_mat(k) >= int(custo[k]):
+			continue
+		var m := Guilda.onde_cai(k)
+		var ab := Guilda.aberta(m)
+		v.add_child(GUi.raro(k, tr("Só na missão: %s.") % tr(Guilda.MISSOES[m]["nome"]) if ab else (tr("Só em um pedido que ainda não chegou (fase %d).") % int(Guilda.MISSOES[m]["at"]) if Guilda.fase() < int(Guilda.MISSOES[m]["at"]) else tr("Só em um pedido que ainda não chegou. Antes, vença: %s.") % tr(Guilda.MISSOES[Guilda.LISTA[maxi(0, Guilda.LISTA.find(Guilda.proxima()) - 1)]]["nome"])), "%d%%" % Guilda.chance_raro(m) if ab else "?", "de chance" if ab else "", ab, 740.0))
+		if ab and ida == "":
+			ida = m
 	v.add_child(UiKit.ink(tr("Tempo de obra: %s") % Guilda.tempo(Guilda.seg_obra(id)), 23, UiKit.INK, HORIZONTAL_ALIGNMENT_CENTER, true))
 	var tv := Guilda.trava_obra(id)
 	if tv != "":
@@ -688,6 +698,14 @@ func _folha_obra() -> void:
 	var x0 := GUi.bt("Voltar", Vector2(220, 78), false, 24)
 	x0.pressed.connect(tela._fecha)
 	pe.add_child(x0)
+	if ida != "":
+		var im := GUi.bt("Ir para a missão", Vector2(420, 82), true, 27)
+		im.name = "IrMissao"
+		im.pressed.connect(func():
+			tela._fecha()
+			tela._abre_missoes(ida))
+		pe.add_child(im)
+		return
 	var b := GUi.bt("Começar a obra", Vector2(420, 82), true, 27)
 	b.name = "ComecaObra"
 	b.disabled = tv != ""

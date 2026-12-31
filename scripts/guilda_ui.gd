@@ -5,6 +5,7 @@ extends RefCounted
 const UiKit = preload("res://scripts/ui_kit.gd")
 const Art = preload("res://scripts/art.gd")
 const Guilda = preload("res://scripts/guilda.gd")
+const Lay = preload("res://scripts/lay.gd")
 
 
 class BotaoHeroi extends Control:
@@ -524,3 +525,46 @@ static func item(k: String, txt: String, falta := false, lado := 46.0) -> HBoxCo
 	h.add_child(im)
 	h.add_child(UiKit.label(txt, 20, Color("ff9a8a") if falta else UiKit.CREAM, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
 	return h
+
+
+## Folga para a barra do Android, que cobria os botões do rodapé das folhas.
+static func folga() -> float:
+	return clampf(Lay.h() - 1700.0, 0.0, 90.0)
+
+
+## Caixa do material raro: ícone, nome, uma linha e, à direita, um número grande.
+static func raro(k: String, linha: String, num: String, sob: String, quente: bool, larg := 832.0) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.name = "Raro_" + k
+	p.custom_minimum_size = Vector2(larg, 0)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var b := StyleBoxFlat.new()
+	b.bg_color = Color("3d2a1a") if quente else Color("2c2119")
+	b.border_color = Color("ffcf5a") if quente else Color("6a5238")
+	b.set_border_width_all(4 if quente else 2)
+	b.set_corner_radius_all(20)
+	b.content_margin_left = 14
+	b.content_margin_right = 20
+	b.content_margin_top = 8
+	b.content_margin_bottom = 8
+	p.add_theme_stylebox_override("panel", b)
+	var h := UiKit.hbox(14, false)
+	p.add_child(h)
+	var ic := Art.rect(str(Guilda.MAT[k][1]), Vector2(84, 84))
+	ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(ic)
+	var t := VBoxContainer.new()
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	t.add_theme_constant_override("separation", 0)
+	h.add_child(t)
+	t.add_child(UiKit.label(str(Guilda.MAT[k][0]), 24, Color("ffe08a"), 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+	t.add_child(UiKit.wrap(UiKit.label(linha, 19, UiKit.CREAM, 3, HORIZONTAL_ALIGNMENT_LEFT), larg - 330.0))
+	var d := VBoxContainer.new()
+	d.custom_minimum_size = Vector2(170, 0)
+	d.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	d.add_theme_constant_override("separation", -4)
+	h.add_child(d)
+	d.add_child(UiKit.label(num, 38, Color("fff2b0"), 7, HORIZONTAL_ALIGNMENT_CENTER, true))
+	d.add_child(UiKit.label(sob, 16, Color(1, 1, 1, 0.75), 3, HORIZONTAL_ALIGNMENT_CENTER))
+	return p

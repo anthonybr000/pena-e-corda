@@ -177,7 +177,7 @@ func _aulas() -> void:
 		return
 	if not Guilda.vistos("obra") and Guilda.sala("cozinha") == 0:
 		_viu("obra")
-		await _guia([{"title": "Hora de reerguer", "art": _figura("v_curral_1"), "text": "Já dá para começar a primeira obra: a Cozinha.\n\nObras levam tempo, como as missões. Enquanto uma corre, a outra também."}])
+		await _guia([{"title": "Hora de reerguer", "art": _figura("v_curral_1"), "text": "Já dá para começar a primeira obra: a Cozinha.\n\nObras levam tempo, como as missões. Enquanto uma corre, a outra também."}, {"title": "Cada missão, um material", "art": _figura(Guilda.MAT["la"][1]), "text": "A equipe voltou com Lã do Vale. Ela só existe na missão do celeiro.\n\nCada missão tem o seu material, e cada obra pede os dela. Repita a missão certa para juntar o que falta."}])
 		await _foca(func(): return _pino("cozinha"), "Esta é a velha cozinha. Toque para ver de perto.", func(): return lugar != null)
 		return
 	if Guilda.vistos("ordem") and not Guilda.vistos("reuniao"):
@@ -577,6 +577,13 @@ func _proximo_passo() -> String:
 	var c := Guilda.Dados.ORD_SALA.filter(func(id): return aparece(id) and Guilda.trava_obra(id) == "")
 	if not c.is_empty():
 		return tr("Dá para começar uma obra: %s.") % tr(Guilda.SALAS[c[0]]["nome"])
+	for id in Guilda.Dados.ORD_SALA:
+		if not aparece(id) or Guilda.sala(id) >= Guilda.teto_sala() or Guilda.e()["obras"].has(id):
+			continue
+		var cs := Guilda.custo_sala(id)
+		for k in cs:
+			if k in Guilda.RAROS and Guilda.tem_mat(k) < int(cs[k]) and Guilda.aberta(Guilda.onde_cai(k)):
+				return tr("%s: falta %s. Só na missão: %s.") % [tr(Guilda.Dados.CURTO[id]), tr(Guilda.MAT[k][0]), tr(Guilda.MISSOES[Guilda.onde_cai(k)]["nome"])]
 	var p := Guilda.proxima()
 	if p != "" and Guilda.fase() < int(Guilda.MISSOES[p]["at"]):
 		return tr("A próxima missão nova chega na fase %d da campanha.") % int(Guilda.MISSOES[p]["at"])
@@ -675,7 +682,7 @@ func abre_folha(nome: String, corpo: Callable) -> void:
 	r.add_child(t)
 	var sc := ScrollContainer.new()
 	sc.position = Vector2(16, y + 70)
-	sc.size = Vector2(868, Lay.h() - Lay.bottom() - PE - y - 76)
+	sc.size = Vector2(868, Lay.h() - Lay.bottom() - GUi.folga() - PE - y - 76)
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
 	sc.scroll_deadzone = 14
@@ -684,7 +691,7 @@ func abre_folha(nome: String, corpo: Callable) -> void:
 	sc.add_child(v)
 	var b := GUi.bt("Fechar", Vector2(320, 76), false, 27)
 	b.name = "FechaFolha"
-	b.position = Vector2(290, Lay.h() - Lay.bottom() - PE + 10)
+	b.position = Vector2(290, Lay.h() - Lay.bottom() - GUi.folga() - PE + 10)
 	b.pressed.connect(_fecha)
 	r.add_child(b)
 	refaz = func():
@@ -730,22 +737,35 @@ func _sep() -> Control:
 
 # ---------------- missões ----------------
 
-func _abre_missoes() -> void:
+func _abre_missoes(alvo := "") -> void:
 	abre_folha("Missões", _lista_missoes)
+	if alvo != "":
+		await get_tree().process_frame
+		await get_tree().process_frame
+		var c: Control = folha.find_child("Missao_" + alvo, true, false) if folha else null
+		if c:
+			(c.get_parent().get_parent() as ScrollContainer).scroll_vertical = int(c.position.y)
+			UiKit.pulse(c.find_child("Equipe_" + alvo, true, false)) if c.find_child("Equipe_" + alvo, true, false) else null
 	for k in Guilda.novidades():
 		if k.begins_with("m_"):
 			Guilda.conferiu(k)
 	if Guilda.vitorias() == 0 and not Guilda.vistos("partida"):
 		await get_tree().create_timer(0.35).timeout
 		await _foca(func(): return folha.find_child("Equipe_celeiro", true, false) if folha else null, "O primeiro pedido chegou. Toque para montar a equipe.", func(): return folha == null or folha.name != "Folha")
+	elif Guilda.vitorias() > 0 and not Guilda.vistos("raro") and not quieto():
+		_viu("raro")
+		await get_tree().create_timer(0.4).timeout
+		if folha:
+			var cx: Control = folha.find_child("Raro_*", true, false)
+			await Foco.passo(self, {"txt": tr("Cada missão traz um material que só existe lá. Aqui você vê a chance de vir e qual obra pede. Mais estrelas, mais chance."), "alvo": func() -> Rect2: return cx.get_global_rect() if is_instance_valid(cx) else Rect2(450, 900, 0, 0)})
 
 
-## Quem chegou primeiro, depois as novas, as que já conhece e, no fim, só a próxima trancada.
+## Quem chegou primeiro, depois as novas, as que trazem o que falta para uma obra, o resto e, no fim, só a próxima trancada.
 func _lista_missoes(v: VBoxContainer) -> void:
 	var ab := Guilda.LISTA.filter(Guilda.aberta)
-	var peso := func(m): return 0 if not Guilda.viagem(m).is_empty() else (1 if int(Guilda.feita(m)["v"]) == 0 else 2)
+	var peso := func(m): return 0 if not Guilda.viagem(m).is_empty() else (1 if int(Guilda.feita(m)["v"]) == 0 else (2 if Guilda.procura(m) else 3))
 	ab.reverse()
-	for p in 3:
+	for p in 4:
 		for m in ab:
 			if peso.call(m) == p:
 				v.add_child(_carta_missao(m))
@@ -790,6 +810,8 @@ func _carta_missao(m: String) -> Control:
 	var pe := UiKit.hbox(12, false)
 	v.add_child(pe)
 	if via.is_empty():
+		v.add_child(_caixa_raro(m))
+		v.move_child(pe, -1)
 		pe.add_child(GUi.item("selo", "+%d" % int(d["paga"])))
 		for k in d["mat"]:
 			pe.add_child(GUi.item(k, "+%d" % int(d["mat"][k])))
@@ -821,6 +843,21 @@ func _carta_missao(m: String) -> Control:
 	at.call()
 	relogios.append([est, at])
 	return p
+
+
+## O que só esta missão traz, a chance de vir e para qual obra serve.
+func _caixa_raro(m: String, larg := 806.0) -> Control:
+	var k: String = Guilda.MISSOES[m]["raro"]
+	var c := Guilda.chance_raro(m)
+	var nova := int(Guilda.feita(m)["v"]) == 0
+	return GUi.raro(k, _uso_raro(k), "+2" if nova else "%d%%" % c, "na primeira vez" if nova else ("desta vez é certo" if c >= 100 else "de chance"), Guilda.procura(m), larg)
+
+
+func _uso_raro(k: String) -> String:
+	var u := Guilda.serve_para(k)
+	if u.is_empty():
+		return tr("Guarde: as próximas obras vão pedir.") if Guilda.tem_mat(k) == 0 else tr("Você tem %d. As próximas obras vão pedir.") % Guilda.tem_mat(k)
+	return tr("Você tem %d. Pedem: %s.") % [Guilda.tem_mat(k), " · ".join(u.map(func(q): return "%s %d" % [tr(Guilda.Dados.CURTO[q[0]]), q[2]]))]
 
 
 func _luta(m: String) -> void:
@@ -895,6 +932,9 @@ func _corpo_preparo(v: VBoxContainer, m: String, esc: Array, moch: Array) -> voi
 		c.queue_free()
 	var d: Dictionary = Guilda.MISSOES[m]
 	var papeis := esc.map(func(x): return Guilda.HEROIS[x]["papel"])
+	v.add_child(_caixa_raro(m, 780.0))
+	if int(Guilda.feita(m)["v"]) > 0:
+		v.add_child(UiKit.wrap(UiKit.ink(tr("Cada estrela aumenta a chance. Desafio cumprido traz +1: %s.") % tr(d["desafio"]), 17, UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT), 780.0))
 	v.add_child(UiKit.ink("O que espera por eles", 22, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
 	for g in d["perigos"]:
 		var p: Dictionary = Guilda.PERIGO[g]
@@ -1069,6 +1109,10 @@ func _resultado(f: Dictionary) -> void:
 	for i in 3:
 		var fez := bool(f["est"][i])
 		v.add_child(UiKit.ink(("★  " if fez else "☆  ") + ds[i], 23, Color("9a6a10") if fez else UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, fez))
+	var rr: Array = res["raro"]
+	var cr := GUi.raro(rr[0], _uso_raro(rr[0]) if rr[1] > 0 else tr("Desta vez não veio. Na próxima, vem com certeza."), "+%d" % rr[1] if rr[1] > 0 else "0", ("um a mais pelo desafio" if rr[1] > 1 and not res["primeira"] else "") if rr[1] > 0 else "", rr[1] > 0, 700.0)
+	cr.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	v.add_child(cr)
 	var fl := UiKit.hbox(26)
 	fl.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(fl)
@@ -1265,8 +1309,13 @@ func estado(x: String) -> String:
 
 func _abre_despensa() -> void:
 	abre_folha("Despensa", func(v: VBoxContainer):
-		v.add_child(UiKit.wrap(UiKit.label("Nada estraga. A Cozinha melhor guarda mais.", 19, Color(1, 1, 1, 0.7), 3), 840.0))
-		for k in Guilda.COLETA + Guilda.ITENS:
+		v.add_child(UiKit.wrap(UiKit.label("Nada estraga. Com a Cozinha melhor, cabe mais. Material de missão não tem limite.", 19, Color(1, 1, 1, 0.7), 3), 840.0))
+		for k in Guilda.COLETA + Guilda.RAROS + Guilda.ITENS:
+			if k in Guilda.RAROS:
+				var m := Guilda.onde_cai(k)
+				if Guilda.aberta(m) or Guilda.tem_mat(k) > 0:
+					v.add_child(GUi.raro(k, tr("Só na missão: %s.") % tr(Guilda.MISSOES[m]["nome"]) + "\n" + _uso_raro(k), str(Guilda.tem_mat(k)), "", Guilda.procura(m), 868.0))
+				continue
 			var ok: bool = k in Guilda.COLETA or Guilda.sabe_fazer(k)
 			var p := UiKit.panel(Vector2(868, 0))
 			v.add_child(p)

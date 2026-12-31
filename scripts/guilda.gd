@@ -12,6 +12,7 @@ const MAT := Dados.MAT
 const ITEM := Dados.ITEM
 const ITENS := Dados.ITENS
 const COLETA := Dados.COLETA
+const RAROS := Dados.RAROS
 const VALE := Dados.VALE
 const PERIGO := Dados.PERIGO
 const MISSOES := Dados.MISSOES
@@ -78,6 +79,12 @@ static func e() -> Dictionary:
 	if int(sl.get("salao", 0)) < 1:
 		sl["salao"] = 1
 	g["mat"].erase("obra")
+	# 0.17.1: material raro de cada missão; quem já venceu recebe o da primeira vez
+	if typeof(g.get("sem")) != TYPE_DICTIONARY:
+		g["sem"] = {}
+		for m in g["feitas"]:
+			if MISSOES.has(m) and int(g["feitas"][m].get("v", 0)) > 0:
+				g["mat"][MISSOES[m]["raro"]] = int(g["mat"].get(MISSOES[m]["raro"], 0)) + 2
 	return g
 
 
@@ -292,7 +299,7 @@ static func dorme(x: String, sim: bool) -> void:
 
 
 static func cabe(k: String) -> int:
-	return 99999 if k == "selo" else (4 + sala("cozinha") / 2 if ITEM.has(k) else 12 + 3 * sala("cozinha"))
+	return 99999 if k == "selo" or k in RAROS else (4 + sala("cozinha") / 2 if ITEM.has(k) else 12 + 3 * sala("cozinha"))
 
 
 ## Por que a tarefa não rende agora ("" = rende).
@@ -650,9 +657,10 @@ static func teto_sala() -> int:
 
 
 static func custo_sala(id: String) -> Dictionary:
-	var k := sala(id) + 1
-	var m: Array = SALAS[id]["mat"]
-	return {"selo": [20, 45, 75, 110, 150, 195, 245, 300, 360, 430][mini(9, k - 1)], m[0]: 2 + 2 * k, m[1]: 1 + int(1.5 * k)}
+	var n := mini(9, sala(id))
+	var c := {"selo": [20, 45, 75, 110, 150, 195, 245, 300, 360, 430][n], SALAS[id]["mat"]: 4 + 2 * n}
+	c.merge(SALAS[id]["raros"][n])
+	return c
 
 
 static func seg_obra(id: String) -> int:
@@ -817,6 +825,36 @@ static func seg_descanso(m: String, x := "") -> int:
 	return int(s)
 
 
+# ---------------- material raro: liga cada missão às obras ----------------
+
+## Em que missão ele cai.
+static func onde_cai(k: String) -> String:
+	for m in LISTA:
+		if MISSOES[m]["raro"] == k:
+			return m
+	return ""
+
+
+## Chance (%) de cair na próxima vitória. A primeira é certa, e depois de uma vez sem cair também.
+static func chance_raro(m: String) -> int:
+	return 100 if int(feita(m)["v"]) == 0 or e()["sem"].has(m) else 45 + 15 * estrelas(m)
+
+
+## Obras que já podem começar e pedem este material: [[construção, tem, precisa]].
+static func serve_para(k: String) -> Array:
+	var out := []
+	for id in Dados.ORD_SALA:
+		if sala_aparece(id) and sala(id) < teto_sala() and not e()["obras"].has(id) and custo_sala(id).has(k):
+			out.append([id, tem_mat(k), int(custo_sala(id)[k])])
+	return out
+
+
+## O que tem não chega para tudo o que as obras de agora pedem?
+static func procura(m: String) -> bool:
+	var k: String = MISSOES[m]["raro"]
+	return tem_mat(k) < serve_para(k).reduce(func(a, q): return a + q[2], 0)
+
+
 # ---------------- missões ----------------
 
 static func feita(m: String) -> Dictionary:
@@ -931,6 +969,7 @@ static func vence(m: String, est: Array, usados: Array = []) -> Dictionary:
 	var antes := LISTA.filter(aberta)
 	var f := feita(m)
 	var primeira := int(f["v"]) == 0
+	var caiu := 2 if primeira else int(randi() % 100 < chance_raro(m))
 	var r := {"itens": {}, "sobe": [], "oficio": [], "novas": 0, "primeira": primeira, "lacos": []}
 	if primeira:
 		est[1] = false        # "sem poderes" só conta depois da primeira vitória
@@ -944,6 +983,14 @@ static func vence(m: String, est: Array, usados: Array = []) -> Dictionary:
 		r["itens"][k] = int(d["mat"][k])
 	for k in r["itens"]:
 		ganha(k, int(r["itens"][k]))
+	if not primeira and caiu > 0 and bool(est[2]):
+		caiu += 1             # desafio cumprido nesta luta: vem um a mais
+	if caiu > 0:
+		e()["sem"].erase(m)
+		ganha(d["raro"], caiu)
+	else:
+		e()["sem"][m] = 1
+	r["raro"] = [d["raro"], caiu]
 	e()["rep"] = int(e()["rep"]) + 1 + int(r["novas"])
 	for x in equipe:
 		var n0 := nivel(x)
