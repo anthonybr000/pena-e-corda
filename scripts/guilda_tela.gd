@@ -1502,6 +1502,7 @@ func _dev() -> void:
 		var b := UiKit.button(str(o[0]), Vector2(600, 68), false, 22)
 		b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		b.pressed.connect(func():
+			ocupado = true      # quem faz as contas é a tela nova
 			o[1].call()
 			l.queue_free()
 			main.goto_guilda())
