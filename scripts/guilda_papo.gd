@@ -1,17 +1,23 @@
 extends RefCounted
-## Conversas na fogueira. Cada herói tem cinco, abertas uma por nível. Cada uma ensina algo sobre ele, e o que você
-## aprende vale no jogo: 1 comida ou item favorito, 2 ofício, 3 vida, 4 amizade com outro herói, 5 segundo poder.
+## Conversas na fogueira. Cada herói tem cinco. No fim de cada uma você descobre algo sobre ele, e isso vale no jogo.
+## O que a descoberta faz só aparece depois da conversa: antes, o caderno mostra uma página em branco.
 ## Resposta: [o que você diz, o que ele responde, presente]. Presente: "xp" (experiência) ou "sono" (descansa mais).
 
-const TIPOS := ["gosto", "oficio", "vida", "amigo", "poder"]
-const GOSTO := {"kaia": "amolar", "toras": "broquel", "mirela": "antidoto", "teo": "sopa", "dorn": "oleo", "pim": "sopa"}
-const AMIGO := {"kaia": "pim", "toras": "dorn", "mirela": "toras", "teo": "kaia", "dorn": "mirela", "pim": "teo"}
+## [nome da descoberta, o que ela muda]. Cada uma tem regra própria em guilda.gd ou guilda_luta.gd.
+const DESCOBERTA := {
+	"kaia": [["O primeiro corte", "Com pedra de amolar na mochila, o primeiro golpe dela na luta causa o triplo."], ["Olho de avó", "Quando ela caça, a cada 3 carnes traz uma erva que achou no caminho."], ["Palavra vale mais", "Ela não aceita mais que a metade: missões com Kaia custam 50% dos selos."], ["Pavio de emergência", "Uma vez por luta, se a saúde ficar baixa, ela acende o pavio que ganhou do Pim: dano em todos."], ["O passo da mãe", "Se ficar 4 jogadas sem usar poder, o próximo causa +50%."]],
+	"toras": [["Tempo para os outros", "Toda luta com ele começa com 25 de escudo."], ["Tum!", "Quando ele minera, a cada 4 pedras encontra um selo antigo que vale 2."], ["Sono de verdade", "Toras descansa na metade do tempo."], ["A porta e o portão", "Com Dorn na equipe, os escudos dos dois são 20% maiores."], ["Alguém responde", "No começo da luta ele já provoca: o primeiro golpe vai nele, pela metade."]],
+	"mirela": [["A Teimosa deu flor", "Todo dia nasce um antídoto de graça na despensa."], ["Etiqueta certa", "Antídoto cura 30, e não 12."], ["Pausa para todos", "Quando Mirela volta de uma missão, a equipe inteira descansa 25% mais rápido."], ["Bolinho da coruja", "Com Toras na equipe, as peças dele também curam um pouco."], ["Cheiro de manjericão", "Depois do Jardim Sereno, o grupo recupera saúde por 3 jogadas."]],
+	"teo": [["Mais sopa", "A sopa da mochila também dá carga aos três."], ["Receita quarenta e dois", "A cada 4 sopas que ele faz, sai uma a mais."], ["Três notas", "A primeira peça especial de cada luta dá carga aos três."], ["O arzinho pelo nariz", "Golpe em dupla de Téo com Kaia causa +60%."], ["A estrofe sem rima", "O Hino da Guilda também cura."]],
+	"dorn": [["Óleo no bolso", "Cada óleo da mochila pode ser usado duas vezes."], ["O martelo que bate certo", "A cada 4 itens de ferro que ele faz, sai um a mais."], ["Peso dividido", "Na obra com mais alguém, o trabalho anda ainda mais rápido."], ["Flor que não murcha", "Com Mirela na equipe, cada poder dela também dá escudo."], ["Laranja madura", "Bigorna usada na véspera do golpe atrasa os inimigos em 3 jogadas, e não 2."]],
+	"pim": [["Sopa QUENTE", "Com sopa na mochila, Pim começa a luta com o poder 1 pronto."], ["Ervas que estalam", "Quando ele colhe, a cada 4 ervas prepara um óleo."], ["A resposta foi sim", "O primeiro mal que cairia nele em cada luta não pega."], ["O show", "Com o Hino do Téo tocando, as peças do Pim causam o dobro."], ["O nome no topo", "Kabum! ganha um foguete dourado a mais, com o seu nome."]],
+}
 
 const CONVERSA := {
 	"kaia": [
 		{"nome": "O fio da lâmina", "fala": ["Está vendo esta marca na espada? Foi na minha primeira missão.", "Eu tinha dezesseis anos e achava que lâmina boa não precisava de cuidado.", "Ela travou na hora errada. Desde então, afio toda noite."],
 			"ops": [["Quem te ensinou a afiar?", "Ninguém. Errei até acertar. Quer ver? Me passa a pedra.", "xp"], ["Hoje eu afio para você.", "Hm. Ninguém nunca ofereceu isso. Pode ser. Mas eu confiro depois.", "sono"]],
-			"nota": "Adora uma pedra de amolar bem usada."},
+			"nota": "Afia a espada toda noite desde a primeira missão."},
 		{"nome": "Trilha de caça", "fala": ["Minha avó caçava sem fazer barulho nenhum. Dizia que o mato conta tudo.", "Galho torto, folha virada, passarinho quieto.", "Eu caço para a panela. Nunca por esporte."],
 			"ops": [["Me ensina um sinal.", "Passarinho quieto quer dizer que alguém passou. Agora, por exemplo. É o Pim.", "xp"], ["Sua avó teria orgulho.", "Ela diria que eu piso pesado. Mas diria sorrindo.", "sono"]],
 			"nota": "Aprendeu a caçar com a avó: lê o mato como ninguém."},
@@ -22,18 +28,18 @@ const CONVERSA := {
 			"ops": [["Você gosta dele!", "Eu tolero. Com muito carinho. É diferente.", "xp"], ["Seu segredo está seguro.", "Bom. Porque amanhã eu vou ensinar ele a pisar leve. Alguém precisa.", "sono"]],
 			"nota": "Guarda com cuidado o pavio que o Pim deu."},
 		{"nome": "Por que danço", "fala": ["Chamam de Dança das Lâminas. Sabe por quê?", "Minha mãe era dançarina. Eu queria ser também, mas a vila precisava de espada.", "Então juntei as duas coisas. Cada golpe é um passo que ela me ensinou."],
-			"ops": [["Dança uma vez sem espada?", "Quando Pedravale ficar pronta. Na praça. Pode cobrar.", "sono"], ["Agora entendo a sua luta.", "Então presta atenção na próxima. Vou fazer o passo final inteiro.", "xp"]],
+			"ops": [["Dança uma vez sem espada?", "Quando a guilda ficar pronta. Na praça de Pedravale. Pode cobrar.", "sono"], ["Agora entendo a sua luta.", "Então presta atenção na próxima. Vou fazer o passo final inteiro.", "xp"]],
 			"nota": "A Dança das Lâminas vem dos passos da mãe dela."}],
 	"toras": [
-		{"nome": "O portão", "fala": ["Vinte anos no portão de Pedravale. Eu sabia quem chegava só pelo passo.", "No dia do dragão, segurei a porta até a última pessoa sair.", "Um bom escudo é isso. Tempo para os outros."],
-			"ops": [["Você salvou a vila.", "Salvei gente. A vila a gente faz de novo. Já começamos.", "sono"], ["Como aguentou?", "Contando. Um, mais um, mais um. Foram oitenta e três pessoas.", "xp"]],
-			"nota": "Confia em um bom broquel mais do que em qualquer armadura."},
+		{"nome": "O portão", "fala": ["Vinte anos no portão desta casa. Eu sabia quem chegava só pelo passo.", "Na noite do incêndio, segurei a porta até a última pessoa sair.", "Um bom escudo é isso. Tempo para os outros."],
+			"ops": [["Você salvou todo mundo.", "Salvei gente. A casa a gente faz de novo. Já começamos.", "sono"], ["Como aguentou?", "Contando. Um, mais um, mais um. Foram oitenta e três pessoas.", "xp"]],
+			"nota": "Contou oitenta e três pessoas passando pela porta."},
 		{"nome": "Pedra boa", "fala": ["Escuta esta pedra. Toc. Ouviu? Oca. Não presta para muro.", "Agora esta. Tum. Essa segura uma casa.", "Meu pai dizia que gente é igual. É só bater à porta e escutar."],
 			"ops": [["E eu, que som faço?", "Tum. Senão eu não estava aqui.", "sono"], ["Me ensina a escutar a pedra?", "Encosta a mão e bate devagar. Isso. Você tem jeito.", "xp"]],
 			"nota": "Reconhece minério bom só pelo som."},
 		{"nome": "O sono do vigia", "fala": ["Vigia dorme com um olho aberto. Depois do portão, eu continuei assim.", "Ontem dormi a noite inteira. A noite inteira!", "Acordei assustado, achando que tinha faltado ao serviço."],
 			"ops": [["Aqui a gente reveza.", "É isso que eu ainda estou aprendendo. Revezar.", "sono"], ["O que mudou?", "Tem mais gente acordada. Antes era só eu.", "xp"]],
-			"nota": "Voltou a dormir bem, e por isso aguenta mais."},
+			"nota": "Dormiu uma noite inteira pela primeira vez em anos."},
 		{"nome": "O escudo do Dorn", "fala": ["Sabe a porta que o Dorn usa de escudo? É a porta do meu portão.", "Ele achou nas cinzas e não sabia de quem era.", "Quando contei, quis devolver. Eu disse: ela está no lugar certo."],
 			"ops": [["Foi um gesto bonito.", "Porta não é para ficar guardada. É para guardar alguém.", "sono"], ["Você sente falta dela?", "Eu vejo ela todo dia. E ela continua fazendo o serviço dela.", "xp"]],
 			"nota": "O escudo do Dorn era a porta do portão dele."},
@@ -43,10 +49,10 @@ const CONVERSA := {
 	"mirela": [
 		{"nome": "A semente", "fala": ["No dia em que cheguei, plantei uma semente onde era a cozinha.", "Todo mundo disse que nada nasce na cinza. É o contrário. Cinza é comida de planta.", "Já tem duas folhinhas. Quer dar um nome para ela?"],
 			"ops": [["Esperança.", "Esperança. Vou fazer uma plaquinha bem pequena.", "sono"], ["Você escolhe, foi você que plantou.", "Então vai ser Teimosa. Combina com a gente.", "xp"]],
-			"nota": "Faz os próprios antídotos e adora o cheiro deles."},
+			"nota": "Plantou uma semente nas cinzas da cozinha."},
 		{"nome": "Frascos", "fala": ["Este é para tosse. Este, para veneno. Este aqui é só limonada.", "Uma vez troquei os dois. O paciente sarou do veneno e pediu mais limonada.", "Desde então, eu coloco etiqueta."],
 			"ops": [["Posso ajudar com as etiquetas?", "Pode! Só não deixa o Pim perto. Ele escreveu BUM em três.", "xp"], ["Me vê uma limonada.", "Com hortelã? Senta. Remédio de verdade é parar um pouquinho.", "sono"]],
-			"nota": "Agora etiqueta todos os frascos e trabalha bem mais rápido."},
+			"nota": "Já trocou o antídoto pela limonada. Deu certo."},
 		{"nome": "Quem cuida de quem cuida", "fala": ["Todo mundo me pergunta se está bem. Ninguém pergunta se eu estou.", "Não é reclamação. É que eu fiquei boa em esconder.", "Hoje eu estou cansada. Pronto, falei."],
 			"ops": [["Obrigado por contar. Senta aqui.", "Obrigada por não tentar consertar. Só sentar já ajuda.", "sono"], ["O que faria bem para você?", "Água no rosto, pão quente e dez minutos de silêncio. Vou pedir isso mais vezes.", "xp"]],
 			"nota": "Aprendeu a dizer quando está cansada."},
@@ -59,11 +65,11 @@ const CONVERSA := {
 	"teo": [
 		{"nome": "Panela e viola", "fala": ["Tem gente que canta para ganhar comida. Eu cozinho para poder cantar.", "Barriga cheia escuta melhor. É ciência!", "Minha sopa tem um ingrediente secreto. É mais sopa."],
 			"ops": [["Conta o segredo de verdade.", "Tá. É uma folha de louro e uma mentira bem contada.", "xp"], ["Quero repetir.", "É a crítica mais linda que eu já recebi. Passa a cuia.", "sono"]],
-			"nota": "Não vai a lugar nenhum sem a própria sopa."},
+			"nota": "O ingrediente secreto da sopa é mais sopa."},
 		{"nome": "Receitas de estrada", "fala": ["Em cada vila eu aprendi um prato. Em troca, deixei uma música.", "Se você passar por Alcor e ouvir alguém assobiando errado, a culpa é minha.", "Tenho quarenta e uma receitas. E uma só que eu não consigo fazer."],
 			"ops": [["Qual?", "A do meu pai. Sempre falta alguma coisa. Acho que é ele reclamando do sal.", "sono"], ["Me ensina a mais fácil.", "Pão de frigideira! Farinha, água e coragem na hora de virar.", "xp"]],
-			"nota": "Sabe quarenta e uma receitas e cozinha cada vez mais rápido."},
-		{"nome": "O silêncio", "fala": ["Vou contar uma coisa sem rima.", "Depois do dragão, passei um mês sem cantar. A voz estava boa. Eu é que não estava.", "A primeira música que saiu foi aqui, na porta de vocês."],
+			"nota": "Só não consegue fazer a receita do pai."},
+		{"nome": "O silêncio", "fala": ["Vou contar uma coisa sem rima.", "No inverno passado, fiquei um mês sem cantar. A voz estava boa. Eu é que não estava.", "A primeira música que saiu foi aqui, na porta de vocês."],
 			"ops": [["Que bom que saiu aqui.", "Aqui o eco é bom. E tem gente para escutar.", "sono"], ["Como ela era?", "Curtinha. Três notas. Mas eram as minhas três notas.", "xp"]],
 			"nota": "Voltou a cantar na porta da guilda."},
 		{"nome": "Plateia difícil", "fala": ["Eu já fiz rei gargalhar. Já fiz ganso dançar.", "A Kaia eu nunca fiz rir. Tentei tudo. Tentei peruca.", "Ontem ela soltou um arzinho pelo nariz. Eu anotei a data."],
@@ -75,13 +81,13 @@ const CONVERSA := {
 	"dorn": [
 		{"nome": "Mãos pretas", "fala": ["Desculpa a mão suja. Óleo não sai. Nem com sabão da Mirela.", "Meu mestre dizia que mão limpa é mão que não consertou nada hoje.", "Você está com uma dobradiça rangendo na porta. Já arrumei."],
 			"ops": [["Nem percebi que rangia!", "Pois é. O conserto bom é o que ninguém percebe.", "sono"], ["O que mais precisa de óleo aqui?", "Tudo. Mas começa pela carroça. E pelo joelho do Toras.", "xp"]],
-			"nota": "Anda sempre com um frasco de óleo no bolso."},
+			"nota": "Conserta o que range antes de alguém notar."},
 		{"nome": "O martelo pequeno", "fala": ["Este martelo pequeno era da minha irmã. Ela fazia brinquedo.", "O grande bate forte. Este aqui bate certo.", "Uso o pequeno para terminar. Sempre."],
 			"ops": [["Posso ver um brinquedo?", "Tenho um. Uma galinha que anda. Anda torto, mas anda.", "sono"], ["Terminar bem é o mais difícil.", "Todo mundo começa bem. É no fim que se vê o ferreiro.", "xp"]],
 			"nota": "Termina cada peça com o martelo pequeno da irmã."},
 		{"nome": "Peso", "fala": ["Dizem que eu carrego muito peso. Porta, martelo, bigorna.", "Isso não pesa. Pesado era carregar sozinho.", "Quando a equipe entra na luta, eu até ando mais rápido. Repara."],
 			"ops": [["Reparei. Você quase correu.", "Não espalha. Tenho uma fama de pedra para manter.", "xp"], ["Divide o peso com a gente.", "Está dividido. Você está segurando a lanterna, não está?", "sono"]],
-			"nota": "Ficou mais leve desde que parou de carregar tudo sozinho."},
+			"nota": "Anda mais rápido quando não está sozinho."},
 		{"nome": "A flor de ferro", "fala": ["Fiz uma flor de ferro para a Mirela. Não murcha.", "Ela regou. Regou o ferro.", "Enferrujou um pouco. Ela disse que ficou mais bonita. Ficou mesmo."],
 			"ops": [["Faz um jardim inteiro.", "Já fiz sete. Estão escondidas atrás da forja. Não conta.", "xp"], ["Ela adorou, com certeza.", "Ela colocou na janela. Do lado da Teimosa, aquela planta que não desiste.", "sono"]],
 			"nota": "Fez uma flor de ferro para a Mirela, e ela regou."},
@@ -105,12 +111,3 @@ const CONVERSA := {
 			"ops": [["Você acabou com uma guerra.", "Eu acabei com o estoque inteiro! Mas valeu a pena.", "xp"], ["Guarda o maior para a festa.", "Já está guardado. Tem o nome de todo mundo nele. O seu fica no topo.", "sono"]],
 			"nota": "Já parou uma guerra com um foguete bem colocado."}],
 }
-
-## O que cada descoberta muda.
-static func efeito(id: String, i: int, nomes: Callable) -> String:
-	match TIPOS[i]:
-		"gosto": return "Com %s na mochila, começa a luta com meio poder 1 cheio." % nomes.call("item", GOSTO[id])
-		"oficio": return "Trabalha 20% mais rápido no ofício."
-		"vida": return "+6% de vida para a equipe em que estiver."
-		"amigo": return "+1 de laço com %s." % nomes.call("heroi", AMIGO[id])
-	return "O segundo poder fica 10% mais forte."

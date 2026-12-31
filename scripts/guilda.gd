@@ -1,132 +1,36 @@
 extends RefCounted
-## A guilda (protótipo): heróis, missões, tempo, profissões e salas. Só regras e dados; quem grava é game_data.gd
-## (GameData.guilda). Telas: guilda_tela.gd (sede), guilda_luta.gd (batalha) e guilda_cena.gd (cinemáticas).
+## A guilda: heróis, missões, tempo, ofícios, obras e novidades. Só regras; os dados e textos estão em
+## guilda_dados.gd e as conversas em guilda_papo.gd. Quem grava é game_data.gd (GameData.guilda).
+## Telas: guilda_tela.gd (mapa e lugares), guilda_heroi.gd (detalhes e evolução), guilda_luta.gd e guilda_cena.gd.
 
 const Papo = preload("res://scripts/guilda_papo.gd")
+const Dados = preload("res://scripts/guilda_dados.gd")
+const PAPEL := Dados.PAPEL
+const HEROIS := Dados.HEROIS
+const PROF := Dados.PROF
+const MAT := Dados.MAT
+const ITEM := Dados.ITEM
+const ITENS := Dados.ITENS
+const COLETA := Dados.COLETA
+const VALE := Dados.VALE
+const PERIGO := Dados.PERIGO
+const MISSOES := Dados.MISSOES
+const LISTA := Dados.LISTA
+const SALAS := Dados.SALAS
+const LUGARES := Dados.LUGARES
+const TALENTO := Dados.TALENTO
+const QUEM := Dados.QUEM
+const MOTIVO := Dados.MOTIVO
+const VISITA := Dados.VISITA
 
-const PAPEL := {
-	"dps": {"nome": "DPS", "diz": "Causa o dano da equipe", "cor": Color("ff8a78")},
-	"tank": {"nome": "Tank", "diz": "Segura os golpes", "cor": Color("8fc0ff")},
-	"suporte": {"nome": "Suporte", "diz": "Cura e limpa males", "cor": Color("93e39a")},
-}
-## Cor da peça, ordem no atlas (peca_guilda.png), função, profissão e os dois poderes (1 e 2 círculos).
-const HEROIS := {
-	"kaia": {"nome": "Kaia", "titulo": "Duelista", "papel": "dps", "cor": Color("ff4b5c"), "peca": 0, "prof": "cacador",
-		"p1": ["Corte Veloz", "Golpe rápido que corta até 4 teias."],
-		"p2": ["Dança das Lâminas", "Muito dano num inimigo e corta todas as teias."],
-		"chega": "Ouvi dizer que aqui pagam por trabalho bem-feito. Eu só faço desse tipo."},
-	"toras": {"nome": "Toras", "titulo": "Guarda-Portão", "papel": "tank", "cor": Color("3f8cff"), "peca": 2, "prof": "minerador",
-		"p1": ["Erguer Escudo", "Escudo para o grupo."],
-		"p2": ["Comigo!", "Escudo grande e provoca: os 2 próximos golpes vão nele, pela metade e sem mal nenhum."],
-		"chega": "Guardei portão a vida toda. Este aqui caiu. Quero ajudar a pôr de pé."},
-	"mirela": {"nome": "Mirela", "titulo": "Jardineira", "papel": "suporte", "cor": Color("4fcf5a"), "peca": 4, "prof": "alquimista",
-		"p1": ["Orvalho", "Cura e limpa veneno e ferimentos."],
-		"p2": ["Jardim Sereno", "Cura muito, limpa todos os males e protege contra novos por 3 jogadas."],
-		"chega": "A terra queimada é a que mais precisa de flor. Posso ficar?"},
-	"teo": {"nome": "Téo", "titulo": "Bardo", "papel": "suporte", "cor": Color("ff62b8"), "peca": 5, "prof": "cozinheiro",
-		"p1": ["Canção Leve", "Cura um pouco, solta poderes travados e dá carga aos outros dois."],
-		"p2": ["Hino da Guilda", "Todos causam +40% de dano por 3 jogadas e ganham muita carga."],
-		"chega": "Uma guilda sem canção é só gente andando junta. E eu também cozinho!"},
-	"dorn": {"nome": "Dorn", "titulo": "Ferreiro", "papel": "tank", "cor": Color("2fb9b4"), "peca": 3, "prof": "ferreiro",
-		"p1": ["Martelada", "Dano que quebra couraças e dá um pouco de escudo."],
-		"p2": ["Bigorna", "Atordoa: todos os inimigos perdem 2 jogadas. Também dá escudo."],
-		"chega": "Porta boa não se joga fora. Esta virou meu escudo. Onde eu bato?"},
-	"pim": {"nome": "Pim", "titulo": "Foguetista", "papel": "dps", "cor": Color("ff8a1f"), "peca": 1, "prof": "herborista",
-		"p1": ["Estopim", "Dano em todos os inimigos."],
-		"p2": ["Kabum!", "Muito dano em todos e solta teias e pedras do tabuleiro."],
-		"chega": "Goblin entra? Prometo só explodir o que vocês mandarem!"},
-}
+const ABRE := 26              # fase da campanha em que a guilda aparece
 const ORDEM := ["kaia", "toras", "mirela", "teo", "dorn", "pim"]
-## Quem chega depois de quantas missões vencidas.
-const CHEGADA := {"kaia": 0, "toras": 0, "mirela": 0, "teo": 1, "dorn": 2, "pim": 3}
-
-const PROF := {
-	"cacador": {"nome": "Caçadora", "faz": ["carne"], "diz": "Traz carne na metade do tempo."},
-	"minerador": {"nome": "Minerador", "faz": ["minerio"], "diz": "Traz minério na metade do tempo."},
-	"herborista": {"nome": "Herborista", "faz": ["erva"], "diz": "Traz ervas na metade do tempo."},
-	"cozinheiro": {"nome": "Cozinheiro", "faz": ["sopa"], "diz": "Faz sopa na metade do tempo. Com ele em casa, todos descansam 30% mais rápido."},
-	"alquimista": {"nome": "Alquimista", "faz": ["antidoto", "oleo"], "diz": "Faz antídoto e óleo na metade do tempo."},
-	"ferreiro": {"nome": "Ferreiro", "faz": ["amolar", "broquel"], "diz": "Faz pedra de amolar e broquel na metade do tempo."},
-}
-const MAT := {"carne": ["Carne", "it_g_carne"], "erva": ["Erva", "it_erva_lua"], "minerio": ["Minério", "it_ferro"], "obra": ["Mão de obra", "it_obra"], "selo": ["Selos", "it_selo"],
-	"sopa": ["Sopa", "it_g_sopa"], "antidoto": ["Antídoto", "it_g_antidoto"], "amolar": ["Pedra de amolar", "it_g_amolar"], "oleo": ["Óleo", "it_g_oleo"], "broquel": ["Broquel", "it_g_broquel"]}
-## Itens da mochila: o que fazem na luta e o que custam para fazer.
-const ITEM := {
-	"sopa": {"diz": "Cura 34 do grupo.", "custo": {"carne": 1, "erva": 1}, "vale": 7},
-	"antidoto": {"diz": "Limpa veneno e ferimentos e cura 12.", "custo": {"erva": 2}, "vale": 7},
-	"amolar": {"diz": "+25% de dano por 4 jogadas.", "custo": {"minerio": 2}, "vale": 9},
-	"oleo": {"diz": "Solta teias e pedras e atrasa os inimigos em 1 jogada.", "custo": {"erva": 1, "minerio": 1}, "vale": 9},
-	"broquel": {"diz": "Escudo de 45 para o grupo.", "custo": {"minerio": 2, "carne": 1}, "vale": 11},
-}
-const ITENS := ["sopa", "antidoto", "amolar", "oleo", "broquel"]
-const COLETA := ["carne", "erva", "minerio"]
-const VALE := {"carne": 2, "erva": 2, "minerio": 3}
-## Quanto a despensa guarda, pelo nível da Cozinha.
-const CABE_MAT := [12, 18, 24, 32]
-const CABE_ITEM := [4, 6, 8, 10]
-const SEG_ANUNCIO := 900
-const ANUNCIOS_DIA := 5
-
-## Perigos: o nome, o que faz e as respostas (função, herói que responde melhor, outra saída).
-const PERIGO := {
-	"veneno": {"nome": "Veneno", "art": "ic_veneno", "diz": "Envenena um herói: o grupo perde saúde a cada jogada.", "papel": "suporte", "resp": "Suporte limpa. Antídoto na mochila também."},
-	"teia": {"nome": "Teia", "art": "pg_teia", "diz": "Prende peças do tabuleiro.", "papel": "dps", "resp": "DPS corta. Conjuntos ao lado e óleo também soltam."},
-	"bote": {"nome": "Bote", "art": "ui_fisico", "diz": "Golpe muito forte, avisado antes.", "papel": "tank", "resp": "Tank segura. Junte escudo antes, ou use um broquel."},
-	"furto": {"nome": "Furto", "art": "ui_bolsa", "diz": "Rouba a carga do herói mais carregado.", "papel": "tank", "resp": "Gaste o poder antes, ou provoque com o Tank."},
-	"mira": {"nome": "Flecha certeira", "art": "ui_espada", "diz": "Mira o mais fraco e fere: a peça dele para de funcionar por 3 jogadas.", "papel": "suporte", "resp": "Escudo cheio segura a flecha. Suporte cura o ferido."},
-	"couro": {"nome": "Couro grosso", "art": "pedra", "diz": "As peças causam metade do dano até o couro abrir.", "papel": "dps", "resp": "Qualquer poder de dano abre o couro."},
-	"rugido": {"nome": "Rugido", "art": "ui_cadeado", "diz": "Trava os poderes de todos por 2 jogadas.", "papel": "suporte", "resp": "Téo solta na hora. Ou use os poderes antes."},
-	"golpe": {"nome": "Golpe", "art": "ui_fisico", "diz": "Golpe simples.", "papel": "tank", "resp": "Escudo segura."},
-}
-
-## Missões. seg = tempo de viagem; seq = o que cada inimigo faz, em ordem: [perigo, jogadas até fazer, dano].
-const MISSOES := {
-	"ninho": {
-		"nome": "O ninho da Tecelã", "lugar": "Grutas do bosque", "estrela": 1, "seg": 10800, "seg1": 60, "regiao": 10, "peca": 6, "obj": "Aldeões", "obj1": "aldeão", "obj_n": 11,
-		"pedido": "Três aldeões sumiram perto das grutas. Só voltaram os fios de seda.",
-		"obj_diz": "Junte casulos: a cada 11, um aldeão se solta, cura o grupo e joga uma pedra na aranha.",
-		"desafio": "Soltar os 3 aldeões", "salario": 12, "paga": 34, "mat": {"erva": 3, "carne": 1, "obra": 4}, "xp": 40,
-		"inimigos": [{"nome": "Tecelã", "look": "aranha", "big": 1.55, "hp": 760, "seq": [["veneno", 2, 22], ["teia", 2, 18], ["bote", 3, 104]]}],
-		"perigos": ["veneno", "teia", "bote"],
-	},
-	"estrada": {
-		"nome": "Emboscada na estrada", "lugar": "Estrada de Alcor", "estrela": 2, "seg": 1800, "seg1": 1800, "regiao": 4, "peca": 7, "obj": "Cargas", "obj1": "carga", "obj_n": 11,
-		"pedido": "Dois ladrões param toda carroça que vem ajudar Pedravale. A comida está com eles.",
-		"obj_diz": "Junte caixas: a cada 11, uma carga volta para vocês e vira escudo.",
-		"desafio": "Recuperar as 3 cargas", "salario": 14, "paga": 42, "mat": {"carne": 4, "minerio": 2, "obra": 3}, "xp": 46,
-		"inimigos": [
-			{"nome": "Olho-Torto", "look": "batedor", "big": 1.0, "hp": 440, "seq": [["golpe", 2, 31], ["furto", 3, 20]]},
-			{"nome": "Mira-Fina", "look": "arqueiro", "big": 1.0, "hp": 400, "seq": [["mira", 3, 46], ["golpe", 2, 27]]}],
-		"perigos": ["furto", "mira"],
-	},
-	"urso": {
-		"nome": "O urso da caverna", "lugar": "Encosta fria", "estrela": 3, "seg": 28800, "seg1": 28800, "regiao": 11, "peca": 8, "obj": "Mel", "obj1": "pote", "obj_n": 11,
-		"pedido": "Um urso enorme tomou a mina de ferro. Não queremos machucá-lo. Só mandar embora.",
-		"obj_diz": "Junte mel: a cada 11, o urso para e come. Ele perde 2 jogadas.",
-		"desafio": "Meia saúde no fim", "salario": 18, "paga": 60, "mat": {"minerio": 6, "erva": 2, "obra": 5}, "xp": 64,
-		"inimigos": [{"nome": "Rochedo", "look": "urso_caverna", "big": 1.2, "hp": 1400, "seq": [["couro", 1, 0], ["golpe", 2, 56], ["rugido", 2, 36], ["bote", 3, 148]]}],
-		"perigos": ["couro", "rugido", "bote"],
-	},
-}
-const LISTA := ["ninho", "estrada", "urso"]
-
-## Salas da sede. Cada uma é uma construção de Pedravale que se reergue.
-const SALAS := {
-	"mesa": {"nome": "Mesa de Missões", "art": "v_torre_", "max": 2, "x": 138.0, "niveis": ["Pedidos de 1 estrela.", "Pedidos de 2 e 3 estrelas.", "Duas equipes na rua ao mesmo tempo."]},
-	"aloj": {"nome": "Alojamento", "art": "v_estalagem_", "max": 2, "x": 372.0, "niveis": ["Descanso de 1 hora.", "Descanso de 30 minutos.", "Descanso de 15 minutos."]},
-	"cozinha": {"nome": "Cozinha e Despensa", "art": "v_oficina_", "max": 3, "x": 604.0, "niveis": ["Guarda 12 de cada material e 4 de cada item. Mochila a cada 9 peças.", "Guarda 18 e 6. Mochila a cada 8 peças.", "Guarda 24 e 8. Mochila a cada 7 peças.", "Guarda 32 e 10. Mochila a cada 6 peças."]},
-	"patio": {"nome": "Pátio de Treino", "art": "v_campo_", "max": 3, "x": 800.0, "niveis": ["Treinar dá 2 de experiência a cada 10 min.", "Treinar dá 3 a cada 10 min.", "Treinar dá 4 a cada 10 min.", "Treinar dá 6 a cada 10 min."]},
-}
-const CUSTO_SALA := [{"selo": 25, "obra": 4, "minerio": 2}, {"selo": 60, "obra": 12, "minerio": 6, "carne": 6}, {"selo": 110, "obra": 24, "minerio": 12, "erva": 12}]
-
-## Talentos: no nível 3 e no 6, escolher 1 de 2 (por função).
-const TALENTO := {
-	"dps": {3: [["Lâmina Afiada", "A peça causa +25% de dano."], ["Golpe Treinado", "Os poderes causam +30% de dano."]]},
-	"tank": {3: [["Muralha", "Escudos 30% maiores."], ["Espinhos", "Quem bate no escudo leva 40% de volta."]]},
-	"suporte": {3: [["Mãos Leves", "Curas 30% maiores."], ["Pressa", "O poder enche 25% mais rápido."]]},
-	"todos": {6: [["Pronto para tudo", "Começa a luta com o poder 1 pronto."], ["Parceria", "Golpe em dupla +25%."]]},
-}
-const NIVEL_MAX := 10
+## Quem chega depois: [fase da campanha, missões vencidas].
+const CHEGADA := {"kaia": [26, 0], "toras": [26, 0], "mirela": [26, 0], "teo": [26, 2], "dorn": [36, 4], "pim": [41, 6]}
+## Fase que libera cada nível das obras: a mesma escada das missões.
+const AT_SALA := [26, 31, 36, 41, 51, 66, 86, 101, 111, 131]
+const DESCANSOS_DIA := 5
+const NIVEL_MAX := 13
 
 
 # ---------------- estado ----------------
@@ -137,7 +41,7 @@ static func agora() -> int:
 
 static func e() -> Dictionary:
 	var g: Dictionary = GameData.guilda
-	for k in [["herois", {}], ["viagens", {}], ["feitas", {}], ["salas", {}], ["lacos", {}], ["mat", {"carne": 2, "erva": 2, "minerio": 2}], ["vistos", {}]]:
+	for k in [["herois", {}], ["viagens", {}], ["feitas", {}], ["salas", {}], ["lacos", {}], ["mat", {"carne": 2, "erva": 2, "minerio": 2}], ["vistos", {}], ["obras", {}], ["veste", {}], ["merc", {"dia": ""}]]:
 		if typeof(g.get(k[0])) != TYPE_DICTIONARY:
 			g[k[0]] = k[1].duplicate()
 	for k in [["selo", 40], ["rep", 0]]:
@@ -163,6 +67,17 @@ static func e() -> Dictionary:
 			hh["dorme"] = int(hh.get("cansa", 0)) > agora()
 			hh["papo"] = 0
 			hh["papo_em"] = 0
+		for q in hh["tal"].keys():
+			if not str(q) in ["3", "6", "9"]:
+				hh["tal"].erase(q)
+	# 0.17: obras com tempo; a Mesa virou o Salão, que já começa de pé
+	var sl: Dictionary = g["salas"]
+	if sl.has("mesa"):
+		sl["salao"] = maxi(1, int(sl["mesa"]))
+		sl.erase("mesa")
+	if int(sl.get("salao", 0)) < 1:
+		sl["salao"] = 1
+	g["mat"].erase("obra")
 	return g
 
 
@@ -173,6 +88,15 @@ static func salva() -> void:
 static func zera() -> void:
 	GameData.guilda = {}
 	salva()
+
+
+## Fase da campanha liberada (151 = tudo vencido).
+static func fase() -> int:
+	return GameData.unlocked + (1 if GameData.act_done and GameData.unlocked >= 150 else 0)
+
+
+static func liberada() -> bool:
+	return fase() >= ABRE or not (GameData.guilda.get("herois", {}) as Dictionary).is_empty()
 
 
 static func tem(id: String) -> bool:
@@ -199,7 +123,7 @@ static func vitorias() -> int:
 ## O próximo que bate à porta ("" = ninguém).
 static func visita() -> String:
 	for h in ORDEM:
-		if not tem(h) and vitorias() >= int(CHEGADA[h]):
+		if not tem(h) and fase() >= int(CHEGADA[h][0]) and vitorias() >= int(CHEGADA[h][1]):
 			return h
 	return ""
 
@@ -217,9 +141,14 @@ static func xp_ate(nv: int) -> int:
 static func nivel(id: String) -> int:
 	var x := int(h(id)["xp"])
 	var n := 1
-	while n < NIVEL_MAX and x >= xp_ate(n + 1):
+	while n < nivel_max() and x >= xp_ate(n + 1):
 		n += 1
 	return n
+
+
+## O Pátio decide até onde dá para subir. A experiência que sobra fica guardada.
+static func nivel_max() -> int:
+	return mini(NIVEL_MAX, 3 + sala("patio"))
 
 
 static func forca(id: String) -> float:
@@ -233,22 +162,26 @@ static func oficio(id: String) -> int:
 
 
 static func talentos_livres(id: String) -> Array:
-	var out := []
-	for n in [3, 6]:
-		if nivel(id) >= n and not h(id)["tal"].has(str(n)):
-			out.append(n)
-	return out
+	return [3, 6, 9].filter(func(n): return nivel(id) >= n and not h(id)["tal"].has(str(n)))
 
 
-static func opcoes(id: String, n: int) -> Array:
-	return TALENTO["todos"][n] if TALENTO["todos"].has(n) else TALENTO[HEROIS[id]["papel"]][n]
+## Aprimoramento escolhido? q = "3a", "6b"...
+static func tal(id: String, q: String) -> bool:
+	var t: Dictionary = h(id)["tal"]
+	return t.has(q[0]) and int(t[q[0]]) == (0 if q[1] == "a" else 1)
 
 
-static func talento(id: String, nome: String) -> bool:
-	for n in h(id)["tal"]:
-		if str(opcoes(id, int(n))[int(h(id)["tal"][n])][0]) == nome:
-			return true
-	return false
+## Aparência de agora: roupa de festa, a do aprimoramento do nível 3 ou a de sempre.
+static func look(id: String) -> String:
+	if str(e()["veste"].get(id, "")) == "ano" and GameData.skins.has(id + "_ano"):
+		return id + "_ano"
+	var t: Dictionary = h(id)["tal"]
+	return id + ("_a" if int(t["3"]) == 0 else "_b") if t.has("3") else id
+
+
+static func veste(id: String, q: String) -> void:
+	e()["veste"][id] = q
+	salva()
 
 
 static func escolhe(id: String, n: int, i: int) -> void:
@@ -281,14 +214,18 @@ static func par(a: String, b: String) -> String:
 
 
 static func laco(a: String, b: String) -> int:
-	return mini(5, int(e()["lacos"].get(par(a, b), 0)) + (1 if sabe(a, "amigo") and Papo.AMIGO[a] == b else 0) + (1 if sabe(b, "amigo") and Papo.AMIGO[b] == a else 0))
+	return mini(5, int(e()["lacos"].get(par(a, b), 0)) )
 
 
 # ---------------- ordem do dia ----------------
 
-## Tudo o que dá para mandar fazer: materiais, itens, "treina" e "obra".
+## O que dá para mandar fazer hoje: só o que já tem lugar de pé.
 static func tarefas() -> Array:
-	return COLETA + ITENS + ["obra", "treina"]
+	return COLETA + ITENS.filter(func(k): return sabe_fazer(k)) + (["treina"] if sala("patio") >= 1 else []) + (["obra"] if not em_obra().is_empty() else [])
+
+
+static func sabe_fazer(k: String) -> bool:
+	return sala(ITEM[k]["onde"]) >= int(ITEM[k]["nv"])
 
 
 static func especialista(x: String, t: String) -> bool:
@@ -297,22 +234,41 @@ static func especialista(x: String, t: String) -> bool:
 
 ## Segundos de um ciclo de trabalho.
 static func ciclo(x: String, t: String) -> int:
-	var s := 600.0 if t == "treina" else (1200.0 if t in COLETA or t == "obra" else 2400.0)
+	var s := 600.0 if t == "treina" else (1200.0 if t in COLETA else 2400.0)
 	if especialista(x, t):
 		s *= 0.5
-		if t != "obra":
-			s /= 1.0 + 0.25 * (oficio(x) - 1)
-			if sabe(x, "oficio"):
-				s /= 1.2
+		s /= 1.0 + 0.25 * (oficio(x) - 1)
 	return int(s)
 
 
 static func xp_treino() -> int:
-	return [2, 3, 4, 6][sala("patio")]
+	return (2 + sala("patio") / 2) * (2 if sala("patio") >= 5 else 1)
 
 
 static func nome_tarefa(t: String) -> String:
-	return {"carne": "Caçar", "erva": "Colher ervas", "minerio": "Minerar", "obra": "Trabalhar na obra", "treina": "Treinar"}.get(t, "Fazer " + str(MAT.get(t, [t])[0]).to_lower())
+	return Dados.NOME_TAREFA.get(t, t)
+
+
+## Onde a pessoa está agora ("" = na estrada).
+static func lugar_de(x: String) -> String:
+	if fora(x):
+		return ""
+	if descansa_em(x) > 0 and h(x)["dorme"]:
+		return "aloj" if sala("aloj") >= 1 else "salao"
+	if not vistos("ordem"):
+		return "salao"
+	var t := str(h(x)["tar"])
+	match t:
+		"carne": return "mata"
+		"erva": return "campina"
+		"minerio": return "pedreira"
+		"treina": return "patio"
+		"obra": return e()["obras"].keys()[0] if not e()["obras"].is_empty() else "salao"
+	return str(ITEM[t]["onde"]) if ITEM.has(t) and sala(ITEM[t]["onde"]) >= 1 else "salao"
+
+
+static func vistos(k: String) -> bool:
+	return e()["vistos"].has(k)
 
 
 static func manda(x: String, t: String) -> void:
@@ -336,37 +292,40 @@ static func dorme(x: String, sim: bool) -> void:
 
 
 static func cabe(k: String) -> int:
-	return (CABE_ITEM if ITEM.has(k) else CABE_MAT)[sala("cozinha")] if k != "selo" and k != "obra" else 999
+	return 99999 if k == "selo" else (4 + sala("cozinha") / 2 if ITEM.has(k) else 12 + 3 * sala("cozinha"))
 
 
 ## Por que a tarefa não rende agora ("" = rende).
 static func parado(x: String) -> String:
 	var t := str(h(x)["tar"])
 	if t == "treina":
-		return "Já está no nível máximo." if nivel(x) >= NIVEL_MAX else ""
+		return TranslationServer.translate("Já está no nível máximo que o Pátio permite.") if nivel(x) >= nivel_max() and int(h(x)["xp"]) >= xp_ate(nivel_max() + 1) else ""
 	if t == "obra":
-		return ""
+		return "" if not em_obra().is_empty() else str(TranslationServer.translate("Nenhuma obra em andamento."))
 	if tem_mat(t) >= cabe(t):
-		return "A despensa está cheia de %s." % str(MAT[t][0]).to_lower()
+		return str(TranslationServer.translate("Despensa cheia: %s.")) % TranslationServer.translate(MAT[t][0])
 	for k in ITEM.get(t, {}).get("custo", {}):
 		if tem_mat(k) < int(ITEM[t]["custo"][k]):
-			return "Falta %s." % str(MAT[k][0]).to_lower()
+			return str(TranslationServer.translate("Falta: %s.")) % TranslationServer.translate(MAT[k][0])
 	return ""
 
 
 static func trabalha(x: String) -> bool:
-	return tem(x) and not fora(x) and not (h(x)["dorme"] and descansa_em(x) > 0)
+	return tem(x) and vistos("ordem") and not fora(x) and not (h(x)["dorme"] and descansa_em(x) > 0)
 
 
 ## Paga o trabalho feito desde a última vez. Devolve {"itens": {k: n}, "xp": {x: n}, "sobe": [], "oficio": []}.
 static func acerta() -> Dictionary:
 	var r := {"itens": {}, "xp": {}, "sobe": [], "oficio": []}
 	var ag := agora()
+	_anda_obras(ag)
 	for volta in 4000:
 		var q := ""
 		var quando := ag + 1
 		for x in todos():
 			if not trabalha(x):
+				continue
+			if str(h(x)["tar"]) == "obra":
 				continue
 			h(x)["t0"] = maxi(int(h(x)["t0"]), ag - 259200)
 			var f := int(h(x)["t0"]) + ciclo(x, str(h(x)["tar"]))
@@ -392,7 +351,11 @@ static func acerta() -> Dictionary:
 			r["itens"][k] = int(r["itens"].get(k, 0)) - int(ITEM[t]["custo"][k])
 		ganha(t, 1)
 		r["itens"][t] = int(r["itens"].get(t, 0)) + 1
-		if especialista(q, t) and t != "obra":
+		var bonus := _acha_extra(q, t)
+		for k in bonus:
+			ganha(k, int(bonus[k]))
+			r["itens"][k] = int(r["itens"].get(k, 0)) + int(bonus[k])
+		if especialista(q, t):
 			var o0 := oficio(q)
 			d["pxp"] = int(d["pxp"]) + 1
 			if oficio(q) > o0:
@@ -406,15 +369,43 @@ static func acerta() -> Dictionary:
 	return r
 
 
+## Achados de quem você conheceu melhor: de tantas em tantas unidades, vem algo a mais.
+static func _acha_extra(x: String, t: String) -> Dictionary:
+	var d := h(x)
+	d["n_" + t] = int(d.get("n_" + t, 0)) + 1
+	var n := int(d["n_" + t])
+	if x == "kaia" and t == "carne" and sabe(x, 1) and n % 3 == 0:
+		return {"erva": 1}
+	if x == "toras" and t == "minerio" and sabe(x, 1) and n % 4 == 0:
+		return {"selo": 2}
+	if x == "teo" and t == "sopa" and sabe(x, 1) and n % 4 == 0:
+		return {"sopa": 1}
+	if x == "dorn" and t in ["amolar", "broquel"] and sabe(x, 1) and n % 4 == 0:
+		return {t: 1}
+	if x == "pim" and t == "erva" and sabe(x, 1) and n % 4 == 0:
+		return {"oleo": 1}
+	return {}
+
+
+## A flor de Mirela: um antídoto por dia. Devolve true quando nasceu um agora.
+static func flor_do_dia() -> bool:
+	if not sabe("mirela", 0) or str(e().get("flor", "")) == Time.get_date_string_from_system():
+		return false
+	e()["flor"] = Time.get_date_string_from_system()
+	ganha("antidoto", 1)
+	return true
+
+
 # ---------------- conversas na fogueira ----------------
 
-static func sabe(x: String, tipo: String) -> bool:
-	return tem(x) and int(e()["herois"][x].get("papo", 0)) > Papo.TIPOS.find(tipo)
+## Já descobriu a i-ésima coisa sobre esta pessoa (0 a 4)?
+static func sabe(x: String, i: int) -> bool:
+	return tem(x) and int(e()["herois"][x].get("papo", 0)) > i
 
 
 static func papo_pronto(x: String) -> bool:
 	var n := int(h(x)["papo"])
-	return tem(x) and not fora(x) and vitorias() > 0 and n < 5 and nivel(x) >= n + 1 and agora() >= int(h(x)["papo_em"])
+	return tem(x) and not fora(x) and vitorias() >= 3 and n < 5 and nivel(x) >= [1, 2, 4, 6, 8][n] and agora() >= int(h(x)["papo_em"])
 
 
 ## Quem chama para conversar (um de cada vez): quem conversou menos.
@@ -424,16 +415,12 @@ static func chama() -> String:
 	return q[0] if not q.is_empty() else ""
 
 
-static func nomes(tipo: String, k: String) -> String:
-	return str(MAT[k][0]).to_lower() if tipo == "item" else str(HEROIS[k]["nome"])
-
-
 ## Fecha a conversa: guarda a descoberta e dá o presente da resposta.
 static func conversou(x: String, presente: String) -> void:
 	acerta()
 	h(x)["papo"] = int(h(x)["papo"]) + 1
 	h(x)["papo_em"] = agora() + 7200
-	_acorda(x, 1200 if presente == "sono" else 300)
+	_acorda(x, (1200 if presente == "sono" else 300) * (2 if sala("aloj") >= 4 else 1))
 	if presente == "xp":
 		h(x)["xp"] = int(h(x)["xp"]) + 15
 	salva()
@@ -446,71 +433,59 @@ static func _acorda(x: String, s: int) -> void:
 			h(x)["t0"] = int(h(x)["cansa"])
 
 
-# ---------------- anúncio: só para o descanso ----------------
+# ---------------- descanso rápido (o vídeo com prêmio entra aqui quando houver anúncios) ----------------
 
 static func cansados() -> Array:
 	return todos().filter(func(x): return not fora(x) and descansa_em(x) > 0)
 
 
-static func anuncios_restam() -> int:
+static func rapidos_restam() -> int:
 	var a: Dictionary = e()["anun"]
 	if str(a["dia"]) != Time.get_date_string_from_system():
 		a["dia"] = Time.get_date_string_from_system()
 		a["n"] = 0
-	return maxi(0, ANUNCIOS_DIA - int(a["n"]))
+	return maxi(0, DESCANSOS_DIA - int(a["n"]))
 
 
-static func descanso_anuncio() -> void:
+## Corta pela metade o que falta para todos os cansados (menos de 5 min: ficam prontos).
+static func descanso_rapido() -> void:
 	acerta()
-	anuncios_restam()
+	rapidos_restam()
 	e()["anun"]["n"] = int(e()["anun"]["n"]) + 1
 	for x in cansados():
-		_acorda(x, SEG_ANUNCIO)
+		var f := descansa_em(x)
+		_acorda(x, f if f <= 300 else f / 2)
 	salva()
 
 
 # ---------------- encomendas, mercador e visitantes ----------------
 
-const QUEM := ["Dona Celina", "Seu Baltazar", "Rita do moinho", "Tonho pescador", "Capitã da guarda", "Vó Inácia", "Os irmãos Prado"]
-const MOTIVO := {
-	"carne": ["O ensopado da praça está sem carne.", "Chegou visita e a despensa está vazia."],
-	"erva": ["As crianças estão com tosse.", "Quero chá para a noite fria."],
-	"minerio": ["Preciso de pregos para o telhado.", "A roda do moinho pede ferro novo."],
-	"sopa": ["O pessoal da obra não come quente há dias.", "Levo a sopa para quem dorme no celeiro."],
-	"antidoto": ["Uma cobra picou o meu burro.", "Quero ter um frasco em casa, por garantia."],
-	"amolar": ["Minha foice não corta mais nem capim.", "A guarda está com as lâminas cegas."],
-	"oleo": ["A carroça range e assusta os cavalos.", "As lamparinas da ponte apagaram."],
-	"broquel": ["A ronda da noite anda sem escudo.", "Meu filho vai para a guarda. Quero ele protegido."],
-}
 const SEG_PEDIDO := 2400
 const SEG_VISITA := 10800
-## [quem, texto, [opção, custo, ganho, resposta] x2]
-const VISITA := [
-	["Família da estrada", "Perdemos a casa no incêndio. Podemos passar a noite aqui?", ["Servir sopa", {"sopa": 1}, {"obra": 8}, "Amanhã a gente ajuda a levantar parede. Todos nós!"], ["Oferecer um canto", {}, {"obra": 3}, "Obrigado. De manhã, damos uma mão na obra."]],
-	["Vendedora de sementes", "Troco sementes raras por qualquer coisa quente ou brilhante.", ["Trocar minério", {"minerio": 2}, {"erva": 6}, "Brilha bonito! Leve estas aqui."], ["Comprar com selos", {"selo": 8}, {"erva": 4}, "Negócio fechado, freguês."]],
-	["Soldado cansado", "Vim de Alcor a pé. Meu escudo rachou no caminho.", ["Dar um broquel", {"broquel": 1}, {"selo": 24}, "Alcor paga bem quem ajuda a guarda."], ["Remendar o dele", {"minerio": 1}, {"selo": 6}, "Aguenta até em casa. Obrigado!"]],
-	["Menina com um balde", "Achei estas pedras no rio. São de comer?", ["Trocar por carne", {"carne": 2}, {"minerio": 4}, "Eba! Vou buscar mais no verão."], ["Explicar com calma", {}, {"minerio": 1}, "Ah! Então toma uma de presente."]],
-	["Mestre de obras", "Vi vocês reerguendo a vila. Minha turma está sem serviço.", ["Contratar a turma", {"selo": 20}, {"obra": 12}, "Amanhã cedo estamos aqui, com martelo e tudo."], ["Pedir conselho", {}, {"obra": 2}, "Escora primeiro, parede depois. Já ajuda."]],
-	["Curandeira de passagem", "Meus frascos quebraram na ponte. Tenho doentes me esperando.", ["Dar um antídoto", {"antidoto": 1}, {"selo": 16}, "Salvou o meu dia. E o de três pessoas."], ["Dar ervas", {"erva": 2}, {"selo": 6}, "Dá para o começo. Obrigada!"]],
-]
+
+
+## Quantas encomendas cabem no Portão.
+static func vagas_pedido() -> int:
+	var p := sala("portao")
+	return 0 if p < 1 else (4 if p >= 7 else (3 if p >= 4 else 2))
 
 
 static func _novo_pedido() -> Dictionary:
-	var ks: Array = COLETA + ["sopa"] + (ITENS if vitorias() >= 2 else ["antidoto"])
+	var ks: Array = COLETA + ITENS.filter(func(k): return sabe_fazer(k))
 	var usados: Array = e()["pedidos"].filter(func(p): return p.has("k")).map(func(p): return p["k"])
 	ks = ks.filter(func(k): return not k in usados)
 	var k: String = ks[randi() % ks.size()]
-	var n := randi_range(1, 2) if ITEM.has(k) else randi_range(3, 6)
+	var n := randi_range(1, 2) if ITEM.has(k) else mini(cabe(k), randi_range(3, 6) + sala("portao"))
 	var v := int(ITEM[k]["vale"]) if ITEM.has(k) else int(VALE[k])
-	return {"k": k, "n": n, "paga": int(ceil(v * n * 1.35)), "quem": randi() % QUEM.size(), "por": randi() % 2}
+	return {"k": k, "n": n, "paga": int(ceil(v * n * (1.35 + 0.05 * sala("portao")))), "quem": randi() % QUEM.size(), "por": randi() % 2}
 
 
 ## Três encomendas por vez; a que sai dá lugar a outra depois de um tempo.
 static func pedidos() -> Array:
 	var p: Array = e()["pedidos"]
-	while p.size() < 3:
+	while p.size() < vagas_pedido():
 		p.append(_novo_pedido())
-	for i in 3:
+	for i in p.size():
 		if p[i].has("em") and agora() >= int(p[i]["em"]):
 			p[i] = {}
 			p[i] = _novo_pedido()
@@ -541,28 +516,53 @@ static func preco_compra(k: String) -> int:
 	return 6 if k == "minerio" else 5
 
 
-static func vende(k: String) -> bool:
-	if tem_mat(k) <= 0:
-		return false
-	ganha(k, -1)
-	ganha("selo", preco_venda(k))
-	salva()
-	return true
+## Limite de cada dia com o mercador, por material e por lado ("v" vende, "c" compra).
+static func merc_max() -> int:
+	return 8 + 2 * sala("portao")
 
 
-static func compra(k: String) -> bool:
-	if tem_mat(k) >= cabe(k) or tem_mat("selo") < preco_compra(k):
-		return false
-	ganha("selo", -preco_compra(k))
-	ganha(k, 1)
+static func merc_feito(lado: String, k: String) -> int:
+	var m: Dictionary = e()["merc"]
+	if str(m.get("dia", "")) != Time.get_date_string_from_system():
+		m.clear()
+		m["dia"] = Time.get_date_string_from_system()
+	return int(m.get(lado + k, 0))
+
+
+static func max_venda(k: String) -> int:
+	return clampi(merc_max() - merc_feito("v", k), 0, tem_mat(k))
+
+
+static func max_compra(k: String) -> int:
+	return maxi(0, mini(mini(merc_max() - merc_feito("c", k), cabe(k) - tem_mat(k)), tem_mat("selo") / preco_compra(k)))
+
+
+static func vende(k: String, n := 1) -> int:
+	n = mini(n, max_venda(k))
+	if n <= 0:
+		return 0
+	ganha(k, -n)
+	ganha("selo", preco_venda(k) * n)
+	e()["merc"]["v" + k] = merc_feito("v", k) + n
 	salva()
-	return true
+	return n
+
+
+static func compra(k: String, n := 1) -> int:
+	n = mini(n, max_compra(k))
+	if n <= 0:
+		return 0
+	ganha("selo", -preco_compra(k) * n)
+	ganha(k, n)
+	e()["merc"]["c" + k] = merc_feito("c", k) + n
+	salva()
+	return n
 
 
 ## Visitante de agora (-1 = ninguém). Fica o tempo que for preciso.
 static func visitante() -> int:
 	var v: Dictionary = e()["visitante"]
-	if vitorias() < 1:
+	if sala("portao") < 2:
 		return -1
 	if int(v["id"]) < 0 and agora() >= int(v["em"]):
 		v["id"] = (int(v.get("ult", -1)) + 1) % VISITA.size()
@@ -574,7 +574,12 @@ static func atende(op: int) -> bool:
 	if not paga(o[1]):
 		return false
 	for k in o[2]:
-		ganha(k, int(o[2][k]))
+		if k != "obra":
+			ganha(k, int(o[2][k]))
+		elif em_obra().is_empty():
+			ganha("selo", maxi(2, int(o[2][k]) / 5))
+		else:
+			_adianta(em_obra()[0], int(o[2][k]) * 60)
 	var v: Dictionary = e()["visitante"]
 	v["ult"] = v["id"]
 	v["id"] = -1
@@ -617,22 +622,150 @@ static func atrasados() -> int:
 
 # ---------------- mochila ----------------
 
-static func descobre_mochila(equipe: Array, moch: Array) -> Array:
-	return equipe.filter(func(x): return sabe(x, "gosto") and Papo.GOSTO[x] in moch)
-
-
 static func prov_n() -> int:
-	return 9 - sala("cozinha")
+	var c := sala("cozinha")
+	return 9 - int(c >= 3) - int(c >= 6) - int(c >= 9)
 
 
-# ---------------- salas ----------------
+## Itens melhores com a Oficina melhor.
+static func item_n(k: String) -> int:
+	var n := 30.0 if k == "antidoto" and sabe("mirela", 1) else float(ITEM[k]["n"])
+	return int(round(n * (1.0 + 0.05 * sala("oficina"))))
+
+
+static func item_diz(k: String) -> String:
+	var t := str(TranslationServer.translate(ITEM[k]["diz"]))
+	return t % item_n(k) if "%d" in t else t
+
+
+# ---------------- obras ----------------
 
 static func sala(id: String) -> int:
 	return int(e()["salas"].get(id, 0))
 
 
+## Nível mais alto que a campanha já permite.
+static func teto_sala() -> int:
+	return AT_SALA.filter(func(a): return fase() >= a).size()
+
+
 static func custo_sala(id: String) -> Dictionary:
-	return CUSTO_SALA[mini(sala(id), CUSTO_SALA.size() - 1)]
+	var k := sala(id) + 1
+	var m: Array = SALAS[id]["mat"]
+	return {"selo": [20, 45, 75, 110, 150, 195, 245, 300, 360, 430][mini(9, k - 1)], m[0]: 2 + 2 * k, m[1]: 1 + int(1.5 * k)}
+
+
+static func seg_obra(id: String) -> int:
+	return 60 if id == "cozinha" and sala(id) == 0 else int(Dados.SEG_OBRA[mini(9, sala(id))])
+
+
+static func vagas_obra() -> int:
+	return 2 if sala("salao") >= 6 else 1
+
+
+## Obras que ainda correm (as prontas esperam a inauguração).
+static func em_obra() -> Array:
+	return e()["obras"].keys().filter(func(id): return float(e()["obras"][id]["resta"]) > 0.0)
+
+
+static func pronta(id: String) -> bool:
+	return e()["obras"].has(id) and float(e()["obras"][id]["resta"]) <= 0.0
+
+
+## As construções aparecem uma de cada vez: a próxima só depois da anterior de pé.
+static func sala_aparece(id: String) -> bool:
+	if sala(id) >= 1 and id != "salao":
+		return true
+	if vitorias() < 1:
+		return false
+	var i := Dados.ORD_SALA.find(id)
+	return Dados.ORD_SALA.slice(0, i).all(func(x): return sala(x) >= 1)
+
+
+## Por que não dá para começar ("" = dá).
+static func trava_obra(id: String) -> String:
+	if e()["obras"].has(id):
+		return "Já está em obra."
+	if sala(id) >= Dados.NIVEL_SALA:
+		return "No nível máximo."
+	if sala(id) >= teto_sala():
+		return str(TranslationServer.translate("O próximo nível abre na fase %d da campanha.")) % AT_SALA[mini(9, sala(id))]
+	if e()["obras"].size() >= vagas_obra():
+		return "Uma obra por vez. Termine a outra primeiro." if vagas_obra() == 1 else "Duas obras por vez. Termine uma primeiro."
+	for k in custo_sala(id):
+		if tem_mat(k) < int(custo_sala(id)[k]):
+			return str(TranslationServer.translate("Falta: %s.")) % TranslationServer.translate(MAT[k][0])
+	return ""
+
+
+static func comeca_obra(id: String) -> bool:
+	if trava_obra(id) != "":
+		return false
+	acerta()
+	var s := seg_obra(id)
+	paga(custo_sala(id))
+	e()["obras"][id] = {"tot": s, "resta": float(s), "t": agora()}
+	salva()
+	return true
+
+
+## Quem ajuda: cada pessoa soma 50% de velocidade; Tank soma 100%.
+static func ajudantes() -> Array:
+	return todos().filter(func(x): return str(h(x)["tar"]) == "obra" and trabalha(x))
+
+
+static func vel_obra() -> float:
+	var v := 1.0
+	var aj := ajudantes()
+	for x in aj:
+		v += 1.0 if HEROIS[x]["papel"] == "tank" else 0.5
+	if "dorn" in aj and aj.size() > 1 and sabe("dorn", 2):
+		v += 0.5
+	return v
+
+
+static func falta_obra(id: String) -> int:
+	return int(ceil(float(e()["obras"].get(id, {"resta": 0})["resta"]) / vel_obra()))
+
+
+static func _anda_obras(ag: int) -> void:
+	var v := vel_obra() - 1.0
+	for id in em_obra():
+		var o: Dictionary = e()["obras"][id]
+		var dt := maxf(0.0, ag - int(o["t"]))
+		# quem ainda descansava só ajudou depois de acordar
+		var aj := ajudantes()
+		var dorm := 0.0
+		for x in aj:
+			dorm = maxf(dorm, float(int(h(x)["t0"]) - int(o["t"])))
+		o["resta"] = maxf(0.0, float(o["resta"]) - dt - v * maxf(0.0, dt - maxf(0.0, dorm)))
+		o["t"] = ag
+
+
+static func _adianta(id: String, s: int) -> void:
+	if e()["obras"].has(id):
+		e()["obras"][id]["resta"] = maxf(0.0, float(e()["obras"][id]["resta"]) - s)
+		salva()
+
+
+## A fita é cortada: o nível passa a valer.
+static func inaugura(id: String) -> void:
+	acerta()
+	e()["obras"].erase(id)
+	e()["salas"][id] = sala(id) + 1
+	if em_obra().is_empty():      # quem estava na obra volta ao ofício
+		for x in todos():
+			if str(h(x)["tar"]) == "obra":
+				h(x)["tar"] = tarefa_padrao(x)
+				h(x)["t0"] = maxi(agora(), int(h(x)["t0"]))
+	salva()
+
+
+static func tarefa_padrao(x: String) -> String:
+	for t in PROF[HEROIS[x]["prof"]]["faz"]:
+		if t in tarefas():
+			return t
+	return "erva" if HEROIS[x]["prof"] in ["alquimista", "cozinheiro"] else "minerio"
 
 
 static func tem_mat(k: String) -> int:
@@ -657,26 +790,31 @@ static func paga(custo: Dictionary) -> bool:
 	return true
 
 
-static func sobe_sala(id: String) -> bool:
-	if sala(id) >= int(SALAS[id]["max"]) or not paga(custo_sala(id)):
-		return false
-	e()["salas"][id] = sala(id) + 1
-	salva()
-	return true
+## Desenho da construção no nível de agora (0 = ruína).
+static func fase_arte(id: String) -> int:
+	var n := sala(id)
+	var mx := int(SALAS[id]["looks"])
+	return 0 if n == 0 else (clampi(1 + (n - 1) / 2, 1, mx) if mx > 2 else (1 if n < 4 else 2))
+
+
+## Capricho do interior: 1 a 3.
+static func capricho(id: String) -> int:
+	return 1 if sala(id) < 3 else (2 if sala(id) < 6 else 3)
 
 
 static func erguido() -> float:
 	var n := 0
-	var mx := 0
-	for s in SALAS:
-		n += sala(s)
-		mx += int(SALAS[s]["max"])
-	return float(n) / mx
+	for q in SALAS:
+		n += mini(4, sala(q))
+	return n / 24.0
 
 
-static func seg_descanso(casa: Array) -> int:
-	var s: int = [3600, 1800, 900][sala("aloj")]
-	return int(s * 0.7) if casa.any(func(x): return HEROIS[x]["prof"] == "cozinheiro") else s
+## Descanso: 60% do tempo da missão, e menos com o Alojamento melhor. Quem dorme descansa em metade disso.
+static func seg_descanso(m: String, x := "") -> int:
+	var s := clampf(dura(m) * 0.6, 300.0, 12960.0) * (1.0 - 0.06 * sala("aloj"))
+	if x == "toras" and sabe(x, 2):
+		s *= 0.5
+	return int(s)
 
 
 # ---------------- missões ----------------
@@ -692,12 +830,26 @@ static func estrelas(m: String) -> int:
 	return feita(m)["est"].filter(func(x): return bool(x)).size()
 
 
+## Aberta: a campanha já passou por lá e a missão anterior foi vencida (uma novidade de cada vez).
 static func aberta(m: String) -> bool:
-	return int(MISSOES[m]["estrela"]) == 1 or sala("mesa") >= 1
+	var i := LISTA.find(m)
+	return int(feita(m)["v"]) > 0 or (fase() >= int(MISSOES[m]["at"]) and (i == 0 or int(feita(LISTA[i - 1])["v"]) > 0))
+
+
+## A próxima que ainda não abriu ("" = todas abertas).
+static func proxima() -> String:
+	for m in LISTA:
+		if not aberta(m):
+			return m
+	return ""
 
 
 static func equipes() -> int:
-	return 2 if sala("mesa") >= 2 else 1
+	return 2 if sala("salao") >= 3 else 1
+
+
+static func salario(m: String, equipe: Array) -> int:
+	return int(MISSOES[m]["salario"]) / (2 if "kaia" in equipe and sabe("kaia", 2) else 1)
 
 
 static func viagem(m: String) -> Dictionary:
@@ -717,13 +869,13 @@ static func trava(m: String, equipe: Array) -> String:
 	if not viagem(m).is_empty():
 		return "Esta missão já está em andamento."
 	if e()["viagens"].size() >= equipes():
-		return "Só uma equipe por vez. A Mesa de Missões no nível 2 libera a segunda."
+		return "Só uma equipe por vez. O Salão no nível 3 libera a segunda." if equipes() == 1 else "Só duas equipes por vez."
 	if equipe.size() < 3:
 		return "Escolha 3 heróis."
 	for x in equipe:
 		if not livre(x):
-			return "%s ainda descansa." % HEROIS[x]["nome"]
-	if int(e()["selo"]) < int(MISSOES[m]["salario"]):
+			return str(TranslationServer.translate("%s ainda descansa.")) % TranslationServer.translate(HEROIS[x]["nome"])
+	if int(e()["selo"]) < salario(m, equipe):
 		return "Faltam selos para o pagamento."
 	return ""
 
@@ -731,7 +883,7 @@ static func trava(m: String, equipe: Array) -> String:
 static func parte(m: String, equipe: Array, moch: Array = []) -> bool:
 	if trava(m, equipe) != "":
 		return false
-	ganha("selo", -int(MISSOES[m]["salario"]))
+	ganha("selo", -salario(m, equipe))
 	acerta()
 	var leva := []
 	for k in moch.slice(0, 3):
@@ -776,7 +928,7 @@ static func vence(m: String, est: Array, usados: Array = []) -> Dictionary:
 	var d: Dictionary = MISSOES[m]
 	var v := viagem(m)
 	var equipe: Array = v.get("equipe", [])
-	var casa: Array = v.get("casa", [])
+	var antes := LISTA.filter(aberta)
 	var f := feita(m)
 	var primeira := int(f["v"]) == 0
 	var r := {"itens": {}, "sobe": [], "oficio": [], "novas": 0, "primeira": primeira, "lacos": []}
@@ -787,7 +939,7 @@ static func vence(m: String, est: Array, usados: Array = []) -> Dictionary:
 			f["est"][i] = true
 			r["novas"] += 1
 	f["v"] = int(f["v"]) + 1
-	r["itens"]["selo"] = int(d["paga"]) + 10 * int(r["novas"])
+	r["itens"]["selo"] = int(d["paga"] * (1.0 + 0.04 * (sala("salao") - 1))) + 10 * int(r["novas"])
 	for k in d["mat"]:
 		r["itens"][k] = int(d["mat"][k])
 	for k in r["itens"]:
@@ -805,14 +957,16 @@ static func vence(m: String, est: Array, usados: Array = []) -> Dictionary:
 			e()["lacos"][k] = int(e()["lacos"].get(k, 0)) + 1
 			if laco(equipe[i], equipe[j]) > l0:
 				r["lacos"].append([equipe[i], equipe[j]])
-	_cansa(equipe, casa)
+	_cansa(equipe, m)
 	fim_viagem(m)
+	r["abriu"] = LISTA.filter(func(q): return aberta(q) and not antes.has(q))
 	return r
 
 
-static func _cansa(equipe: Array, casa: Array) -> void:
+static func _cansa(equipe: Array, m: String) -> void:
+	var ninar: float = 0.75 if equipe.has("mirela") and sabe("mirela", 2) else 1.0
 	for x in equipe:
-		h(x)["cansa"] = agora() + seg_descanso(casa) / 2      # volta e já descansa (2x mais rápido)
+		h(x)["cansa"] = agora() + int(seg_descanso(m, x) * ninar) / 2      # volta e já descansa (2x mais rápido)
 		h(x)["dorme"] = true
 		h(x)["t0"] = h(x)["cansa"]
 
@@ -821,7 +975,7 @@ static func _cansa(equipe: Array, casa: Array) -> void:
 static func volta_sem(m: String, usados: Array = []) -> void:
 	_guarda(m, usados)
 	var v := viagem(m)
-	_cansa(v.get("equipe", []), v.get("casa", []))
+	_cansa(v.get("equipe", []), m)
 	fim_viagem(m)
 
 
@@ -834,7 +988,62 @@ static func descansa_ja() -> void:
 
 static func tempo(s: int) -> String:
 	if s >= 3600:
-		return "%d h %02d min" % [s / 3600, (s % 3600) / 60] if s % 3600 >= 60 else "%d h" % (s / 3600)
+		return str(TranslationServer.translate("%d h %02d min")) % [s / 3600, (s % 3600) / 60] if s % 3600 >= 60 else str(TranslationServer.translate("%d h")) % (s / 3600)
 	if s >= 60:
-		return "%d min" % int(ceil(s / 60.0))
-	return "%d s" % s
+		return str(TranslationServer.translate("%d min")) % int(ceil(s / 60.0))
+	return str(TranslationServer.translate("%d s")) % s
+
+
+# ---------------- novidades: o que ainda não foi conferido ----------------
+
+## Chaves: "m_<missão>", "s_<construção>".
+static func novidades() -> Array:
+	var out := []
+	if todos().is_empty():
+		return out
+	for m in LISTA:
+		if aberta(m) and int(feita(m)["v"]) == 0 and not vistos("nv_m_" + m) and viagem(m).is_empty():
+			out.append("m_" + m)
+	for q in Dados.ORD_SALA:
+		if sala_aparece(q) and not vistos("nv_s_" + q) and (sala(q) == 0 or q == "salao"):
+			out.append("s_" + q)
+	return out
+
+
+static func conferiu(k: String) -> void:
+	if not vistos("nv_" + k):
+		e()["vistos"]["nv_" + k] = 1
+		salva()
+
+
+## Coisas prontas, esperando um toque: equipe que chegou, obra pronta, visita na porta, aprimoramento.
+static func esperando() -> int:
+	if todos().is_empty():
+		return 0
+	var n := LISTA.filter(func(m): return not viagem(m).is_empty() and falta(m) <= 0).size()
+	acerta()
+	n += e()["obras"].keys().filter(pronta).size()
+	n += int(visita() != "")
+	n += todos().filter(func(x): return not talentos_livres(x).is_empty()).size()
+	return n
+
+
+# ---------------- Ano-Novo ----------------
+
+## De 1 a 3 de janeiro.
+static func festa() -> bool:
+	if GameData.args.has("festa"):
+		return true
+	var d := Time.get_date_dict_from_system()
+	return int(d["month"]) == 1 and int(d["day"]) <= 3
+
+
+## Quem entra na festa ganha as roupas brancas. Devolve true na primeira vez.
+static func ganha_roupas() -> bool:
+	if not festa() or GameData.skins.has("teo_ano"):
+		return false
+	for x in ["teo", "mirela"]:
+		GameData.skins[x + "_ano"] = 1
+		e()["veste"][x] = "ano"
+	salva()
+	return true

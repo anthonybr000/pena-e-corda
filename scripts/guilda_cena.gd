@@ -36,6 +36,15 @@ const FALA := {
 		"dorn": "Ferro! Sentem esse cheiro? Tem ferro bom nesta encosta!",
 		"pim": "Prometi não explodir o urso. Cumpri! A pedra do lado, não."},
 }
+## Nas outras missões, uma fala do jeito de cada um.
+const FIM := {
+	"kaia": ["Rápido, limpo e sem barulho. Quase sem barulho.", "Ele piscou. Foi aí que acabou."],
+	"toras": ["Fiquei na frente. É onde eu sei ficar.", "Ninguém passou. Ninguém ia passar."],
+	"mirela": ["Está todo mundo inteiro? Deixa eu contar os dedos.", "Até bicho bravo merece um chazinho depois."],
+	"teo": ["Isso não foi uma luta. Foi um refrão!", "Alguém anotou a parte em que eu fui incrível?"],
+	"dorn": ["Bati onde precisava. Só onde precisava.", "Trabalho firme. Gostei do encaixe."],
+	"pim": ["Vocês viram? VOCÊS VIRAM? De novo, de novo!", "Sobrou meio foguete. Posso?"],
+}
 ## A resposta de outro da equipe.
 const RESP := {
 	"kaia": ["Dividimos o crédito. O pagamento, não.", "Da próxima, eu vou na frente."],
@@ -46,8 +55,6 @@ const RESP := {
 	"pim": ["Posso contar essa história com mais explosão?", "Na minha caverna ninguém volta para buscar ninguém. Gostei daqui."],
 }
 const SEM_PODER := "E sem poder nenhum! Só no braço e na cabeça."
-const TODOS_SOLTOS := "Os três aldeões já estão tomando sopa."
-const ALGUNS := "Falta gente naquela gruta. A gente volta."
 
 signal fim_cena
 signal _segue
@@ -144,7 +151,7 @@ func _limpa_palco(regiao: int, tom: Color) -> void:
 func _boneco(look: String, x: float, dy: float, esc: float, direita: bool) -> Node2D:
 	var a = Actor.new()
 	esc *= 1.12
-	a.look = look
+	a.look = Guilda.look(look) if Guilda.HEROIS.has(look) else look
 	a.position = Vector2(x, chao + dy)
 	a.scale = Vector2(-esc if direita else esc, esc)
 	palco.add_child(a)
@@ -191,12 +198,14 @@ func _fala(id: String, texto: String, seg := 3.4) -> void:
 	p.add_child(h)
 	if Guilda.HEROIS.has(id):
 		h.add_child(GUi.retrato(id, 150))
+	elif id == "":
+		h.add_child(Art.rect("it_selo", Vector2(120, 120)))
 	else:
 		h.add_child(Art.rect("retrato_arch", Vector2(160, 160)))
 	var v := VBoxContainer.new()
 	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(v)
-	v.add_child(UiKit.label(str(Guilda.HEROIS[id]["nome"]) if Guilda.HEROIS.has(id) else "Arch", 26, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+	v.add_child(UiKit.label(str(Guilda.HEROIS[id]["nome"]) if Guilda.HEROIS.has(id) else ("Arch" if id != "" else "Diário da guilda"), 26, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
 	var l := UiKit.label(texto, 25, UiKit.CREAM, 4)
 	v.add_child(UiKit.wrap(l, 640.0))
 	if papo:
@@ -229,7 +238,7 @@ func _fala(id: String, texto: String, seg := 3.4) -> void:
 func _chegada(ids: Array) -> void:
 	Sfx.play_music("calm")
 	_limpa_palco(0, Color(0.84, 0.62, 0.55).lerp(Color.WHITE, Guilda.erguido()))
-	for q in [["v_estalagem_%d" % Guilda.sala("aloj"), 660.0, -60.0, 380.0], ["v_torre_%d" % Guilda.sala("mesa"), 240.0, -86.0, 360.0]]:
+	for q in [["v_estalagem_%d" % Guilda.fase_arte("aloj"), 660.0, -60.0, 380.0], ["v_torre_%d" % Guilda.fase_arte("salao"), 240.0, -86.0, 360.0]]:
 		var s := Sprite2D.new()
 		s.texture = Art.tex(str(q[0]))
 		s.scale = Vector2.ONE * float(q[3]) / s.texture.get_width()
@@ -241,7 +250,7 @@ func _chegada(ids: Array) -> void:
 	arch.scale.x = -absf(arch.scale.x)      # Arch olha para a direita no desenho; aqui ele espera quem vem da esquerda
 	await _escuro(0.0, 0.5)
 	if ids.size() > 1:
-		await _fala("arch", "A casa queimou. A lareira, não. Quem quiser ajudar a reerguer Pedravale tem trabalho, sopa e pagamento.", 4.2)
+		await _fala("arch", "Esta foi a casa dos Vigias. Queimou há doze anos, mas a lareira ficou. Quem quiser ajudar a reerguer tem trabalho, sopa e pagamento.", 4.2)
 	var lugar := [330.0, 440.0, 220.0]
 	for i in ids.size():
 		if pulou:
@@ -262,11 +271,11 @@ func _chegada(ids: Array) -> void:
 		fx.ring(Vector2(x, chao - 130), h["cor"], 190, 14, 0.5)
 		Sfx.play("fanfare", 1.15, -4.0)
 		_camera(Vector2(x + 40, chao - 170), 1.32, 0.5)
-		var nome := UiKit.label(str(h["nome"]).to_upper(), 84, h["cor"].lightened(0.35), 14, HORIZONTAL_ALIGNMENT_CENTER, true)
+		var nome := UiKit.label(tr(h["nome"]).to_upper(), 84, h["cor"].lightened(0.35), 14, HORIZONTAL_ALIGNMENT_CENTER, true)
 		nome.position = Vector2(0, Lay.top() + 150)
 		nome.size = Vector2(900, 100)
 		root.add_child(nome)
-		var sub := UiKit.label("%s  ·  %s  ·  %s" % [h["titulo"], Guilda.PAPEL[h["papel"]]["nome"], Guilda.PROF[h["prof"]]["nome"]], 27, UiKit.CREAM, 8, HORIZONTAL_ALIGNMENT_CENTER, true)
+		var sub := UiKit.label("%s  ·  %s" % [tr(h["titulo"]), tr(Guilda.PAPEL[h["papel"]]["nome"])], 27, UiKit.CREAM, 8, HORIZONTAL_ALIGNMENT_CENTER, true)
 		sub.position = Vector2(0, Lay.top() + 252)
 		sub.size = Vector2(900, 40)
 		root.add_child(sub)
@@ -291,14 +300,7 @@ func _fogueira(id: String, n: int) -> String:
 	const Papo = preload("res://scripts/guilda_papo.gd")
 	var c: Dictionary = Papo.CONVERSA[id][n]
 	Sfx.play_music("calm")
-	_limpa_palco(0, Color(0.36, 0.38, 0.62))
-	for q in [["v_estalagem_%d" % Guilda.sala("aloj"), 690.0, -66.0, 380.0], ["v_torre_%d" % Guilda.sala("mesa"), 200.0, -90.0, 340.0]]:
-		var s := Sprite2D.new()
-		s.texture = Art.tex(str(q[0]))
-		s.scale = Vector2.ONE * float(q[3]) / s.texture.get_width()
-		s.position = Vector2(float(q[1]), chao + float(q[2]) - s.texture.get_height() * s.scale.y * 0.40)
-		s.modulate = Color(0.44, 0.42, 0.62)
-		palco.add_child(s)
+	_limpa_palco(2, Color(1.0, 1.0, 1.08))
 	# luz do fogo no chão
 	var luz := Node2D.new()
 	luz.position = Vector2(450, chao + 40)
@@ -376,7 +378,7 @@ func _fim(dd: Dictionary) -> void:
 	await _escuro(0.0, 0.4)
 	for a in foge:
 		var tw: Tween = a.create_tween()
-		tw.tween_property(a, "position:x", 1250.0, 2.1 if m == "urso" else 1.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		tw.tween_property(a, "position:x", 1250.0, 2.1 if m in ["urso", "cinzas"] else 1.1).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 		fx.dust(a.position, 10, 90, 34, 0.9)
 	Sfx.play("roar", 1.3, -8.0)
 	for a in tr:
@@ -391,11 +393,11 @@ func _fim(dd: Dictionary) -> void:
 				tw.tween_interval(0.12 * i)
 				tw.tween_property(g, "position:x", 560.0 + 96.0 * i, 0.7).set_ease(Tween.EASE_OUT)
 			await _t(1.0)
-		"estrada", "urso":
-			for i in (maxi(1, int(dd["obj"])) if m == "estrada" else 3):
+		_:
+			for i in maxi(1, int(dd["obj"])):
 				var s := Sprite2D.new()
-				s.texture = Art.tex("pg_caixa" if m == "estrada" else "it_ferro")
-				s.scale = Vector2.ONE * (0.62 if m == "estrada" else 0.7)
+				s.texture = Art.tex("pg_" + str(info["pg"]))
+				s.scale = Vector2.ONE * 0.62
 				var fim_p := Vector2(560 + 108 * i, chao - 34)
 				s.position = fim_p - Vector2(0, 420)
 				palco.add_child(s)
@@ -415,12 +417,12 @@ func _fim(dd: Dictionary) -> void:
 		await _t(0.55)
 		fx.sparkles(tr[k].position + Vector2(0, -160), Guilda.HEROIS[astro]["cor"].lightened(0.3), 20, 130, 1.1)
 		Sfx.play("chime", 1.0)
-		await _fala(astro, str(FALA[m][astro]), 3.4)
+		await _fala(astro, str(FALA[m][astro]) if FALA.has(m) else str(FIM[astro][int(Guilda.feita(m)["v"]) % 2]), 3.4)
 	# 3. de volta à sede, ao entardecer: os outros dois respondem
 	await _escuro(1.0, 0.25)
 	if not pulou:
 		_limpa_palco(0, Color(1.0, 0.82, 0.72))
-		for q in [["v_oficina_%d" % Guilda.sala("cozinha"), 660.0, -60.0, 400.0], ["v_torre_%d" % Guilda.sala("mesa"), 210.0, -86.0, 350.0]]:
+		for q in [["v_oficina_%d" % Guilda.fase_arte("oficina"), 660.0, -60.0, 400.0], ["v_torre_%d" % Guilda.fase_arte("salao"), 210.0, -86.0, 350.0]]:
 			var s := Sprite2D.new()
 			s.texture = Art.tex(str(q[0]))
 			s.scale = Vector2.ONE * float(q[3]) / s.texture.get_width()
@@ -437,11 +439,11 @@ func _fim(dd: Dictionary) -> void:
 		a.celebrate(true)
 		await _fala(outros[0], SEM_PODER if bool(dd.get("sem_poder", false)) else str(RESP[outros[0]][n % 2]), 2.8)
 		a.celebrate(false)
-		b.celebrate(true)
-		var seg := str(RESP[outros[1]][(n + 1) % 2])
-		if m == "ninho" and n <= 1:
-			seg = TODOS_SOLTOS if int(dd["obj"]) >= 3 else ALGUNS
-		await _fala(outros[1], seg, 2.8)
+		if n <= 1:
+			await _fala("", str(info["final"]), 4.2)
+		else:
+			b.celebrate(true)
+			await _fala(outros[1], str(RESP[outros[1]][(n + 1) % 2]), 2.8)
 	await _escuro(1.0)
 	fim_cena.emit()
 

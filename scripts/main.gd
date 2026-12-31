@@ -247,7 +247,11 @@ func _robo_guilda() -> void:
 	for x in eq + casa:
 		Guilda.entra(x)
 		Guilda.h(x)["xp"] = Guilda.xp_ate(int(GameData.args.get("nv", "1")))
+		for n in ([3, 6, 9] if GameData.args.has("tal") else []):      # --tal=0|1: aprimoramentos já escolhidos
+			if int(GameData.args.get("nv", "1")) >= n:
+				Guilda.h(x)["tal"][str(n)] = int(GameData.args.tal)
 	Guilda.e()["selo"] = 999
+	Guilda.e()["salas"] = {"salao": 1, "cozinha": 1, "patio": int(GameData.args.get("patio", "10"))}
 	var moch := Array(str(GameData.args.get("moch", "")).split(",", false))
 	for k in moch:
 		Guilda.ganha(k, 1)
@@ -306,7 +310,7 @@ func goto_igreja() -> void:
 		return c)
 
 
-## Guilda (protótipo): a sede e a luta das missões. As missões não gastam vidas.
+## Guilda: a sede e a luta das missões. As missões não gastam vidas.
 func goto_guilda(params := {}) -> void:
 	_switch(func():
 		var g = GuildaTela.new()

@@ -14,16 +14,29 @@ const Widgets = preload("res://scripts/widgets.gd")
 const Guilda = preload("res://scripts/guilda.gd")
 const GUi = preload("res://scripts/guilda_ui.gd")
 
-const TAM := Vector2(900, 1180)
-const ROTA := {
-	"ninho": [Vector2(215, 930), Vector2(330, 985), Vector2(445, 960), Vector2(560, 915), Vector2(640, 850), Vector2(700, 800)],
-	"estrada": [Vector2(215, 930), Vector2(270, 820), Vector2(330, 730), Vector2(410, 640), Vector2(480, 575)],
-	"urso": [Vector2(215, 930), Vector2(270, 820), Vector2(330, 730), Vector2(300, 630), Vector2(210, 550), Vector2(225, 450), Vector2(300, 380), Vector2(225, 305)],
+const TAM := Vector2(900, 1300)
+const SAIDA := [Vector2(215, 980), Vector2(270, 860), Vector2(330, 760)]
+const NORTE := [Vector2(400, 650), Vector2(480, 560)]
+const SERRA := [Vector2(290, 650), Vector2(200, 560), Vector2(230, 450)]
+static var ROTA := {
+	"celeiro": [Vector2(215, 980), Vector2(250, 1080), Vector2(340, 1150)],
+	"ninho": [Vector2(215, 980), Vector2(330, 1035), Vector2(450, 1010), Vector2(560, 965), Vector2(650, 905), Vector2(705, 860)],
+	"estrada": SAIDA + NORTE,
+	"ponte": SAIDA + NORTE + [Vector2(600, 610), Vector2(700, 600), Vector2(770, 570)],
+	"farol": [Vector2(215, 980), Vector2(330, 1035), Vector2(450, 1010), Vector2(560, 1060), Vector2(640, 1110), Vector2(700, 1130)],
+	"cristal": SAIDA + NORTE + [Vector2(470, 450), Vector2(500, 340), Vector2(480, 270)],
+	"urso": SAIDA + SERRA + [Vector2(330, 390), Vector2(230, 320)],
+	"cume": SAIDA + SERRA + [Vector2(330, 390), Vector2(230, 320), Vector2(170, 230), Vector2(250, 170)],
+	"cinzas": [Vector2(215, 980), Vector2(270, 860), Vector2(180, 820), Vector2(110, 790)],
+	"celas": SAIDA + NORTE + [Vector2(590, 470), Vector2(690, 400), Vector2(760, 330), Vector2(770, 240)],
+	"mina": SAIDA + SERRA + [Vector2(330, 390), Vector2(400, 330), Vector2(440, 310)],
 }
-const LUGAR := {"ninho": Vector2(745, 640), "estrada": Vector2(480, 505), "urso": Vector2(210, 120)}
+## Onde escrever o nome do lugar.
+const LUGAR := {"celeiro": Vector2(420, 1180), "ninho": Vector2(740, 700), "estrada": Vector2(480, 490), "ponte": Vector2(740, 500), "farol": Vector2(690, 1200), "cristal": Vector2(480, 130),
+	"urso": Vector2(230, 300), "cume": Vector2(250, 110), "cinzas": Vector2(190, 670), "celas": Vector2(740, 90), "mina": Vector2(430, 375)}
 ## Arte da estrada na saída e perto da chegada.
 const CHAO_DE := 0
-const CHAO_ATE := {"ninho": 3, "estrada": 4, "urso": 9}
+const CHAO_ATE := {"celeiro": 4, "ninho": 3, "estrada": 4, "ponte": 5, "farol": 7, "cristal": 8, "urso": 9, "cume": 9, "cinzas": 11, "celas": 5, "mina": 13}
 
 var m := "ninho"
 var pts: Array[Vector2] = []
@@ -116,7 +129,7 @@ func _ready() -> void:
 	marca = Node2D.new()
 	mapa.add_child(marca)
 	marca.draw.connect(_draw_marca)
-	for x in [["Pedravale", Vector2(170, 1010), 26], ["Alcor", Vector2(690, 428), 26], [str(Guilda.MISSOES[m]["lugar"]), LUGAR[m] + Vector2(0, -8), 30]]:
+	for x in [["Guilda", Vector2(180, 1040), 26], ["Alcor", Vector2(690, 440), 26], [str(Guilda.MISSOES[m]["lugar"]), LUGAR[m] + Vector2(0, -8), 30]]:
 		var l := UiKit.label(str(x[0]), int(x[2]), Color("fff4d8"), 10, HORIZONTAL_ALIGNMENT_CENTER, true)
 		l.size = Vector2(400, 40)
 		l.position = Vector2(clampf(x[1].x, 170, 730), x[1].y) - Vector2(200, 20)
@@ -136,7 +149,7 @@ func _ready() -> void:
 	var eq: Array = Guilda.viagem(m).get("equipe", ["kaia", "toras", "mirela"])
 	for i in eq.size():
 		var a = Actor.new()
-		a.look = eq[i]
+		a.look = Guilda.look(eq[i])
 		a.scale = Vector2(-1.18, 1.18)
 		a.position = Vector2([210.0, 345.0, 480.0][i], ALT_FAIXA - [52.0, 34.0, 48.0][i])
 		a.anda = 0.42
@@ -215,7 +228,7 @@ func _process(d: float) -> void:
 		u = lerpf(u, Guilda.andou(m), minf(1.0, d * 3.0))
 		var f := Guilda.falta(m)
 		var chegou := f <= 0
-		tempo.text = "Eles chegaram!" if chegou else "Chegam em %s" % Guilda.tempo(f)
+		tempo.text = tr("Eles chegaram!") if chegou else tr("Chegam em %s") % Guilda.tempo(f)
 		if chegou and not bt_lutar.visible:
 			bt_lutar.visible = true
 			UiKit.pop_in(bt_lutar)
@@ -276,7 +289,7 @@ func _draw_marca() -> void:
 			var v := Vector2.from_angle(TAU * q / 32.0)
 			a.append(c + v * 32.0)
 			uv.append(Vector2(0.5, 0.5) + v * 0.48)
-		marca.draw_colored_polygon(a, Color.WHITE, uv, Art.tex("gr_" + str(eq[i])))
+		marca.draw_colored_polygon(a, Color.WHITE, uv, Art.tex("gr_" + Guilda.look(str(eq[i]))))
 
 
 ## Uma camada do cenário repetida na horizontal, espelhada a cada volta para não ter emenda.
@@ -317,7 +330,7 @@ func _abre() -> void:
 ## A saída: o caminho se desenha até o destino e a equipe dá os primeiros passos.
 func _sai() -> void:
 	_abre()
-	tempo.text = "Destino: %s" % str(Guilda.MISSOES[m]["lugar"])
+	tempo.text = tr("Destino: %s") % tr(Guilda.MISSOES[m]["lugar"])
 	risco = 0.0
 	u = 0.0
 	anda = false
@@ -361,7 +374,7 @@ func _chega() -> void:
 	toque.gui_input.connect(func(e): if e is InputEventMouseButton and e.pressed: saida = "x")
 	root.add_child(toque)
 	toque.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	tempo.text = "Chegando: %s" % str(Guilda.MISSOES[m]["lugar"])
+	tempo.text = tr("Chegando: %s") % tr(Guilda.MISSOES[m]["lugar"])
 	u = 0.72
 	_enquadra(true)
 	var tw := create_tween()

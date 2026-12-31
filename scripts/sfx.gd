@@ -63,8 +63,11 @@ func apply_volumes() -> void:
 		AudioServer.set_bus_mute(mi, m <= 0.001)
 
 
+var mudo := false             # a prévia dos poderes repete sem som
+
+
 func play(sound: String, pitch := 1.0, vol_db := 0.0, min_gap := 0.0) -> void:
-	if not _streams.has(sound):
+	if mudo or not _streams.has(sound):
 		return
 	if min_gap > 0.0:
 		var now := Time.get_ticks_msec() / 1000.0

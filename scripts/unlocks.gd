@@ -16,6 +16,7 @@ const STEPS := [
 	{"key": "consumiveis", "at": 9}, # levar um consumível para a fase
 	{"key": "missoes", "at": 12},    # missões curtas
 	{"key": "loja", "at": 21},       # loja de materiais, na Vila
+	{"key": "guilda", "at": 26},     # a casa dos Vigias: a guilda de heróis
 	{"key": "alcor", "at": 36},      # a cidade: treinadores e curandeira
 	{"key": "poder", "at": 37},      # Flecha de Corda (Íris)
 	{"key": "forja", "at": 42},      # arcos e capas (Brígida)
@@ -33,6 +34,7 @@ const CARDS := {
 	"colheita": {"title": "Colheita rápida", "text": "Venceu a fase? Toque nela de novo e pegue os itens na hora, sem jogar. Gasta 1 vida.", "art": "it_pelagem", "go": ""},
 	"missoes": {"title": "Missões de Oren", "text": "Pedidos curtos que se cumprem jogando. O prêmio espera na Vila.", "art": "ui_missao", "go": ""},
 	"loja": {"title": "A Loja da Vó Ilda", "text": "Venda o que sobra e compre o que falta, com moedas do jogo. O estoque é pequeno e volta todo dia.", "art": "ui_loja", "go": "loja"},
+	"guilda": {"title": "A casa dos Vigias", "text": "Tem fumaça na ruína perto de Pedravale. Alguém acendeu a lareira, e há gente nova querendo ajudar.", "art": "v_torre_1", "go": "guilda"},
 	"alcor": {"title": "Alcor abriu os portões!", "text": "Os treinadores da cidade levam cada peça até o nível 10. E a Malva já está com o filhote.", "art": "c_quartel", "go": "cidade"},
 	"poder": {"title": "Novo poder: Flecha de Corda", "text": "Íris ensinou um disparo que prende o inimigo. Escolha o poder na janela de cada fase.", "art": "ui_corda", "go": ""},
 	"arvore": {"title": "Flechas Elementais", "text": "Fogo, Gelo e Raio! Oren espera em Alcor, ao pé da Árvore, para treinar o primeiro tiro com você.", "art": "it_brasa", "go": "cidade"},

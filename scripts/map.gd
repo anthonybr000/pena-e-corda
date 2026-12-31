@@ -10,6 +10,7 @@ const Fx = preload("res://scripts/fx.gd")
 const Actor = preload("res://scripts/actor.gd")
 const Meta = preload("res://scripts/meta.gd")
 const Unlocks = preload("res://scripts/unlocks.gd")
+const Guilda = preload("res://scripts/guilda.gd")
 const Guide = preload("res://scripts/guide.gd")
 const Lives = preload("res://scripts/lives.gd")
 const Art = preload("res://scripts/art.gd")
@@ -150,12 +151,20 @@ func _ready() -> void:
 ## Chegada ao mapa, em ordem: bandeira da região, novidades, presente do dia e, se for o caso, a janela da próxima fase.
 func _arrive(unl: int, cur: int) -> void:
 	await _check_region_intro(unl if unl > 0 else cur)
+	var testando: bool = GameData.autotest or GameData.args.has("qa")
+	if Guilda.festa() and is_inside_tree():
+		_fogos()
+	if not testando and popup == null and is_inside_tree() and Guilda.ganha_roupas():
+		await _ano_novo()
 	if GameData.daily_ready() and not GameData.autotest and not GameData.args.has("qa") and popup == null and is_inside_tree():
 		await _open_diario()
 	if unl > 0:
 		await get_tree().create_timer(1.5).timeout
 		if popup == null and is_inside_tree():
 			await _show_news(unl)
+	# quem já tinha passado da fase 26 quando a guilda chegou ao jogo
+	if not testando and popup == null and is_inside_tree() and Guilda.liberada() and Guilda.todos().is_empty() and not GameData.seen_story.has("novo_guilda"):
+		await _show_news(Unlocks.at("guilda"))
 	if not is_inside_tree() or popup != null:
 		return
 	var o := int(params.get("open", 0))
@@ -654,12 +663,17 @@ func _build_ui() -> void:
 		cb.pressed.connect(func(): main.goto_city())
 		root.add_child(cb)
 		cb.get_meta("dot").set_text("!" if Meta.city_alert() != "" else "")
-	# a guilda (protótipo) fica aberta desde a primeira fase nesta versão de teste
-	var gb := _corner_button("v_torre_2", "Guilda", Vector2(14, by - (314 if Unlocks.has("missoes") else 164)))
-	gb.name = "Guilda"
-	gb.pressed.connect(func(): main.goto_guilda())
-	root.add_child(gb)
-	gb.get_meta("dot").set_text("!" if Meta.guilda_alert() else "")
+	if Guilda.liberada():
+		var gb := _corner_button("v_torre_2", "Guilda", Vector2(14, by - 314))
+		gb.name = "Guilda"
+		gb.pressed.connect(func(): main.goto_guilda())
+		root.add_child(gb)
+		gb.get_meta("dot").set_text("!" if Meta.guilda_alert() else "")
+		# algo novo por lá: fica escrito até o jogador conferir, sem piscar
+		if Guilda.todos().is_empty() or not Guilda.novidades().is_empty():
+			var et := UiKit.etiqueta("NOVO", Color("2f7ad0"))
+			gb.add_child(et)
+			et.position = Vector2(8, -16)
 	var tm := Timer.new()
 	tm.wait_time = 0.5
 	tm.autostart = true
@@ -1004,6 +1018,47 @@ func _ganhou_cavalo() -> void:
 	await g.closed
 
 
+## Ano-Novo: roupas brancas para Téo e Mirela, para quem abrir o jogo de 1 a 3 de janeiro.
+func _ano_novo() -> void:
+	var quadro := Control.new()
+	quadro.custom_minimum_size = Vector2(520, 330)
+	quadro.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	quadro.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	for i in 2:
+		var a = Actor.new()
+		a.look = ["teo_ano", "mirela_ano"][i]
+		a.position = Vector2(150 + 220 * i, 310)
+		a.scale = Vector2(-1.5 if i == 0 else 1.5, 1.5)
+		quadro.add_child(a)
+		a.celebrate(true)
+	Sfx.play("fanfare")
+	Vibra.ev("chest")
+	var tx := "Téo e Mirela ganharam roupas brancas de réveillon. Troque quando quiser, nos Detalhes de cada um."
+	if not Guilda.liberada():
+		tx = tr("Dois heróis já separaram a roupa branca: Téo e Mirela. Eles esperam por você na guilda, que abre na fase %d.") % Guilda.ABRE
+	elif not Guilda.tem("teo"):
+		tx = "Téo e Mirela já separaram a roupa branca. Quando entrarem para a sua guilda, chegam vestidos para a festa."
+	var g = Guide.open(self, [{"title": "Feliz Ano-Novo!", "art": quadro, "text": tx, "ok": "Feliz 2027!"}])
+	await g.closed
+
+
+## Fogos discretos no alto do mapa, só nos dias da festa.
+func _fogos() -> void:
+	if GameData.args.has("qa") or GameData.autotest:
+		return
+	var tm2 := Timer.new()
+	tm2.wait_time = 2.2
+	tm2.autostart = true
+	add_child(tm2)
+	tm2.timeout.connect(func():
+		if popup != null:
+			return
+		var p := Vector2(randf_range(90, 810), cam + TOP_H + randf_range(60, 330))
+		var c: Color = [Color("ffd84a"), Color("ff7a9a"), Color("7ad0ff"), Color("b0f090")].pick_random()
+		fx.burst(p, c, 20, 300, 9, 0.9)
+		fx.sparkles(p, c.lightened(0.4), 12, 90, 1.3))
+
+
 # ---------------- novidades ----------------
 
 ## Um cartão por novidade, na hora em que ela aparece; o botão leva direto a ela.
@@ -1027,6 +1082,9 @@ func _show_news(n: int) -> void:
 			return
 		if c["go"] == "igreja":
 			main.goto_igreja()
+			return
+		if c["go"] == "guilda":
+			main.goto_guilda()
 			return
 		if c["go"] == "cidade":
 			main.goto_city({"forja": "forja", "arvore": "arvore"}.get(key, "treino"))

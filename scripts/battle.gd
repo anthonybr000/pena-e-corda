@@ -3141,7 +3141,8 @@ func _fecha_fase() -> void:
 		GameData.act_done = true
 	GameData.stars[str(n)] = maxi(GameData.stage_stars(n), s)
 	# primeira vitória num chefe paga selos para a guilda
-	selos_ganhos = int(load("res://scripts/guilda.gd").marco(n)) if first else 0
+	var gd = load("res://scripts/guilda.gd")
+	selos_ganhos = int(gd.marco(n)) if first and gd.liberada() else 0
 	GameData.best_combo = maxi(GameData.best_combo, best_combo)
 	GameData.save_game()
 	if act_end and not GameData.autotest:

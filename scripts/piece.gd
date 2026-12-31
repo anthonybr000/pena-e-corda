@@ -139,9 +139,11 @@ func _draw() -> void:
 
 ## Peças dos heróis da guilda: atlas próprio, uma coluna por peça e uma linha por especial.
 func _desenha_guilda() -> void:
-	var at := Art.tex("peca_guilda")
+	var col := int(GameData.pecas_guilda[kind])
+	var tg := Art.tex("peca_guilda")
+	var at := tg if col < 10 else Art.tex("peca_guilda2")      # 10 em diante: objetivos do segundo atlas
 	var base := Art.tex("peca_atlas")
-	var c := Vector2i(int(GameData.pecas_guilda[kind]), special)
+	var c := Vector2i(col % 10, special)
 	var s := size * 1.17
 	if special != SP_NONE:
 		s *= 1.0 + 0.035 * sin(t * 5.0)
@@ -150,7 +152,7 @@ func _desenha_guilda() -> void:
 	_celg(at, c, Vector2(0, size * 0.055), s, Color(0, 0, 0, 0.32))
 	_celg(at, c, Vector2.ZERO, s, Color.WHITE)
 	if ice == CIPO and teia:
-		_celg(at, Vector2i(0, 8), Vector2.ZERO, size * 1.12, Color.WHITE)
+		_celg(tg, Vector2i(0, 8), Vector2.ZERO, size * 1.12, Color.WHITE)
 	elif ice == CIPO:
 		_cel(base, CEL_CIPO, Vector2.ZERO, size * 1.14, Color.WHITE, SILHUETA)
 	elif ice > 0:

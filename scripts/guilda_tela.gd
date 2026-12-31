@@ -1,13 +1,13 @@
 extends Node2D
-## Sede da guilda (protótipo): Pedravale queimada, que se reergue com as missões. Em cima, a cena com as quatro
-## salas e quem está em casa; embaixo, cinco abas: Missões, Casa, Pedidos, Heróis e Obras.
+## A guilda: o mapa da casa dos Vigias, com as construções espalhadas e quem está em cada canto.
+## Tocar num lugar entra nele (guilda_lugar.gd). Aqui ficam o topo, as folhas (missões, preparo, heróis,
+## encomendas, despensa) e o roteiro de chegadas, aulas e avisos.
 
 const UiKit = preload("res://scripts/ui_kit.gd")
 const Widgets = preload("res://scripts/widgets.gd")
 const Fx = preload("res://scripts/fx.gd")
 const Actor = preload("res://scripts/actor.gd")
 const Art = preload("res://scripts/art.gd")
-const Bg = preload("res://scripts/bg.gd")
 const Guide = preload("res://scripts/guide.gd")
 const Foco = preload("res://scripts/foco.gd")
 const Lay = preload("res://scripts/lay.gd")
@@ -16,34 +16,32 @@ const GUi = preload("res://scripts/guilda_ui.gd")
 const Cena = preload("res://scripts/guilda_cena.gd")
 const Mapa = preload("res://scripts/guilda_mapa.gd")
 const Papo = preload("res://scripts/guilda_papo.gd")
+const Lugar = preload("res://scripts/guilda_lugar.gd")
+const Heroi = preload("res://scripts/guilda_heroi.gd")
 
-const CARD := 868.0
-const PE := 112.0
-const ABAS := [["missoes", "Missões", "ui_missao"], ["casa", "Casa", "it_g_sopa"], ["pedidos", "Pedidos", "it_selo"], ["herois", "Heróis", "gr_kaia"], ["sede", "Obras", "it_obra"]]
+const PE := 100.0             # rodapé
+const FAIXA := 118.0          # o que está acontecendo agora
+const MAPA := Vector2(900, 1320)
 
 var main: Node
 var params := {}
 var ui: CanvasLayer
 var root: Control
+var topo: Control
+var titulo: Label
+var rec: HBoxContainer
 var fx: Node2D
 var palco: Node2D
-var predios := {}
-var gente: Array = []
-var porta: Button
-var rec: HBoxContainer
-var scroller: ScrollContainer
-var lista: VBoxContainer
-var abas := {}
-var aba := "missoes"
-var TOPO := 170.0
-var CENA_H := 700.0
-var chao := 640.0
-var relogios: Array = []       # [Label, Callable] atualizados a cada segundo
+var pinos: Control            # os lugares, por cima do mapa
+var faixa: HBoxContainer
+var bts := {}
+var lugar: CanvasLayer        # lugar aberto (guilda_lugar.gd)
+var TOPO := 124.0
+var relogios: Array = []      # [nó, Callable] a cada segundo
 var folha: CanvasLayer
+var refaz := Callable()       # monta de novo a folha aberta
 var ocupado := false
-var balao: Button              # "Conversar", em cima de quem chama
-var quem_chama := ""
-var _ganhos := {}              # o que renderam enquanto você esteve fora
+var _ganhos := {}             # o que renderam enquanto você esteve fora
 var _seg := 0.0
 var _tt := 0.0
 
@@ -64,9 +62,7 @@ func quieto() -> bool:
 func _ready() -> void:
 	Guilda.e()
 	_ganhos = Guilda.acerta()
-	TOPO = Lay.top() + 128.0
-	CENA_H = TOPO + clampf(Lay.h() * 0.27, 400.0, 560.0)
-	chao = CENA_H - 74.0
+	TOPO = Lay.top() + 112.0
 	palco = Node2D.new()
 	add_child(palco)
 	ui = CanvasLayer.new()
@@ -78,14 +74,16 @@ func _ready() -> void:
 	ui.add_child(root)
 	root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var fl := CanvasLayer.new()
-	fl.layer = 12
+	fl.layer = 18
 	add_child(fl)
 	fx = Fx.new()
 	fl.add_child(fx)
-	_monta_cena()
+	_monta_mapa()
 	_monta_topo()
 	Sfx.play_music("calm")
-	_atualiza(true)
+	_atualiza()
+	if Guilda.festa():
+		_fogos()
 	_roteiro.call_deferred()
 
 
@@ -94,26 +92,55 @@ func _ready() -> void:
 func _roteiro() -> void:
 	if quieto():
 		return
+	ocupado = true
 	if params.has("fim"):
 		var f: Dictionary = params["fim"]
 		await Cena.fim(self, f)
 		await _resultado(f)
 	if Guilda.todos().is_empty():
+		await _guia([{"title": "A casa dos Vigias", "art": _figura("v_torre_0"), "text": "Perto de Pedravale há uma ruína que ninguém reergueu. Seis Vigias moravam ali, e Oren era um deles.\n\nHoje tem fumaça saindo da lareira."}])
 		await Cena.chegada(self, ["kaia", "toras", "mirela"])
 		for x in ["kaia", "toras", "mirela"]:
 			Guilda.entra(x)
-		_atualiza(true)
+		_atualiza()
 		await _guia([
-			{"title": "A guilda abriu!", "art": _figura("v_torre_1"), "text": "Você recebe pedidos, escolhe três heróis e paga o trabalho deles.\n\nQuando chegam ao lugar, você luta com os três."},
-			{"title": "A casa cresce junto", "art": _figura("v_estalagem_0"), "text": "Cada missão traz selos e materiais. Com eles, a Pedravale queimada volta a ficar de pé."}])
-	if not Guilda.e()["vistos"].has("partida") and Guilda.e()["viagens"].is_empty() and Guilda.vitorias() == 0:
-		var b := _botao("Equipe_ninho")
-		if b:
-			await Foco.passo(self, {"txt": "O primeiro pedido chegou. Toque para montar a equipe.", "alvo": func() -> Rect2: return b.get_global_rect() if is_instance_valid(b) else Rect2(450, 900, 0, 0), "feito": func() -> bool: return folha != null})
+			{"title": "A guilda abriu!", "art": _figura("v_torre_1"), "text": "Vizinhos mandam pedidos. Você escolhe três heróis, eles viajam até o lugar, e você luta com os três."},
+			{"title": "Uma coisa de cada vez", "art": _figura("v_estalagem_0"), "text": "Conforme você avança na campanha, chegam missões novas. Com o que elas rendem, a casa volta a ficar de pé.\n\nPasse aqui quando quiser: nada expira."}])
+	ocupado = false
+	if Guilda.vitorias() == 0 and Guilda.e()["viagens"].is_empty() and lugar == null and not Guilda.vistos("partida"):
+		await _foca(func(): return _pino("salao"), "O Salão é onde se decidem as missões. Toque para entrar.", func(): return lugar != null)
+		return
 	await _contas()
-	_mostra_visita()
-	if porta == null:
-		await _novidades()
+	if not _mostra_visita():
+		await _aulas()
+
+
+## Um passo de aula com alvo que pode sumir.
+func _foca(alvo: Callable, txt: String, feito: Callable) -> void:
+	if quieto():
+		return
+	await Foco.passo(self, {"txt": txt, "feito": feito, "alvo": func() -> Rect2:
+		var c: Control = alvo.call()
+		return c.get_global_rect() if is_instance_valid(c) and c.is_inside_tree() else Rect2(450, 900, 0, 0)})
+
+
+## Fogos discretos nos dias da festa.
+func _fogos() -> void:
+	var tm := Timer.new()
+	tm.wait_time = 2.4
+	tm.autostart = true
+	add_child(tm)
+	tm.timeout.connect(func():
+		if ocupado or folha or lugar:
+			return
+		var p := Vector2(randf_range(90, 810), TOPO + randf_range(50, 300))
+		var c: Color = [Color("ffd84a"), Color("ff7a9a"), Color("7ad0ff"), Color("b0f090")].pick_random()
+		fx.burst(p, c, 20, 300, 9, 0.9)
+		fx.sparkles(p, c.lightened(0.4), 12, 90, 1.3))
+
+
+func _pino(id: String) -> Control:
+	return pinos.get_node_or_null("Lugar_" + id)
 
 
 ## O que rendeu fora daqui: o trabalho da casa e os chefes da campanha.
@@ -125,46 +152,45 @@ func _contas() -> void:
 		_ganhos = {"itens": {}, "xp": {}, "sobe": [], "oficio": []}
 	if Guilda.vitorias() < 1:
 		return
+	if Guilda.flor_do_dia():
+		Guilda.salva()
+		fx.text(Vector2(450, TOPO + 180), "A flor da Mirela: +1 antídoto", Color("b8f0a8"), 32, 2.2, Vector2(0, -30))
+		Sfx.play("chime")
 	var at := Guilda.atrasados()
 	if at > 0:
 		Guilda.salva()
 		_atualiza()
-		await _guia([{"title": "Selos da campanha: +%d" % at, "art": _figura("it_selo"), "text": "Os chefes que você já venceu na campanha também pagam a guilda.\n\nDaqui em diante, cada chefe novo vale 25 selos, e um dos presentes da semana também traz selos."}])
+		await _guia([{"title": tr("Selos da campanha: +%d") % at, "art": _figura("it_selo"), "text": "Os chefes que você já venceu na campanha também pagam a guilda.\n\nDaqui em diante, cada chefe novo vale 25 selos, e um dos presentes da semana também traz selos."}])
+	if Guilda.fase() >= 105 and not Guilda.vistos("abrigo") and Guilda.sala("aloj") >= 1:
+		_viu("abrigo")
+		await _guia([{"title": "Teto para mais gente", "art": _figura("v_estalagem_2"), "text": "Pedravale queimou, mas a casa dos Vigias fica longe do fogo. Alguns vizinhos dormiram aqui naquela noite.\n\nDona Celina trouxe a panela dela. A sopa melhorou."}])
 
 
-## Aulas da casa, uma de cada vez: ordem do dia, pedidos e conversas.
-func _novidades() -> void:
-	if quieto() or ocupado or folha or Guilda.vitorias() < 1:
+func _viu(k: String) -> void:
+	Guilda.e()["vistos"][k] = 1
+	Guilda.salva()
+
+
+## Aulas do mapa, uma por visita: a primeira obra, a construção nova e a primeira conversa.
+func _aulas() -> void:
+	if quieto() or ocupado or folha or lugar or Guilda.vitorias() < 1:
 		return
-	var vis: Dictionary = Guilda.e()["vistos"]
-	if not vis.has("ordem"):
-		vis["ordem"] = 1
-		Guilda.salva()
-		await _guia([
-			{"title": "Ordem do dia", "art": _figura("it_g_sopa"), "text": "Quem fica em casa trabalha, até com o jogo fechado: caça, colhe, minera, cozinha, forja, treina ou ajuda na obra.\n\nCada um faz o seu ofício na metade do tempo."},
-			{"title": "Mochila", "art": _figura("it_g_antidoto"), "text": "O que eles fazem vai para a despensa. Antes de cada missão, você escolhe três itens para levar.\n\nA despensa tem limite, mas nada estraga."},
-			{"title": "Obras", "art": _figura("it_obra"), "text": "Reerguer uma sala pede selos, material e mão de obra. Quem você salva ajuda, e os heróis também."}])
-		if await _foca_aba("casa", "Toque em Casa para dar a ordem do dia."):
-			await get_tree().create_timer(0.6).timeout
+	if not Guilda.vistos("obra") and Guilda.sala("cozinha") == 0:
+		_viu("obra")
+		await _guia([{"title": "Hora de reerguer", "art": _figura("v_curral_1"), "text": "Já dá para começar a primeira obra: a Cozinha.\n\nObras levam tempo, como as missões. Enquanto uma corre, a outra também."}])
+		await _foca(func(): return _pino("cozinha"), "Esta é a velha cozinha. Toque para ver de perto.", func(): return lugar != null)
 		return
-	if not vis.has("pedidos") and Guilda.vitorias() >= 1 and aba != "casa":
-		vis["pedidos"] = 1
-		Guilda.salva()
-		await _guia([{"title": "Encomendas", "art": _figura("it_selo"), "text": "Os vizinhos pedem coisas e pagam em selos, sem precisar de missão.\n\nNa aba Pedidos também há um mercador, que compra o que sobra, e visitantes com propostas."}])
-		await _foca_aba("pedidos", "Toque em Pedidos para ver as encomendas.")
+	if Guilda.vistos("ordem") and not Guilda.vistos("reuniao"):
+		await _foca(func(): return _pino("salao"), "Agora todos podem trabalhar. As tarefas se combinam no Salão.", func(): return lugar != null)
 		return
-	if balao and balao.visible and not vis.has("papo"):
-		vis["papo"] = 1
-		Guilda.salva()
-		await Foco.passo(self, {"txt": "%s quer conversar. Toque para sentar na fogueira." % Guilda.HEROIS[quem_chama]["nome"], "alvo": func() -> Rect2: return balao.get_global_rect() if is_instance_valid(balao) else Rect2(450, 500, 0, 0), "feito": func() -> bool: return ocupado})
-
-
-func _foca_aba(id: String, txt: String) -> bool:
-	var b: Button = abas[id]
-	var foi := [false]
-	b.pressed.connect(func(): foi[0] = true, CONNECT_ONE_SHOT)
-	await Foco.passo(self, {"txt": txt, "alvo": func() -> Rect2: return b.get_global_rect(), "feito": func() -> bool: return foi[0]})
-	return foi[0]
+	if Guilda.chama() != "" and not Guilda.vistos("papo"):
+		_viu("papo")
+		var q := Guilda.chama()
+		await _foca(func(): return _pino("mirante"), tr("%s quer conversar no Mirante. Conhecer alguém melhor muda a luta.") % tr(Guilda.HEROIS[q]["nome"]), func(): return lugar != null)
+		return
+	if not Guilda.vistos("equipe2") and Guilda.equipes() == 2:
+		_viu("equipe2")
+		await _guia([{"title": "Duas equipes!", "art": _figura("v_torre_2"), "text": "O Salão cresceu. Agora duas missões podem correr ao mesmo tempo, se houver seis heróis descansados."}])
 
 
 ## O que a casa rendeu enquanto você esteve fora.
@@ -183,11 +209,11 @@ func _resumo(g: Dictionary) -> void:
 		q.add_child(UiKit.ink("%+d" % n, 24, UiKit.INK if n > 0 else Color("a8501a"), HORIZONTAL_ALIGNMENT_CENTER, true))
 		fl.add_child(q)
 	for x in g["xp"]:
-		v.add_child(UiKit.ink("%s treinou: +%d de experiência" % [Guilda.HEROIS[x]["nome"], int(g["xp"][x])], 20))
+		v.add_child(UiKit.ink(tr("%s treinou: +%d de experiência") % [tr(Guilda.HEROIS[x]["nome"]), int(g["xp"][x])], 20))
 	for x in g["sobe"]:
-		v.add_child(UiKit.ink("%s subiu para o nível %d!" % [Guilda.HEROIS[x]["nome"], Guilda.nivel(x)], 21, Color("9a6a10"), HORIZONTAL_ALIGNMENT_CENTER, true))
+		v.add_child(UiKit.ink(tr("%s subiu para o nível %d!") % [tr(Guilda.HEROIS[x]["nome"]), Guilda.nivel(x)], 21, Color("9a6a10"), HORIZONTAL_ALIGNMENT_CENTER, true))
 	for x in g["oficio"]:
-		v.add_child(UiKit.ink("%s melhorou no ofício: %s nível %d" % [Guilda.HEROIS[x]["nome"], Guilda.PROF[Guilda.HEROIS[x]["prof"]]["nome"], Guilda.oficio(x)], 21, Color("9a6a10"), HORIZONTAL_ALIGNMENT_CENTER, true))
+		v.add_child(UiKit.ink(tr("%s melhorou no ofício: %s nível %d") % [tr(Guilda.HEROIS[x]["nome"]), tr(Guilda.PROF[Guilda.HEROIS[x]["prof"]]["nome"]), Guilda.oficio(x)], 21, Color("9a6a10"), HORIZONTAL_ALIGNMENT_CENTER, true))
 	var b := UiKit.button("Muito bem!", Vector2(400, 76), true, 28)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	var ok := [false]
@@ -229,296 +255,456 @@ func _figura(n: String, lado := 260.0) -> Control:
 	return c
 
 
-func _botao(nome: String) -> Control:
-	var l := root.find_children(nome, "Button", true, false)
-	return l[0] if not l.is_empty() else null
+# ---------------- mapa da guilda ----------------
+
+## Escala (x, y) e canto do mapa na tela. Em tela alta ele estica um pouco mais na vertical.
+func _mapa_em() -> Array:
+	var alto := Lay.h() - Lay.bottom() - PE - FAIXA - TOPO
+	var sy := maxf(1.0, alto / MAPA.y)
+	var e := Vector2(minf(sy, 1.12), sy)
+	return [e, Vector2((900.0 - MAPA.x * e.x) * 0.5, TOPO + (alto - MAPA.y * e.y) * 0.5)]
 
 
-# ---------------- cena ----------------
+func _na_tela(p: Vector2) -> Vector2:
+	var m := _mapa_em()
+	return m[1] + p * m[0]
 
-func _monta_cena() -> void:
-	for c in palco.get_children():
+
+func _monta_mapa() -> void:
+	var fundo := ColorRect.new()
+	fundo.color = Color("4f7a35")
+	fundo.size = Vector2(900, Lay.h())
+	fundo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	palco.add_child(fundo)
+	var m := _mapa_em()
+	var s := Sprite2D.new()
+	s.texture = load("res://art/guilda_local.webp")
+	s.centered = false
+	s.position = m[1]
+	s.scale = m[0] * MAPA.x / s.texture.get_width()
+	palco.add_child(s)
+	pinos = Control.new()
+	pinos.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(pinos)
+	pinos.size = Vector2(900, Lay.h())
+
+
+## Lugar que já dá para visitar? Aparecem aos poucos.
+func aparece(id: String) -> bool:
+	if Guilda.todos().is_empty():
+		return false
+	if Guilda.SALAS.has(id):
+		return id == "salao" or Guilda.sala_aparece(id)
+	if id == "mirante":
+		return Guilda.vitorias() >= 3
+	return Guilda.vistos("ordem")
+
+
+func _monta_pinos() -> void:
+	for c in pinos.get_children():
+		pinos.remove_child(c)
 		c.queue_free()
-	predios.clear()
-	gente.clear()
-	var bg = Bg.new()
-	bg.fit(chao, Vector2(450, CENA_H + 200))
-	palco.add_child(bg)
-	bg.setup(0)
-	bg.modulate = Color(0.80, 0.60, 0.54).lerp(Color.WHITE, Guilda.erguido())
-	for id in Guilda.SALAS:
-		var d: Dictionary = Guilda.SALAS[id]
-		var s := Sprite2D.new()
-		palco.add_child(s)
-		predios[id] = s
-		_veste_predio(id)
-	for x in Guilda.em_casa():
-		_poe_gente(x)
-	var tampa := Node2D.new()
-	palco.add_child(tampa)
-	tampa.draw.connect(func():
-		tampa.draw_rect(Rect2(0, 0, 900, TOPO), Color(0.10, 0.07, 0.06, 0.96))
-		tampa.draw_rect(Rect2(0, TOPO - 4, 900, 4), Color("c9a54a"))
-		tampa.draw_rect(Rect2(0, CENA_H, 900, Lay.h() - CENA_H + 10), Color("221a18"))
-		tampa.draw_rect(Rect2(0, CENA_H, 900, 3), Color("c9a54a")))
+	var esc: float = _mapa_em()[0].x
+	var nv := Guilda.novidades()
+	for id in Guilda.Dados.ORD_LUGAR:
+		var d: Dictionary = Guilda.LUGARES[id]
+		var c := _na_tela(d["pos"])
+		var on := aparece(id)
+		var tam := Vector2(190, 130) * esc
+		var sala: bool = Guilda.SALAS.has(id)
+		var pic: TextureRect
+		if sala:
+			var tx := Art.tex(str(Guilda.SALAS[id]["art"]) + str(Guilda.fase_arte(id)))
+			tam = Vector2.ONE * float(d["larg"]) * esc
+			tam.y = tam.x * tx.get_height() / tx.get_width()
+			pic = Art.rect(str(Guilda.SALAS[id]["art"]) + str(Guilda.fase_arte(id)), tam)
+			pic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			if Guilda.sala(id) == 0:
+				pic.modulate = Color(0.72, 0.64, 0.6) if on else Color(0.5, 0.46, 0.46, 0.85)
+		var b := Control.new()
+		b.name = "Lugar_" + id
+		b.size = tam
+		b.position = c - tam * 0.5
+		b.position.x = clampf(b.position.x, 4.0, 896.0 - tam.x)
+		b.pivot_offset = tam * 0.5
+		b.mouse_filter = Control.MOUSE_FILTER_STOP if on else Control.MOUSE_FILTER_IGNORE
+		pinos.add_child(b)
+		if pic:
+			b.add_child(pic)
+		if not on:
+			continue
+		b.gui_input.connect(func(ev):
+			if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+				if ev.pressed:
+					b.create_tween().tween_property(b, "scale", Vector2(0.94, 0.94), 0.06)
+				else:
+					b.create_tween().tween_property(b, "scale", Vector2.ONE, 0.12)
+					if b.get_rect().grow(20).has_point(b.position + ev.position):
+						entra(id))
+		# quem está lá
+		var gente := Guilda.todos().filter(func(x): return Guilda.lugar_de(x) == id)
+		if id == "mirante":
+			gente = [Guilda.chama()] if Guilda.chama() != "" else []
+		var yp := tam.y - 6.0 if sala else tam.y * 0.5 + 6.0
+		var l := UiKit.label(nome_lugar(id), 21, Color("fff6dc"), 8, HORIZONTAL_ALIGNMENT_CENTER, true)
+		l.size = Vector2(260, 30)
+		l.position = Vector2(clampf(tam.x * 0.5 - 130.0, 6.0 - b.position.x, 894.0 - b.position.x - 260.0), yp)
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(l)
+		for i in gente.size():
+			var r := GUi.retrato(gente[i], 58)
+			r.position = Vector2(tam.x * 0.5 + (i - (gente.size() - 1) * 0.5) * (56.0 if gente.size() < 5 else 44.0) - 29.0, yp + (30.0 if sala else -64.0))
+			b.add_child(r)
+		var tag := _tag_de(id, nv)
+		if tag != "":
+			var et := _etiqueta(tag, tag != "NOVO")
+			b.add_child(et)
+			et.position = Vector2(tam.x * 0.5 - et.get_combined_minimum_size().x * 0.5, 2.0 if sala else tam.y * 0.5 - 106.0)
+		if Guilda.em_obra().has(id):
+			var o: Dictionary = Guilda.e()["obras"][id]
+			var br := Widgets.bar(Vector2(150, 24), Color("f0a83a"))
+			br.show_text = false
+			br.max_v = 1.0
+			br.position = Vector2(tam.x * 0.5 - 75.0, 6.0)
+			br.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(br)
+			var at := func(): br.set_value(1.0 - float(o["resta"]) / float(o["tot"]), true)
+			at.call()
+			relogios.append([br, at])
 
 
-func _veste_predio(id: String) -> void:
-	var d: Dictionary = Guilda.SALAS[id]
-	var s: Sprite2D = predios[id]
-	var lv := Guilda.sala(id)
-	s.texture = Art.tex(str(d["art"]) + str(lv))
-	var w: float = {"mesa": 232.0, "aloj": 264.0, "cozinha": 252.0, "patio": 216.0}[id]
-	s.scale = Vector2.ONE * w / s.texture.get_width()
-	s.position = Vector2(float(d["x"]), chao - 34.0 - s.texture.get_height() * s.scale.y * 0.42)
-	s.modulate = Color(0.55, 0.46, 0.45) if lv == 0 else Color.WHITE
+func nome_lugar(id: String) -> String:
+	return str(Guilda.SALAS[id]["nome"]) if Guilda.SALAS.has(id) else str(Guilda.LUGARES[id]["nome"])
 
 
-func _poe_gente(id: String) -> void:
-	var a = Actor.new()
-	a.look = id
-	var n := gente.size()
-	a.position = Vector2([190.0, 450.0, 690.0, 320.0, 570.0, 810.0][n % 6], chao + [22.0, 34.0, 20.0, 46.0, 50.0, 42.0][n % 6])
-	a.scale = Vector2(0.86, 0.86) * Vector2(-1.0 if n % 2 == 0 else 1.0, 1.0)
-	palco.add_child(a)
-	gente.append({"id": id, "node": a, "esp": randf_range(2.0, 6.0), "casa": a.position.x})
-	var tag := Node2D.new()
-	tag.z_index = 3
-	palco.add_child(tag)
-	tag.draw.connect(func():
-		if not is_instance_valid(a) or (balao and balao.visible and quem_chama == id):
-			return
-		var p: Vector2 = a.position + Vector2(0, -196)
-		if Guilda.trabalha(id):
-			tag.draw_circle(p, 25, Color(0.10, 0.07, 0.06, 0.85))
-			tag.draw_arc(p, 25, 0, TAU, 32, Color("c9a54a") if Guilda.parado(id) == "" else Color("e0643a"), 3.0, true)
-			var tr2 := str(Guilda.h(id)["tar"])
-			Art.draw(tag, str(Guilda.MAT[tr2][1]) if Guilda.MAT.has(tr2) else "ui_espada", p, 38)
-		elif Guilda.descansa_em(id) > 0:
-			for q in 3:
-				var u := fposmod(_tt * 0.5 + q / 3.0, 1.0)
-				tag.draw_string_outline(UiKit.bold_font(), p + Vector2(14 + 26 * u, 40 - 56 * u), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(22 + 16 * u), 6, Color(0.1, 0.1, 0.3, 1.0 - u))
-				tag.draw_string(UiKit.bold_font(), p + Vector2(14 + 26 * u, 40 - 56 * u), "z", HORIZONTAL_ALIGNMENT_LEFT, -1, int(22 + 16 * u), Color(0.9, 0.95, 1.0, 1.0 - u)))
-	gente[-1]["tag"] = tag
+## O aviso de cada lugar: uma palavra só.
+func _tag_de(id: String, nv: Array) -> String:
+	if Guilda.pronta(id):
+		return "Pronta!"
+	if id == "portao" and Guilda.sala("portao") >= 1:
+		if Guilda.visitante() >= 0:
+			return "Visita"
+		if Guilda.pedidos().any(func(p): return p.has("k") and Guilda.tem_mat(p["k"]) >= int(p["n"])):
+			return "Entregar"
+	if id == "mirante" and Guilda.chama() != "":
+		return "Conversar"
+	if id == "salao" and nv.any(func(k): return k.begins_with("m_")):
+		return "Nova missão"
+	if "s_" + id in nv and not (id == "salao" and Guilda.vitorias() < 2):
+		return "NOVO"
+	return ""
+
+
+func _etiqueta(txt: String, quente := true) -> PanelContainer:
+	return UiKit.etiqueta(txt, Color("d8402e") if quente else Color("2f7ad0"))
+
+
+func entra(id: String) -> void:
+	if ocupado or folha or lugar:
+		return
+	Sfx.play("whoosh", 1.2, -8.0)
+	Guilda.conferiu("s_" + id)
+	lugar = Lugar.new()
+	lugar.tela = self
+	lugar.id = id
+	add_child(lugar)
+	_atualiza()
+
+
+func sai_do_lugar() -> void:
+	if lugar:
+		lugar.queue_free()
+		lugar = null
+	_atualiza()
+	if not _mostra_visita():
+		_aulas()
+
+
+# ---------------- topo, faixa e rodapé ----------------
+
+func _monta_topo() -> void:
+	var tl := CanvasLayer.new()
+	tl.layer = 16
+	add_child(tl)
+	topo = Control.new()
+	topo.theme = UiKit.get_theme()
+	topo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tl.add_child(topo)
+	topo.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var y := Lay.top() + 4.0
+	var f := ColorRect.new()
+	f.color = Color(0.13, 0.085, 0.05, 0.94)
+	f.size = Vector2(900, TOPO)
+	f.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	topo.add_child(f)
+	var li := ColorRect.new()
+	li.color = Color("c9a54a")
+	li.position.y = TOPO - 4
+	li.size = Vector2(900, 4)
+	li.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	topo.add_child(li)
+	titulo = UiKit.label("", 32, UiKit.GOLD, 8, HORIZONTAL_ALIGNMENT_LEFT, true)
+	titulo.position = Vector2(20, y)
+	topo.add_child(titulo)
+	rec = UiKit.hbox(20, false)
+	rec.position = Vector2(20, y + 50)
+	topo.add_child(rec)
+	if dev():
+		var b := GUi.bt("DEV", Vector2(110, 50), false, 19)
+		b.position = Vector2(778, y + 2)
+		b.pressed.connect(_dev)
+		topo.add_child(b)
+	# o que está acontecendo agora
+	var by := Lay.h() - Lay.bottom() - PE
+	var ff := ColorRect.new()
+	ff.color = Color(0.13, 0.085, 0.05, 0.94)
+	ff.position = Vector2(0, by - FAIXA)
+	ff.size = Vector2(900, Lay.h() - by + FAIXA)
+	ff.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(ff)
+	var l2 := li.duplicate()
+	l2.position.y = by - FAIXA
+	root.add_child(l2)
+	faixa = UiKit.hbox(12, false)
+	faixa.position = Vector2(14, by - FAIXA + 14)
+	faixa.custom_minimum_size = Vector2(872, 92)
+	root.add_child(faixa)
+	var x := 14.0
+	for q in [["mapa", "◂ Campanha", 250.0, func(): main.goto_map({})], ["missoes", "Missões", 300.0, _abre_missoes], ["herois", "Heróis", 300.0, _abre_herois]]:
+		var b := GUi.bt(str(q[1]), Vector2(q[2], 76), q[0] == "missoes", 26)
+		b.name = "Bt_" + str(q[0])
+		b.position = Vector2(x, by + 8)
+		b.pressed.connect(func():
+			if not ocupado and not folha:
+				q[3].call())
+		root.add_child(b)
+		x += float(q[2]) + 11.0
+		var dot := UiKit.badge_dot()
+		b.add_child(dot)
+		dot.position = Vector2(float(q[2]) - 34.0, -12)
+		bts[q[0]] = b
+		b.set_meta("dot", dot)
+
+
+func _atualiza(_x := false) -> void:
+	titulo.text = nome_lugar(lugar.id) if lugar else "Guilda de Pedravale"
+	for c in rec.get_children():
+		rec.remove_child(c)
+		c.queue_free()
+	for k in ["selo"] + (Guilda.COLETA if Guilda.vitorias() > 0 else []):
+		var it := GUi.item(k, str(Guilda.tem_mat(k)) + ("" if k == "selo" else "/%d" % Guilda.cabe(k)))
+		if Guilda.COLETA.has(k) and Guilda.tem_mat(k) >= Guilda.cabe(k):
+			it.get_child(1).add_theme_color_override("font_color", Color("ffb45a"))
+		rec.add_child(it)
+	relogios = relogios.filter(func(r): return is_instance_valid(r[0]) and not r[0].is_queued_for_deletion() and not pinos.is_ancestor_of(r[0]) and not faixa.is_ancestor_of(r[0]))
+	_monta_pinos()
+	_monta_faixa()
+	bts["missoes"].get_meta("dot").set_text("!" if Guilda.novidades().any(func(k): return k.begins_with("m_")) or Guilda.LISTA.any(func(m): return not Guilda.viagem(m).is_empty() and Guilda.falta(m) <= 0) else "")
+	bts["herois"].get_meta("dot").set_count(Guilda.todos().filter(func(x): return not Guilda.talentos_livres(x).is_empty()).size())
+	for k in ["missoes", "herois"]:
+		bts[k].visible = not Guilda.todos().is_empty()
+	if lugar:
+		lugar.refresca()
+	if folha and refaz.is_valid():
+		refaz.call()
+
+
+## A faixa: equipes na estrada, obras e, se nada corre, o próximo passo.
+func _monta_faixa() -> void:
+	for c in faixa.get_children():
+		faixa.remove_child(c)
+		c.queue_free()
+	var n := 0
+	for m in Guilda.LISTA:
+		if Guilda.viagem(m).is_empty():
+			continue
+		n += 1
+		var b := _ficha_faixa("Faixa_" + m)
+		var h: HBoxContainer = b.get_child(0)
+		for x in Guilda.viagem(m)["equipe"]:
+			h.add_child(GUi.retrato(x, 58))
+		var l := UiKit.label("", 20, Color("fff0d0"), 6, HORIZONTAL_ALIGNMENT_LEFT, true)
+		h.add_child(l)
+		var at := func():
+			var s := Guilda.falta(m)
+			l.text = tr("Chegaram!") if s <= 0 else Guilda.tempo(s)
+			b.theme_type_variation = "Primary" if s <= 0 else ""
+		at.call()
+		relogios.append([l, at])
+		b.pressed.connect(_ve_viagem.bind(m))
+	for id in Guilda.e()["obras"]:
+		if n >= 3:
+			break
+		n += 1
+		var b := _ficha_faixa("FaixaObra_" + str(id))
+		var h: HBoxContainer = b.get_child(0)
+		h.add_child(Art.rect(str(Guilda.SALAS[id]["art"]) + "1", Vector2(66, 62)))
+		var l := UiKit.label("", 20, Color("fff0d0"), 6, HORIZONTAL_ALIGNMENT_LEFT, true)
+		h.add_child(l)
+		var at := func():
+			l.text = tr("Inaugurar!") if Guilda.pronta(id) else Guilda.tempo(Guilda.falta_obra(id))
+			b.theme_type_variation = "Primary" if Guilda.pronta(id) else ""
+		at.call()
+		relogios.append([l, at])
+		b.pressed.connect(entra.bind(id))
+	if n == 0:
+		var l := UiKit.label(_proximo_passo(), 20, Color("ffeccb"), 5)
+		l.custom_minimum_size = Vector2(860, 88)
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		faixa.add_child(l)
+
+
+func _ficha_faixa(nome: String) -> Button:
+	var b := GUi.bt("", Vector2(282, 90), false, 18)
+	b.name = nome
+	var h := UiKit.hbox(4)
+	h.alignment = BoxContainer.ALIGNMENT_CENTER
+	h.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(h)
+	h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	h.offset_bottom = -8
+	faixa.add_child(b)
+	return b
+
+
+func _proximo_passo() -> String:
+	if Guilda.todos().is_empty():
+		return ""
+	var novas := Guilda.LISTA.filter(func(m): return Guilda.aberta(m) and int(Guilda.feita(m)["v"]) == 0)
+	if not novas.is_empty():
+		return tr("Pedido esperando: %s. Monte a equipe em Missões.") % tr(Guilda.MISSOES[novas[0]]["nome"])
+	var c := Guilda.Dados.ORD_SALA.filter(func(id): return aparece(id) and Guilda.trava_obra(id) == "")
+	if not c.is_empty():
+		return tr("Dá para começar uma obra: %s.") % tr(Guilda.SALAS[c[0]]["nome"])
+	var p := Guilda.proxima()
+	if p != "" and Guilda.fase() < int(Guilda.MISSOES[p]["at"]):
+		return tr("A próxima missão nova chega na fase %d da campanha.") % int(Guilda.MISSOES[p]["at"])
+	return tr("Repita uma missão para juntar material e deixar todos mais fortes.")
+
+
+func _ve_viagem(m: String) -> void:
+	if ocupado or folha:
+		return
+	if Guilda.falta(m) <= 0:
+		_luta(m)
+		return
+	ocupado = true
+	var r: String = await Mapa.ver(self, m)
+	ocupado = false
+	_atualiza()
+	if r == "lutar":
+		main.goto_guilda_luta(m)
 
 
 func _process(delta: float) -> void:
 	_tt += delta
-	for g in gente:
-		if is_instance_valid(g.get("tag")):
-			g["tag"].queue_redraw()
-	if balao and balao.visible:
-		for g in gente:
-			if g["id"] == quem_chama and is_instance_valid(g["node"]):
-				balao.position = Vector2(clampf(g["node"].position.x - 95.0, 8.0, 702.0), maxf(TOPO + 8.0, g["node"].position.y - 262.0 + 5.0 * sin(_tt * 3.0)))
 	_seg += delta
 	if _seg >= 1.0:
 		_seg = 0.0
 		_bate_ponto()
 		for r in relogios:
-			if is_instance_valid(r[0]):
+			if is_instance_valid(r[0]) and not r[0].is_queued_for_deletion():
 				r[1].call()
-	# quem está em casa passeia um pouco
-	for g in gente:
-		if not is_instance_valid(g["node"]):
-			continue
-		g["esp"] -= delta
-		if g["esp"] <= 0.0:
-			g["esp"] = randf_range(4.0, 9.0)
-			var a: Node2D = g["node"]
-			if randf() < 0.3:
-				a.celebrate(true)
-				get_tree().create_timer(0.8).timeout.connect(func(): if is_instance_valid(a): a.celebrate(false))
-				continue
-			var x := clampf(float(g["casa"]) + randf_range(-90, 90), 70, 830)
-			a.scale.x = absf(a.scale.x) * (-1.0 if x > a.position.x else 1.0)
-			a.create_tween().tween_property(a, "position:x", x, absf(x - a.position.x) / 62.0 + 0.2)
 
 
 ## A cada segundo: se alguém terminou algo, mostra na hora.
 func _bate_ponto() -> void:
-	if ocupado:
+	if ocupado or Guilda.todos().is_empty():
 		return
+	var antes: int = Guilda.e()["obras"].keys().filter(Guilda.pronta).size()
 	var g := Guilda.acerta()
+	var agora: int = Guilda.e()["obras"].keys().filter(Guilda.pronta).size()
+	if agora > antes:
+		Guilda.salva()
+		Sfx.play("fanfare", 1.1, -5.0)
+		fx.text(Vector2(450, TOPO + 150), "Obra pronta!", Color("ffe08a"), 44, 2.0, Vector2(0, -30))
+		_atualiza()
+		return
 	if g["itens"].is_empty() and g["xp"].is_empty():
 		return
 	Guilda.salva()
 	var i := 0
 	for k in g["itens"]:
 		if int(g["itens"][k]) > 0:
-			fx.text(Vector2(300 + 130 * i, CENA_H - 150), "+%d %s" % [int(g["itens"][k]), Guilda.MAT[k][0]], Color("ffe9a8"), 28, 1.5, Vector2(0, -50), 1.0)
+			fx.text(Vector2(250 + 160 * i, TOPO + 60), "+%d %s" % [int(g["itens"][k]), tr(Guilda.MAT[k][0])], Color("ffe9a8"), 28, 1.5, Vector2(0, -20), 1.0)
 			i += 1
 	if i > 0:
-		Sfx.play("coin", 1.1, -8.0)
+		Sfx.play("coin", 1.1, -10.0)
 	if not folha:
 		_atualiza()
 
 
-## "Voltar" do Android: fecha a folha aberta; sem nada aberto, vai para o mapa.
+## "Voltar" do Android: fecha a folha, sai do lugar ou volta para a campanha.
 func _unhandled_key_input(ev: InputEvent) -> void:
 	if ev.pressed and not ev.is_echo() and ev.keycode == KEY_ESCAPE:
 		get_viewport().set_input_as_handled()
 		if folha:
 			_fecha()
-		elif not get_children().any(func(c): return c is CanvasLayer and c.layer >= 20):
+		elif ocupado or get_children().any(func(c): return c is CanvasLayer and c.layer >= 20):
+			return
+		elif lugar:
+			sai_do_lugar()
+		else:
 			main.goto_map({})
 
 
-func _unhandled_input(ev: InputEvent) -> void:
-	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and ev.position.y > TOPO and ev.position.y < CENA_H:
-		for g in gente:
-			var a: Node2D = g["node"]
-			if absf(a.position.x - ev.position.x) < 44 and ev.position.y > a.position.y - 180:
-				a.celebrate(true)
-				Sfx.play("pop1")
-				get_tree().create_timer(0.8).timeout.connect(func(): if is_instance_valid(a): a.celebrate(false))
-				return
-		for id in predios:
-			if absf(predios[id].position.x - ev.position.x) < 110:
-				_troca("sede")
-				return
+# ---------------- folhas: janela alta com rolagem ----------------
 
-
-# ---------------- topo, abas e rodapé ----------------
-
-func _monta_topo() -> void:
-	var y := Lay.top() + 8.0
-	var tt := UiKit.label("Guilda de Pedravale", 34, UiKit.GOLD, 8, HORIZONTAL_ALIGNMENT_LEFT, true)
-	tt.position = Vector2(20, y)
-	root.add_child(tt)
-	var pt := UiKit.label("protótipo", 18, Color(1, 1, 1, 0.55), 4)
-	pt.position = Vector2(776, y + 14)
-	root.add_child(pt)
-	rec = UiKit.hbox(18, false)
-	rec.position = Vector2(20, y + 58)
-	root.add_child(rec)
-	var linha := HBoxContainer.new()
-	linha.position = Vector2(16, CENA_H + 10)
-	linha.add_theme_constant_override("separation", 8)
-	root.add_child(linha)
-	for a in ABAS:
-		var b := UiKit.button("", Vector2(167.0, 84), false, 18)
-		b.name = "Aba_" + str(a[0])
-		var h := UiKit.hbox(4)
-		h.alignment = BoxContainer.ALIGNMENT_CENTER
-		h.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		b.add_child(h)
-		h.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-		h.offset_bottom = -8
-		h.add_child(Art.rect(str(a[2]), Vector2(40, 40)))
-		h.add_child(UiKit.label(str(a[1]), 18, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_LEFT, true))
-		var dot := UiKit.badge_dot()
-		b.add_child(dot)
-		dot.position = Vector2(134, -10)
-		b.set_meta("dot", dot)
-		b.pressed.connect(_troca.bind(a[0]))
-		linha.add_child(b)
-		abas[a[0]] = b
-	scroller = ScrollContainer.new()
-	scroller.position = Vector2(16, CENA_H + 112)
-	scroller.size = Vector2(CARD, Lay.h() - Lay.bottom() - PE - CENA_H - 118)
-	scroller.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroller.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
-	scroller.scroll_deadzone = 14
-	root.add_child(scroller)
-	lista = VBoxContainer.new()
-	lista.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	lista.add_theme_constant_override("separation", 12)
-	scroller.add_child(lista)
-	var by := Lay.h() - Lay.bottom() - PE + 14.0
-	var v := UiKit.button("◂ Mapa", Vector2(260, 72), false, 26)
-	v.position = Vector2(16, by)
-	v.pressed.connect(func(): main.goto_map({}))
-	root.add_child(v)
-	if dev():
-		var b := UiKit.button("DEV", Vector2(150, 66), false, 22)
-		b.position = Vector2(734, by + 4)
-		b.pressed.connect(_dev)
-		root.add_child(b)
-
-
-func _troca(id: String) -> void:
-	aba = id
-	scroller.scroll_vertical = 0
-	_atualiza(true)
-
-
-func _atualiza(primeira := false) -> void:
-	for c in rec.get_children():
-		c.queue_free()
-	for k in ["selo", "carne", "erva", "minerio", "obra"]:
-		var it := GUi.item(k, str(Guilda.tem_mat(k)))
-		if Guilda.COLETA.has(k) and Guilda.tem_mat(k) >= Guilda.cabe(k):
-			it.get_child(1).add_theme_color_override("font_color", Color("ffb45a"))
-		rec.add_child(it)
-	rec.add_child(UiKit.label("★ %d" % _soma_estrelas(), 22, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-	for a in abas:
-		abas[a].theme_type_variation = "Primary" if a == aba else ""
-	abas["missoes"].get_meta("dot").set_text("!" if Guilda.LISTA.any(func(m): return not Guilda.viagem(m).is_empty() and Guilda.falta(m) <= 0) and aba != "missoes" else "")
-	abas["herois"].get_meta("dot").set_count(Guilda.todos().filter(func(x): return not Guilda.talentos_livres(x).is_empty()).size() if aba != "herois" else 0)
-	abas["sede"].get_meta("dot").set_count(Guilda.SALAS.keys().filter(_pode_subir).size() if aba != "sede" else 0)
-	abas["casa"].get_meta("dot").set_text("!" if aba != "casa" and Guilda.em_casa().any(func(x): return Guilda.trabalha(x) and Guilda.parado(x) != "") else "")
-	var pr := Guilda.pedidos().filter(func(p): return p.has("k") and Guilda.tem_mat(p["k"]) >= int(p["n"])).size() + (1 if Guilda.visitante() >= 0 else 0) if Guilda.vitorias() > 0 else 0
-	abas["pedidos"].get_meta("dot").set_count(pr if aba != "pedidos" else 0)
-	_mostra_balao()
-	relogios.clear()
-	for c in lista.get_children():
-		lista.remove_child(c)
-		c.queue_free()
-	match aba:
-		"missoes": _lista_missoes()
-		"casa": _lista_casa()
-		"pedidos": _lista_pedidos()
-		"herois": _lista_herois()
-		"sede": _lista_salas()
-	_passa(lista)
-	if primeira:
-		var i := 0
-		for c in lista.get_children():
-			UiKit.pop_in(c, 0.04 * i)
-			i += 1
-
-
-## Quem chama para conversar aparece com um balão na cena.
-func _mostra_balao() -> void:
-	quem_chama = Guilda.chama()
-	if balao == null:
-		balao = UiKit.button("Conversar", Vector2(190, 62), true, 22)
-		balao.name = "Conversar"
-		balao.pressed.connect(func(): _conversa(quem_chama))
-		root.add_child(balao)
-		UiKit.pulse(balao)
-	balao.visible = quem_chama != "" and not ocupado
-
-
-func _conversa(x: String) -> void:
-	if ocupado or not Guilda.papo_pronto(x):
+func abre_folha(nome: String, corpo: Callable) -> void:
+	if folha:
 		return
-	ocupado = true
-	balao.visible = false
-	var n := int(Guilda.h(x)["papo"])
-	var pres: String = await Cena.fogueira(self, x, n)
-	var cansado := Guilda.descansa_em(x) > 0
-	Guilda.conversou(x, pres)
-	Sfx.play("chime")
-	var gan := "+15 de experiência." if pres == "xp" else ("Descansou 20 min num instante." if cansado else "Está mais à vontade com você.")
-	await _guia([{"title": "Caderno: %s" % Guilda.HEROIS[x]["nome"], "art": _apresenta(x), "text": "%s\n\nDescoberta: %s\n\n%s" % [Papo.CONVERSA[x][n]["nota"], Papo.efeito(x, n, Guilda.nomes), gan]}])
-	ocupado = false
-	_atualiza(true)
+	Sfx.play("click")
+	folha = CanvasLayer.new()
+	folha.layer = 20
+	folha.name = "Folha"
+	add_child(folha)
+	var r := Control.new()
+	r.theme = UiKit.get_theme()
+	folha.add_child(r)
+	r.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var f := ColorRect.new()
+	f.color = Color("241911")
+	f.mouse_filter = Control.MOUSE_FILTER_STOP
+	r.add_child(f)
+	f.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var y := Lay.top() + 14.0
+	var t := UiKit.label(nome, 38, UiKit.GOLD, 8, HORIZONTAL_ALIGNMENT_CENTER, true)
+	t.position = Vector2(0, y)
+	t.size = Vector2(900, 54)
+	r.add_child(t)
+	var sc := ScrollContainer.new()
+	sc.position = Vector2(16, y + 70)
+	sc.size = Vector2(868, Lay.h() - Lay.bottom() - PE - y - 76)
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+	sc.scroll_deadzone = 14
+	r.add_child(sc)
+	var v := _col(12)
+	sc.add_child(v)
+	var b := GUi.bt("Fechar", Vector2(320, 76), false, 27)
+	b.name = "FechaFolha"
+	b.position = Vector2(290, Lay.h() - Lay.bottom() - PE + 10)
+	b.pressed.connect(_fecha)
+	r.add_child(b)
+	refaz = func():
+		for c in v.get_children():
+			v.remove_child(c)
+			c.queue_free()
+		corpo.call(v)
+		_passa(v)
+	refaz.call()
+	var i := 0
+	for c in v.get_children().slice(0, 7):
+		UiKit.pop_in(c, 0.03 * i)
+		i += 1
 
 
-func _soma_estrelas() -> int:
-	var n := 0
-	for m in Guilda.LISTA:
-		n += Guilda.estrelas(m)
-	return n
-
-
-func _pode_subir(id: String) -> bool:
-	if Guilda.sala(id) >= int(Guilda.SALAS[id]["max"]):
-		return false
-	var c := Guilda.custo_sala(id)
-	return c.keys().all(func(k): return Guilda.tem_mat(k) >= int(c[k]))
+func _fecha() -> void:
+	refaz = Callable()
+	if folha:
+		folha.queue_free()
+		folha = null
 
 
 func _passa(c: Node) -> void:
@@ -542,47 +728,65 @@ func _sep() -> Control:
 	return s
 
 
-# ---------------- aba Missões ----------------
+# ---------------- missões ----------------
 
-func _lista_missoes() -> void:
-	for m in Guilda.LISTA:
-		lista.add_child(_carta_missao(m))
-	lista.add_child(UiKit.wrap(UiKit.label("As missões não gastam vidas e nunca expiram.", 17, Color(1, 1, 1, 0.55), 3), 840.0))
+func _abre_missoes() -> void:
+	abre_folha("Missões", _lista_missoes)
+	for k in Guilda.novidades():
+		if k.begins_with("m_"):
+			Guilda.conferiu(k)
+	if Guilda.vitorias() == 0 and not Guilda.vistos("partida"):
+		await get_tree().create_timer(0.35).timeout
+		await _foca(func(): return folha.find_child("Equipe_celeiro", true, false) if folha else null, "O primeiro pedido chegou. Toque para montar a equipe.", func(): return folha == null or folha.name != "Folha")
+
+
+## Quem chegou primeiro, depois as novas, as que já conhece e, no fim, só a próxima trancada.
+func _lista_missoes(v: VBoxContainer) -> void:
+	var ab := Guilda.LISTA.filter(Guilda.aberta)
+	var peso := func(m): return 0 if not Guilda.viagem(m).is_empty() else (1 if int(Guilda.feita(m)["v"]) == 0 else 2)
+	ab.reverse()
+	for p in 3:
+		for m in ab:
+			if peso.call(m) == p:
+				v.add_child(_carta_missao(m))
+	var pr := Guilda.proxima()
+	if pr != "":
+		var p := UiKit.panel(Vector2(868, 0))
+		var h := UiKit.hbox(16, false)
+		p.add_child(h)
+		h.add_child(Art.rect("ui_cadeado", Vector2(64, 64)))
+		var i := Guilda.LISTA.find(pr)
+		var l := UiKit.label(tr("O próximo pedido chega na fase %d da campanha.") % int(Guilda.MISSOES[pr]["at"]) if Guilda.fase() < int(Guilda.MISSOES[pr]["at"]) else tr("O próximo pedido chega depois de vencer: %s.") % tr(Guilda.MISSOES[Guilda.LISTA[i - 1]]["nome"]), 21, Color(1, 1, 1, 0.75), 4)
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(UiKit.wrap(l, 740.0))
+		v.add_child(p)
+	v.add_child(UiKit.wrap(UiKit.label("As missões não gastam vidas e nunca expiram.", 17, Color(1, 1, 1, 0.55), 3), 840.0))
 
 
 func _carta_missao(m: String) -> Control:
 	var d: Dictionary = Guilda.MISSOES[m]
-	var p := UiKit.panel(Vector2(CARD, 0))
+	var f := Guilda.feita(m)
+	var via := Guilda.viagem(m)
+	var p := UiKit.panel(Vector2(868, 0))
 	p.name = "Missao_" + m
 	var v := _col(8)
 	p.add_child(v)
 	var h := UiKit.hbox(16, false)
 	v.add_child(h)
-	var por := Widgets.portrait(str(d["inimigos"][0]["look"]), 128.0, true)
+	var por := Widgets.portrait(str(d["inimigos"][0]["look"]), 116.0, true)
 	por.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(por)
 	var t := _col(2)
 	h.add_child(t)
 	var l := UiKit.hbox(10, false)
 	t.add_child(l)
-	l.add_child(UiKit.label(str(d["nome"]), 25, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+	l.add_child(UiKit.label(str(d["nome"]), 26, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
 	l.add_child(_sep())
-	l.add_child(UiKit.label("★".repeat(int(d["estrela"])) + "☆".repeat(3 - int(d["estrela"])), 20, Color("ffcf5a"), 4))
-	if not Guilda.aberta(m):
-		por.modulate = Color(0.35, 0.35, 0.4)
-		t.add_child(UiKit.wrap(UiKit.label("Trancada. Reerga a Mesa de Missões, na aba Obras, para receber pedidos de 2 e 3 estrelas.", 19, Color(1, 1, 1, 0.65), 3), 660.0))
-		return p
+	if int(f["v"]) == 0:
+		l.add_child(_etiqueta("NOVO", false))
+	else:
+		l.add_child(UiKit.label("★".repeat(Guilda.estrelas(m)) + "☆".repeat(3 - Guilda.estrelas(m)), 26, Color("ffcf5a"), 5))
 	t.add_child(UiKit.wrap(UiKit.label(str(d["pedido"]), 19, UiKit.CREAM, 3), 660.0))
-	# as três estrelas da missão
-	var f := Guilda.feita(m)
-	var ds := ["Vencer", "Sem usar poderes" if int(f["v"]) > 0 else "Abre depois da 1ª vitória", str(d["desafio"])]
-	var le := HFlowContainer.new()
-	le.add_theme_constant_override("h_separation", 16)
-	v.add_child(le)
-	for i in 3:
-		var ok := bool(f["est"][i])
-		le.add_child(UiKit.label(("★ " if ok else "☆ ") + ds[i], 17, Color("ffe08a") if ok else Color(1, 1, 1, 0.62), 4))
-	var via := Guilda.viagem(m)
 	var pe := UiKit.hbox(12, false)
 	v.add_child(pe)
 	if via.is_empty():
@@ -590,54 +794,30 @@ func _carta_missao(m: String) -> Control:
 		for k in d["mat"]:
 			pe.add_child(GUi.item(k, "+%d" % int(d["mat"][k])))
 		pe.add_child(_sep())
-		var tm := UiKit.label("⏱ " + Guilda.tempo(Guilda.dura(m)), 20, Color("cfe0ff"), 4, HORIZONTAL_ALIGNMENT_LEFT, true)
-		tm.text = Guilda.tempo(Guilda.dura(m))
+		var tm := UiKit.label(Guilda.tempo(Guilda.dura(m)), 21, Color("cfe0ff"), 4, HORIZONTAL_ALIGNMENT_LEFT, true)
 		tm.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		pe.add_child(tm)
-		var b := UiKit.button("Montar equipe", Vector2(270, 68), true, 23)
+		var b := GUi.bt("Montar equipe", Vector2(250, 68), true, 23)
 		b.name = "Equipe_" + m
 		b.pressed.connect(_prepara.bind(m))
 		pe.add_child(b)
 		return p
 	for x in via["equipe"]:
-		pe.add_child(GUi.retrato(x, 74))
+		pe.add_child(GUi.retrato(x, 70))
 	var est := UiKit.label("", 21, Color("ffe9b8"), 5, HORIZONTAL_ALIGNMENT_LEFT, true)
 	est.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	est.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	pe.add_child(est)
-	var lutar := UiKit.button("Lutar!", Vector2(230, 72), true, 28)
-	lutar.name = "Lutar_" + m
-	lutar.pressed.connect(_luta.bind(m))
-	pe.add_child(lutar)
-	var vm := UiKit.button("Ver no mapa", Vector2(230, 72), true, 22)
-	vm.name = "Mapa_" + m
-	vm.pressed.connect(func():
-		if ocupado:
-			return
-		ocupado = true
-		var r: String = await Mapa.ver(self, m)
-		ocupado = false
-		_atualiza()
-		if r == "lutar":
-			main.goto_guilda_luta(m))
-	pe.add_child(vm)
-	var ja := UiKit.button("DEV: já", Vector2(120, 62), false, 18)
-	ja.name = "Ja_" + m
-	ja.pressed.connect(func():
-		Guilda.apressa(m)
-		Sfx.play("chime")
-		_atualiza())
-	pe.add_child(ja)
+	var b := GUi.bt("Ver no mapa", Vector2(250, 72), true, 24)
+	b.name = "Mapa_" + m
+	b.pressed.connect(func():
+		_fecha()
+		_ve_viagem(m))
+	pe.add_child(b)
 	var at := func():
 		var s := Guilda.falta(m)
-		est.text = "Chegaram!" if s <= 0 else "Na estrada\n" + Guilda.tempo(s)
-		if s <= 0 and not lutar.visible and not quieto():
-			Sfx.play("fanfare", 1.2, -6.0)
-			fx.sparkles(p.get_global_rect().get_center(), Color("ffe08a"), 20, 160)
-		lutar.visible = s <= 0
-		vm.visible = s > 0
-		ja.visible = s > 0 and dev()
-	lutar.visible = Guilda.falta(m) <= 0
+		est.text = tr("Chegaram!") if s <= 0 else tr("Na estrada") + "\n" + Guilda.tempo(s)
+		b.text = "Lutar!" if s <= 0 else "Ver no mapa"
 	at.call()
 	relogios.append([est, at])
 	return p
@@ -654,10 +834,10 @@ func _luta(m: String) -> void:
 
 ## Folha de preparo: perigos, escolha dos três, mochila e partida.
 func _prepara(m: String) -> void:
-	if folha:
-		return
+	_fecha()
 	Sfx.play("click")
 	folha = CanvasLayer.new()
+	folha.name = "Preparo"
 	folha.layer = 20
 	add_child(folha)
 	var r := Control.new()
@@ -680,16 +860,30 @@ func _prepara(m: String) -> void:
 	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var v := UiKit.body(w)
 	v.add_theme_constant_override("separation", 10)
-	_corpo_preparo(v, m, esc, _mochila_boa(m))
+	_corpo_preparo(v, m, esc, _mochila_boa(m) if Guilda.sala("cozinha") >= 1 else [])
 	UiKit.pop_in(w)
+	if not quieto() and not Guilda.vistos("preparo"):
+		_viu("preparo")
+		await get_tree().create_timer(0.3).timeout
+		await _guia([{"title": "Papéis da equipe", "art": _figura("ui_missao", 180.0), "text": "DPS causa dano. Tank segura os golpes. Suporte cura e limpa males.\n\nO sinal verde mostra o perigo que a equipe já sabe responder."}])
+	if not quieto() and not Guilda.vistos("mochila") and Guilda.sala("cozinha") >= 1:
+		_viu("mochila")
+		await _guia([{"title": "Mochila", "art": _figura("it_g_antidoto"), "text": "Leve até três itens da despensa. Na luta, cada um sai quando você junta peças de provisão.\n\nO que não for usado volta para casa."}])
 
 
 ## Sugestão de mochila: o que responde aos perigos primeiro, depois o que houver.
 func _mochila_boa(m: String) -> Array:
-	var ordem := {"ninho": ["antidoto", "oleo", "sopa", "broquel", "amolar"], "estrada": ["broquel", "sopa", "antidoto", "amolar", "oleo"], "urso": ["broquel", "sopa", "amolar", "oleo", "antidoto"]}
+	var bom := {"veneno": "antidoto", "mira": "antidoto", "sono": "antidoto", "teia": "oleo", "pedra": "oleo", "gelo": "oleo", "bote": "broquel", "furto": "broquel", "dreno": "broquel", "rugido": "sopa", "brasa": "sopa", "couro": "amolar"}
+	var ordem: Array = []
+	for p in Guilda.MISSOES[m]["perigos"]:
+		if not bom[p] in ordem:
+			ordem.append(bom[p])
+	for k in ["sopa", "broquel", "amolar", "antidoto", "oleo"]:
+		if not k in ordem:
+			ordem.append(k)
 	var out := []
 	for volta in 3:
-		for k in ordem[m]:
+		for k in ordem:
 			if out.size() < 3 and out.count(k) == volta and Guilda.tem_mat(k) > volta:
 				out.append(k)
 	return out
@@ -710,11 +904,11 @@ func _corpo_preparo(v: VBoxContainer, m: String, esc: Array, moch: Array) -> voi
 		ic.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		l.add_child(ic)
 		var tem: bool = p["papel"] in papeis
-		l.add_child(UiKit.wrap(UiKit.ink("%s. %s" % [p["nome"], p["resp"]], 18, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT), 640.0))
+		l.add_child(UiKit.wrap(UiKit.ink("%s. %s" % [tr(p["nome"]), tr(p["resp"])], 18, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT), 640.0))
 		l.add_child(_sep())
 		l.add_child(UiKit.ink("✔" if tem else "!", 30, Color("2f8a3a") if tem else Color("c8641a"), HORIZONTAL_ALIGNMENT_CENTER, true))
 	v.add_child(UiKit.divider(780.0))
-	v.add_child(UiKit.ink("Quem vai? (%d de 3)" % esc.size(), 22, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
+	v.add_child(UiKit.ink(tr("Quem vai? (%d de 3)") % esc.size(), 22, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
 	var fl := UiKit.flow(12, 800.0)
 	v.add_child(fl)
 	for x in Guilda.todos():
@@ -734,11 +928,11 @@ func _corpo_preparo(v: VBoxContainer, m: String, esc: Array, moch: Array) -> voi
 		pp.position = Vector2(112, 44)
 		b.add_child(pp)
 		if livre:
-			var nv := UiKit.label("nível %d" % Guilda.nivel(x), 17, Color("fff0d0"), 6, HORIZONTAL_ALIGNMENT_LEFT, true)
+			var nv := UiKit.label(tr("nível %d") % Guilda.nivel(x), 17, Color("fff0d0"), 6, HORIZONTAL_ALIGNMENT_LEFT, true)
 			nv.position = Vector2(112, 70)
 			b.add_child(nv)
 		if not livre:
-			var ds := UiKit.label("na estrada" if Guilda.fora(x) else "descansa " + Guilda.tempo(Guilda.descansa_em(x)), 15, Color("ffd0a0"), 5)
+			var ds := UiKit.label(tr("na estrada") if Guilda.fora(x) else tr("descansa %s") % Guilda.tempo(Guilda.descansa_em(x)), 15, Color("ffd0a0"), 5)
 			ds.position = Vector2(112, 72)
 			b.add_child(ds)
 		elif on:
@@ -757,51 +951,50 @@ func _corpo_preparo(v: VBoxContainer, m: String, esc: Array, moch: Array) -> voi
 	if esc.size() == 3:
 		var falta := ["dps", "tank", "suporte"].filter(func(q): return not q in papeis)
 		if not falta.is_empty():
-			v.add_child(UiKit.wrap(UiKit.ink("Sem %s na equipe. Dá para ir, mas vai ser mais difícil." % " nem ".join(falta.map(func(q): return Guilda.PAPEL[q]["nome"])), 17, Color("a8501a")), 780.0))
+			v.add_child(UiKit.wrap(UiKit.ink(tr("Sem %s na equipe. Dá para ir, mas vai ser mais difícil.") % ", ".join(falta.map(func(q): return tr(Guilda.PAPEL[q]["nome"]))), 17, Color("a8501a")), 780.0))
 		var lc := []
 		for i in 3:
 			for j in range(i + 1, 3):
 				var q := Guilda.laco(esc[i], esc[j])
 				if q > 0:
-					lc.append("%s e %s ♥%d" % [Guilda.HEROIS[esc[i]]["nome"], Guilda.HEROIS[esc[j]]["nome"], q])
+					lc.append(tr("%s e %s ♥%d") % [tr(Guilda.HEROIS[esc[i]]["nome"]), tr(Guilda.HEROIS[esc[j]]["nome"]), q])
 		if not lc.is_empty():
-			v.add_child(UiKit.ink("Laços: " + " · ".join(lc), 17, UiKit.INK_SOFT))
-	v.add_child(UiKit.divider(780.0))
-	v.add_child(UiKit.ink("Mochila (%d de 3)" % moch.size(), 22, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
-	var lm := UiKit.hbox(10, false)
-	v.add_child(lm)
-	for k in Guilda.ITENS:
-		var pos := moch.count(k)
-		var sobra := Guilda.tem_mat(k) - pos
-		var b := UiKit.button("", Vector2(150, 150), pos > 0, 18)
-		b.name = "Leva_" + k
-		b.disabled = Guilda.tem_mat(k) <= 0
-		var ic := Art.rect(str(Guilda.MAT[k][1]), Vector2(72, 72))
-		ic.position = Vector2(39, 8)
-		if Guilda.tem_mat(k) <= 0:
-			ic.modulate = Color(0.4, 0.4, 0.44, 0.7)
-		b.add_child(ic)
-		var nm := UiKit.label(str(Guilda.MAT[k][0]).replace("Pedra de amolar", "Amolar"), 17, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true)
-		nm.position = Vector2(0, 80)
-		nm.size = Vector2(150, 24)
-		b.add_child(nm)
-		var qt := UiKit.label("leva %d de %d" % [pos, pos + sobra] if pos > 0 else "tem %d" % sobra, 15, Color("ffe9a8") if pos > 0 else Color(1, 1, 1, 0.75), 5, HORIZONTAL_ALIGNMENT_CENTER)
-		qt.position = Vector2(0, 108)
-		qt.size = Vector2(150, 22)
-		b.add_child(qt)
-		# toca para levar mais um; quando não cabe ou acabou, tira todos desse item
-		b.pressed.connect(func():
-			if moch.size() < 3 and sobra > 0:
-				moch.append(k)
-			else:
-				while k in moch:
-					moch.erase(k)
-			_corpo_preparo(v, m, esc, moch))
-		lm.add_child(b)
-	var ex: Array = moch.reduce(func(a, k): return a if k in a else a + [k], []).map(func(k): return "%s: %s" % [Guilda.MAT[k][0], str(Guilda.ITEM[k]["diz"]).to_lower().trim_suffix(".")])
-	v.add_child(UiKit.wrap(UiKit.ink(" · ".join(ex) if not ex.is_empty() else "Mochila vazia: na luta só sai pão seco. Quem fica em casa pode fazer itens.", 16, UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT), 780.0))
-	for x in Guilda.descobre_mochila(esc, moch):
-		v.add_child(UiKit.ink("%s adora isso: começa com meio poder cheio." % Guilda.HEROIS[x]["nome"], 17, Color("2f7a3a"), HORIZONTAL_ALIGNMENT_LEFT, true))
+			v.add_child(UiKit.ink(tr("Laços: %s") % " · ".join(lc), 17, UiKit.INK_SOFT))
+	if Guilda.sala("cozinha") >= 1:
+		v.add_child(UiKit.divider(780.0))
+		v.add_child(UiKit.ink(tr("Mochila (%d de 3)") % moch.size(), 22, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT, true))
+		var lm := UiKit.hbox(10, false)
+		v.add_child(lm)
+		for k in Guilda.ITENS.filter(func(q): return Guilda.sabe_fazer(q) or Guilda.tem_mat(q) > 0):
+			var pos := moch.count(k)
+			var sobra := Guilda.tem_mat(k) - pos
+			var b := UiKit.button("", Vector2(150, 150), pos > 0, 18)
+			b.name = "Leva_" + k
+			b.disabled = Guilda.tem_mat(k) <= 0
+			var ic := Art.rect(str(Guilda.MAT[k][1]), Vector2(72, 72))
+			ic.position = Vector2(39, 8)
+			if Guilda.tem_mat(k) <= 0:
+				ic.modulate = Color(0.4, 0.4, 0.44, 0.7)
+			b.add_child(ic)
+			var nm := UiKit.label({"amolar": "Amolar"}.get(k, Guilda.MAT[k][0]), 17, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true)
+			nm.position = Vector2(0, 80)
+			nm.size = Vector2(150, 24)
+			b.add_child(nm)
+			var qt := UiKit.label(tr("leva %d de %d") % [pos, pos + sobra] if pos > 0 else tr("tem %d") % sobra, 15, Color("ffe9a8") if pos > 0 else Color(1, 1, 1, 0.75), 5, HORIZONTAL_ALIGNMENT_CENTER)
+			qt.position = Vector2(0, 108)
+			qt.size = Vector2(150, 22)
+			b.add_child(qt)
+			# toca para levar mais um; quando não cabe ou acabou, tira todos desse item
+			b.pressed.connect(func():
+				if moch.size() < 3 and sobra > 0:
+					moch.append(k)
+				else:
+					while k in moch:
+						moch.erase(k)
+				_corpo_preparo(v, m, esc, moch))
+			lm.add_child(b)
+		var ex: Array = moch.reduce(func(a, k): return a if k in a else a + [k], []).map(func(k): return "%s: %s" % [tr(Guilda.MAT[k][0]), Guilda.item_diz(k)])
+		v.add_child(UiKit.wrap(UiKit.ink(" · ".join(ex) if not ex.is_empty() else "Mochila vazia: na luta só sai pão seco. Quem fica em casa pode fazer itens.", 16, UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT), 780.0))
 	var pe := UiKit.hbox(14)
 	pe.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(pe)
@@ -809,21 +1002,18 @@ func _corpo_preparo(v: VBoxContainer, m: String, esc: Array, moch: Array) -> voi
 	x0.pressed.connect(_fecha)
 	pe.add_child(x0)
 	var trava := Guilda.trava(m, esc)
-	var ir := UiKit.button("Partir  (%d selos · %s)" % [int(d["salario"]), Guilda.tempo(Guilda.dura(m))], Vector2(520, 78), true, 25)
+	var ir := UiKit.button(tr("Partir (%s)") % Guilda.tempo(Guilda.dura(m)), Vector2(520, 78), true, 25)
 	ir.name = "Partir"
+	var sal := Guilda.salario(m, esc)
+	if sal > 0:
+		v.add_child(UiKit.ink(tr("Pagamento da equipe: %d selos") % sal, 18, UiKit.INK_SOFT))
+		v.move_child(v.get_child(-1), pe.get_index())
 	ir.disabled = trava != ""
 	ir.pressed.connect(_parte.bind(m, esc, moch))
 	pe.add_child(ir)
 	if trava != "":
 		v.add_child(UiKit.wrap(UiKit.ink(trava, 17, Color("a8501a")), 780.0))
 	_passa(fl)
-	_passa(lm)
-
-
-func _fecha() -> void:
-	if folha:
-		folha.queue_free()
-		folha = null
 
 
 func _parte(m: String, esc: Array, moch: Array) -> void:
@@ -834,33 +1024,27 @@ func _parte(m: String, esc: Array, moch: Array) -> void:
 		return
 	ocupado = true
 	_fecha()
-	Guilda.e()["vistos"]["partida"] = 1
-	Guilda.salva()
+	_viu("partida")
 	Sfx.play("whoosh", 0.8)
-	aba = "missoes"
-	for g in gente.duplicate():
-		if g["id"] in esc:
-			gente.erase(g)
-			g["node"].queue_free()
-			if is_instance_valid(g.get("tag")):
-				g["tag"].queue_free()
 	var r := ""
 	if not quieto():
-		if not Guilda.e()["vistos"].has("espera"):
-			Guilda.e()["vistos"]["espera"] = 1
-			Guilda.salva()
+		if not Guilda.vistos("espera"):
+			_viu("espera")
 			_avisa_espera()
 		r = await Mapa.ida(self, m)
 	ocupado = false
 	if r == "lutar":
 		main.goto_guilda_luta(m)
 		return
-	_atualiza()
+	if lugar:
+		sai_do_lugar()
+	else:
+		_atualiza()
 
 
 func _avisa_espera() -> void:
 	await get_tree().create_timer(4.2).timeout
-	await _guia([{"title": "Eles estão na estrada", "art": _figura("v_torre_1"), "text": "O tempo corre de verdade, até com o jogo fechado. Você pode ver no mapa por onde eles andam.\n\nQuando chegarem, a equipe espera o tempo que for preciso." + ("\n\nNesta versão de teste, o botão \"DEV: chegar já\" pula a espera." if dev() else "")}])
+	await _guia([{"title": "Eles estão na estrada", "art": _figura("v_torre_1"), "text": tr("O tempo corre de verdade, até com o jogo fechado. Aqui no mapa você vê por onde eles andam.\n\nQuando chegarem, a equipe espera o tempo que for preciso.") + ("\n\nNesta versão de teste, o botão \"DEV: chegar já\" pula a espera." if dev() else "")}])
 
 
 # ---------------- resultado ----------------
@@ -881,7 +1065,7 @@ func _resultado(f: Dictionary) -> void:
 	var v := UiKit.body(w)
 	v.add_theme_constant_override("separation", 14)
 	var d: Dictionary = Guilda.MISSOES[f["missao"]]
-	var ds := ["Vencer", "Sem usar poderes" + (" (vale a partir da próxima)" if res["primeira"] else ""), str(d["desafio"])]
+	var ds := [tr("Vencer"), tr("Sem usar poderes") + (" (" + tr("vale a partir da próxima") + ")" if res["primeira"] else ""), tr(d["desafio"])]
 	for i in 3:
 		var fez := bool(f["est"][i])
 		v.add_child(UiKit.ink(("★  " if fez else "☆  ") + ds[i], 23, Color("9a6a10") if fez else UiKit.INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, fez))
@@ -895,13 +1079,15 @@ func _resultado(f: Dictionary) -> void:
 		fl.add_child(q)
 	var nt := []
 	for x in res["sobe"]:
-		nt.append("%s subiu para o nível %d!" % [Guilda.HEROIS[x]["nome"], Guilda.nivel(x)])
+		nt.append(tr("%s subiu para o nível %d!") % [tr(Guilda.HEROIS[x]["nome"]), Guilda.nivel(x)])
 	for x in res["oficio"]:
-		nt.append("%s melhorou no ofício: %s nível %d." % [Guilda.HEROIS[x]["nome"], Guilda.PROF[Guilda.HEROIS[x]["prof"]]["nome"], Guilda.oficio(x)])
+		nt.append(tr("%s melhorou no ofício: %s nível %d") % [tr(Guilda.HEROIS[x]["nome"]), tr(Guilda.PROF[Guilda.HEROIS[x]["prof"]]["nome"]), Guilda.oficio(x)])
 	for q in res["lacos"]:
-		nt.append("%s e %s ficaram mais próximos ♥%d" % [Guilda.HEROIS[q[0]]["nome"], Guilda.HEROIS[q[1]]["nome"], Guilda.laco(q[0], q[1])])
+		nt.append(tr("%s e %s ficaram mais próximos ♥%d") % [tr(Guilda.HEROIS[q[0]]["nome"]), tr(Guilda.HEROIS[q[1]]["nome"]), Guilda.laco(q[0], q[1])])
 	for s in nt.slice(0, 6):
 		v.add_child(UiKit.wrap(UiKit.ink(s, 19, UiKit.INK), 700.0))
+	for m in res.get("abriu", []):
+		v.add_child(UiKit.wrap(UiKit.ink(tr("Chegou um pedido novo: %s") % tr(Guilda.MISSOES[m]["nome"]), 21, Color("2f6a9a"), HORIZONTAL_ALIGNMENT_CENTER, true), 700.0))
 	var b := UiKit.button("Ótimo!", Vector2(420, 78), true, 30)
 	b.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 	b.pressed.connect(func(): ok[0] = true)
@@ -914,18 +1100,20 @@ func _resultado(f: Dictionary) -> void:
 	_atualiza(true)
 
 
-# ---------------- visita à porta ----------------
+# ---------------- quem bate à porta e conversas ----------------
 
-func _mostra_visita() -> void:
-	if porta:
-		porta.queue_free()
-		porta = null
+## Alguém novo no portão. Devolve true se há alguém.
+func _mostra_visita() -> bool:
+	var velho := root.get_node_or_null("Porta")
+	if velho:
+		root.remove_child(velho)
+		velho.queue_free()
 	var id := Guilda.visita()
 	if id == "" or Guilda.todos().is_empty():
-		return
-	porta = UiKit.button("Alguém bate à porta!", Vector2(400, 80), true, 25)
+		return false
+	var porta := GUi.bt("Alguém bate à porta!", Vector2(420, 84), true, 26)
 	porta.name = "Porta"
-	porta.position = Vector2(250, TOPO + 14)
+	porta.position = Vector2(240, TOPO + 16)
 	root.add_child(porta)
 	UiKit.pulse(porta)
 	porta.pressed.connect(func():
@@ -935,14 +1123,30 @@ func _mostra_visita() -> void:
 		porta.visible = false
 		await Cena.chegada(self, [id])
 		Guilda.entra(id)
-		ocupado = false
-		_monta_cena()
-		_atualiza(true)
+		_atualiza()
 		var h: Dictionary = Guilda.HEROIS[id]
-		var p: Dictionary = Guilda.PROF[h["prof"]]
-		await _guia([{"title": "%s entrou para a guilda!" % h["nome"], "art": _apresenta(id), "text": "%s: %s\n%s: %s\n\nOfício: %s. %s" % [h["p1"][0], h["p1"][1], h["p2"][0], h["p2"][1], p["nome"], p["diz"]]}])
-		_mostra_visita()
-		_novidades())
+		await _guia([{"title": tr("%s entrou para a guilda!") % tr(h["nome"]), "art": _apresenta(id), "text": "%s: %s\n\n%s: %s" % [tr(h["p1"][0]), tr(h["p1"][1]), tr(h["p2"][0]), tr(h["p2"][1])]}])
+		ocupado = false
+		if not _mostra_visita():
+			_aulas())
+	return true
+
+
+func _conversa(x: String) -> void:
+	if ocupado or not Guilda.papo_pronto(x):
+		return
+	ocupado = true
+	_viu("papo")
+	var n := int(Guilda.h(x)["papo"])
+	var pres: String = await Cena.fogueira(self, x, n)
+	var cansado := Guilda.descansa_em(x) > 0
+	Guilda.conversou(x, pres)
+	Sfx.play("chime")
+	var gan := tr("+15 de experiência.") if pres == "xp" else (tr("Descansou bastante enquanto falava.") if cansado else "")
+	var ds: Array = Papo.DESCOBERTA[x][n]
+	await _guia([{"title": tr("Caderno: %s") % tr(Guilda.HEROIS[x]["nome"]), "art": _apresenta(x), "text": "%s\n\n%s\n%s%s" % [tr(Papo.CONVERSA[x][n]["nota"]), tr(ds[0]), tr(ds[1]), "\n\n" + gan if gan != "" else ""]}])
+	ocupado = false
+	_atualiza()
 
 
 func _apresenta(id: String) -> Control:
@@ -955,304 +1159,156 @@ func _apresenta(id: String) -> Control:
 	return h
 
 
-# ---------------- aba Heróis ----------------
+# ---------------- heróis ----------------
 
-func _lista_herois() -> void:
+func _abre_herois() -> void:
+	abre_folha("Heróis", _lista_herois)
+
+
+## Só o essencial. O resto está em Detalhes.
+func _lista_herois(v: VBoxContainer) -> void:
 	for x in Guilda.todos():
-		lista.add_child(_carta_heroi(x))
+		v.add_child(_carta_heroi(x))
 	var falta: int = Guilda.ORDEM.size() - Guilda.todos().size()
 	if falta > 0:
-		lista.add_child(UiKit.wrap(UiKit.label("Mais %d vão bater à porta conforme a guilda cumprir missões." % falta, 18, Color(1, 1, 1, 0.6), 3), 840.0))
+		var p := UiKit.panel(Vector2(868, 0))
+		var h := UiKit.hbox(16, false)
+		p.add_child(h)
+		for i in falta:
+			var q := UiKit.label("?", 40, Color(1, 1, 1, 0.4), 4, HORIZONTAL_ALIGNMENT_CENTER, true)
+			q.custom_minimum_size = Vector2(60, 60)
+			h.add_child(q)
+		var l := UiKit.label("Ainda há cadeiras vazias no Salão.", 20, Color(1, 1, 1, 0.65), 3)
+		l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		h.add_child(l)
+		v.add_child(p)
 
 
 func _carta_heroi(x: String) -> Control:
 	var h: Dictionary = Guilda.HEROIS[x]
-	var p := UiKit.panel(Vector2(CARD, 0))
+	var p := UiKit.panel(Vector2(868, 0))
 	p.name = "Heroi_" + x
-	var v := _col(8)
-	p.add_child(v)
-	var l := UiKit.hbox(16, false)
-	v.add_child(l)
-	l.add_child(GUi.retrato(x, 132))
-	var t := _col(2)
+	var l := UiKit.hbox(18, false)
+	p.add_child(l)
+	l.add_child(GUi.retrato(x, 124))
+	var t := _col(6)
+	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	l.add_child(t)
-	var l1 := UiKit.hbox(12, false)
+	var l1 := UiKit.hbox(14, false)
 	t.add_child(l1)
-	l1.add_child(UiKit.label(str(h["nome"]), 28, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-	l1.add_child(UiKit.label(str(h["titulo"]), 19, UiKit.CREAM, 4))
-	l1.add_child(GUi.etiqueta(h["papel"], 20))
-	l1.add_child(_sep())
-	l1.add_child(UiKit.label("Nível %d" % Guilda.nivel(x), 22, UiKit.CREAM, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-	var n := Guilda.nivel(x)
-	var bar := Widgets.bar(Vector2(560, 30), h["cor"])
-	bar.max_v = float(Guilda.xp_ate(n + 1) - Guilda.xp_ate(n)) if n < Guilda.NIVEL_MAX else 1.0
-	bar.set_value(float(int(Guilda.h(x)["xp"]) - Guilda.xp_ate(n)) if n < Guilda.NIVEL_MAX else 1.0, true)
-	t.add_child(bar)
-	var of: Dictionary = Guilda.PROF[h["prof"]]
-	t.add_child(UiKit.wrap(UiKit.label("%s nível %d. %s" % [of["nome"], Guilda.oficio(x), of["diz"]], 17, Color("cfe8b0"), 3), 540.0))
-	var pc := Art.rect("pg_" + x, Vector2(92, 92))
-	pc.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	l.add_child(pc)
-	for i in 2:
-		var pw: Array = h["p1"] if i == 0 else h["p2"]
-		v.add_child(UiKit.wrap(UiKit.label("%s  %s: %s" % ["1 " if i == 0 else "2 ", str(pw[0]).trim_suffix("!"), pw[1]], 18, UiKit.CREAM, 3), 830.0))
-	var tl: Dictionary = Guilda.h(x)["tal"]
-	for q in tl:
-		var o: Array = Guilda.opcoes(x, int(q))[int(tl[q])]
-		v.add_child(UiKit.label("✦ %s. %s" % [o[0], o[1]], 17, Color("ffe08a"), 3))
-	var lc := Guilda.todos().filter(func(y): return y != x and Guilda.laco(x, y) > 0).map(func(y): return "%s ♥%d" % [Guilda.HEROIS[y]["nome"], Guilda.laco(x, y)])
-	if not lc.is_empty():
-		v.add_child(UiKit.label("Laços: " + "  ".join(lc), 17, Color("ffc0d8"), 3))
-	var np := int(Guilda.h(x)["papo"])
-	v.add_child(UiKit.label("Caderno: %d de 5 conversas" % np, 18, Color("ffd9a0"), 4, HORIZONTAL_ALIGNMENT_LEFT, true))
-	for i in np:
-		v.add_child(UiKit.wrap(UiKit.label("%s %s" % [Papo.CONVERSA[x][i]["nota"], Papo.efeito(x, i, Guilda.nomes)], 16, Color("e8d8c0"), 3), 830.0))
-	if Guilda.papo_pronto(x):
-		var cv := UiKit.button("Conversar na fogueira", Vector2(420, 68), true, 22)
-		cv.name = "Papo_" + x
-		cv.pressed.connect(_conversa.bind(x))
-		v.add_child(cv)
-	elif np < 5:
-		v.add_child(UiKit.label("Próxima conversa: nível %d" % (np + 1) if Guilda.nivel(x) < np + 1 else "Quer conversar de novo mais tarde.", 16, Color(1, 1, 1, 0.6), 3))
-	var est := UiKit.label("", 17, Color("ffd0a0"), 3)
-	v.add_child(est)
-	var at := func():
-		var s := Guilda.descansa_em(x)
-		est.visible = s > 0 or Guilda.fora(x)
-		est.text = "Em missão." if Guilda.fora(x) else "Cansado por mais " + Guilda.tempo(s) + "."
+	l1.add_child(UiKit.label(str(h["nome"]), 32, UiKit.GOLD, 6, HORIZONTAL_ALIGNMENT_LEFT, true))
+	var et := GUi.etiqueta(h["papel"], 22)
+	et.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	l1.add_child(et)
+	t.add_child(barra_xp(x, 400.0))
+	var est := UiKit.label("", 18, Color("ffd0a0"), 4)
+	t.add_child(est)
+	var at := func(): est.text = estado(x)
 	at.call()
 	relogios.append([est, at])
-	for q in Guilda.talentos_livres(x):
-		var ln := UiKit.hbox(10, false)
-		v.add_child(UiKit.label("Promoção! Escolha um talento:", 20, Color("ffe08a"), 4, HORIZONTAL_ALIGNMENT_LEFT, true))
-		v.add_child(ln)
-		var ops := Guilda.opcoes(x, q)
-		for i in 2:
-			var b := UiKit.button("", Vector2(412, 112), i == 0, 18)
-			b.name = "Talento_%s_%d" % [x, i]
-			var tx := UiKit.label("%s\n%s" % [ops[i][0], ops[i][1]], 18, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_CENTER, true)
-			tx.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-			b.add_child(tx)
-			tx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			tx.offset_left = 12
-			tx.offset_right = -12
-			tx.offset_bottom = -8
-			tx.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-			b.pressed.connect(func():
-				Guilda.escolhe(x, q, i)
-				Sfx.play("upgrade")
-				fx.sparkles(b.get_global_rect().get_center(), Color("ffe08a"), 24, 160)
-				_atualiza())
-			ln.add_child(b)
-		break
+	var c := VBoxContainer.new()
+	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	l.add_child(c)
+	var livre := not Guilda.talentos_livres(x).is_empty()
+	var b := GUi.bt("Aprimorar!" if livre else "Detalhes", Vector2(240, 82), livre, 25)
+	b.name = "Detalhes_" + x
+	b.pressed.connect(abre_heroi.bind(x, "evolui" if livre else "poderes"))
+	c.add_child(b)
+	if livre:
+		UiKit.pulse(b, 1.03)
 	return p
 
 
-# ---------------- aba Casa: despensa, descanso e ordem do dia ----------------
-
-func _lista_casa() -> void:
-	# despensa
-	var p := UiKit.panel(Vector2(CARD, 0))
-	var v := _col(8)
-	p.add_child(v)
-	v.add_child(UiKit.label("Despensa", 24, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-	var g := HFlowContainer.new()
-	g.add_theme_constant_override("h_separation", 14)
-	g.add_theme_constant_override("v_separation", 6)
-	v.add_child(g)
-	for k in Guilda.ITENS + Guilda.COLETA:
-		var c := VBoxContainer.new()
-		c.custom_minimum_size = Vector2(90, 0)
-		c.add_theme_constant_override("separation", 0)
-		var ic := Art.rect(str(Guilda.MAT[k][1]), Vector2(64, 64))
-		ic.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		c.add_child(ic)
-		var cheio := Guilda.tem_mat(k) >= Guilda.cabe(k)
-		c.add_child(UiKit.label("%d/%d" % [Guilda.tem_mat(k), Guilda.cabe(k)], 18, Color("ffb45a") if cheio else UiKit.CREAM, 5, HORIZONTAL_ALIGNMENT_CENTER, true))
-		g.add_child(c)
-	v.add_child(UiKit.wrap(UiKit.label("Nada estraga. Reerguer a Cozinha aumenta o espaço.", 16, Color(1, 1, 1, 0.6), 3), 820.0))
-	lista.add_child(p)
-	# descanso
-	if not Guilda.cansados().is_empty():
-		lista.add_child(_carta_descanso())
-	for x in Guilda.todos():
-		lista.add_child(_carta_tarefa(x))
-
-
-func _carta_descanso() -> Control:
-	var p := UiKit.panel(Vector2(CARD, 0))
-	p.name = "Descanso"
-	var h := UiKit.hbox(12, false)
-	p.add_child(h)
-	var t := _col(2)
-	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(t)
-	var n := Guilda.cansados().size()
-	t.add_child(UiKit.label("Descanso rápido", 23, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-	var r := Guilda.anuncios_restam()
-	t.add_child(UiKit.wrap(UiKit.label("Assista a um vídeo e tire %d min do descanso de %s. Restam %d hoje." % [Guilda.SEG_ANUNCIO / 60, "quem está cansado" if n == 1 else "todos os %d cansados" % n, r] if r > 0 else "Os vídeos de hoje acabaram. Amanhã tem mais.", 17, UiKit.CREAM, 3), 480.0))
-	if r > 0:
-		var b := UiKit.video_button("-%d min" % (Guilda.SEG_ANUNCIO / 60), Vector2(300, 84))
-		b.name = "VideoDescanso"
-		b.disabled = not Ads.ready()
-		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-		b.pressed.connect(func():
-			if ocupado:
-				return
-			ocupado = true
-			var ok: bool = await Ads.rewarded("descanso")
-			ocupado = false
-			if ok:
-				Guilda.descanso_anuncio()
-				Sfx.play("heal")
-				fx.sparkles(Vector2(450, CENA_H + 260), Color("a8e8ff"), 30, 260, 1.2)
-				fx.text(Vector2(450, CENA_H + 240), "-%d min de descanso!" % (Guilda.SEG_ANUNCIO / 60), Color("bfeaff"), 40, 1.6)
-			_atualiza())
-		h.add_child(b)
-	return p
-
-
-func _carta_tarefa(x: String) -> Control:
-	var hd: Dictionary = Guilda.HEROIS[x]
-	var p := UiKit.panel(Vector2(CARD, 0))
-	p.name = "Tarefa_" + x
-	var h := UiKit.hbox(14, false)
-	p.add_child(h)
-	h.add_child(GUi.retrato(x, 100, Guilda.fora(x)))
-	var t := _col(3)
-	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(t)
-	var l := UiKit.hbox(10, false)
-	t.add_child(l)
-	l.add_child(UiKit.label(str(hd["nome"]), 24, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-	l.add_child(UiKit.label("%s nível %d" % [Guilda.PROF[hd["prof"]]["nome"], Guilda.oficio(x)], 17, Color("cfe8b0"), 4))
-	var est := UiKit.label("", 18, UiKit.CREAM, 4, HORIZONTAL_ALIGNMENT_LEFT, true)
-	t.add_child(UiKit.wrap(est, 440.0))
-	if Guilda.fora(x):
-		est.text = "Em missão."
-		return p
-	var tf := str(Guilda.h(x)["tar"])
-	var bar := Widgets.bar(Vector2(440, 24), hd["cor"])
-	bar.show_text = false
-	bar.max_v = 1.0
-	t.add_child(bar)
-	var at := func():
-		var s := Guilda.descansa_em(x)
-		var cic := Guilda.ciclo(x, tf)
-		var falta := maxi(0, int(Guilda.h(x)["t0"]) + cic - Guilda.agora())
-		var pr := Guilda.parado(x)
-		if s > 0 and Guilda.h(x)["dorme"]:
-			est.text = "Descansando: pronto em %s" % Guilda.tempo(s)
-			bar.set_value(1.0 - float(s) / maxf(1.0, Guilda.seg_descanso(Guilda.em_casa()) / 2.0), true)
-		elif pr != "":
-			est.text = "%s. Parado: %s" % [Guilda.nome_tarefa(tf), pr]
-			bar.set_value(0.0, true)
-		else:
-			est.text = "%s · %s" % [Guilda.nome_tarefa(tf), Guilda.tempo(falta)] + (" · cansado por %s" % Guilda.tempo(s) if s > 0 else "")
-			bar.set_value(1.0 - float(falta) / cic, true)
-		est.add_theme_color_override("font_color", Color("ffb08a") if pr != "" and not Guilda.h(x)["dorme"] else UiKit.CREAM)
-	at.call()
-	relogios.append([est, at])
-	var bs := VBoxContainer.new()
-	bs.add_theme_constant_override("separation", 6)
-	bs.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(bs)
-	var b := UiKit.button("Mudar tarefa", Vector2(220, 60), true, 20)
-	b.name = "Mudar_" + x
-	b.pressed.connect(_ordem.bind(x))
-	bs.add_child(b)
-	if Guilda.descansa_em(x) > 0:
-		var dorme: bool = Guilda.h(x)["dorme"]
-		var d := UiKit.button("Trabalhar já" if dorme else "Descansar 2x", Vector2(220, 54), false, 18)
-		d.name = "Dorme_" + x
-		d.pressed.connect(func():
-			Guilda.dorme(x, not dorme)
-			_atualiza())
-		bs.add_child(d)
-	return p
-
-
-## Folha da ordem do dia: o que este herói faz em casa.
-func _ordem(x: String) -> void:
-	if folha or ocupado:
+func abre_heroi(x: String, aba := "poderes") -> void:
+	if get_node_or_null("TelaHeroi"):
 		return
 	Sfx.play("click")
-	var j := _janela("O que %s vai fazer?" % Guilda.HEROIS[x]["nome"], 868, "gold", 30)
-	folha = j["camada"]
-	var v: VBoxContainer = j["v"]
-	v.add_child(UiKit.wrap(UiKit.ink("★ é o ofício: metade do tempo. O tempo vale para cada unidade.", 18, UiKit.INK_SOFT), 780.0))
-	var g := GridContainer.new()
-	g.columns = 2
-	g.add_theme_constant_override("h_separation", 10)
-	g.add_theme_constant_override("v_separation", 8)
-	v.add_child(g)
-	var tarefas := Guilda.tarefas()
-	tarefas.sort_custom(func(a, b): return Guilda.especialista(x, a) and not Guilda.especialista(x, b))
-	for t in tarefas:
-		var esp := Guilda.especialista(x, t)
-		var b := UiKit.button("", Vector2(395, 110), t == str(Guilda.h(x)["tar"]), 18)
-		b.name = "Faz_" + str(t)
-		var ic := Art.rect(str(Guilda.MAT[t][1]) if Guilda.MAT.has(t) else "ui_espada", Vector2(72, 72))
-		ic.position = Vector2(12, 14)
-		b.add_child(ic)
-		var nm := UiKit.label(("★ " if esp else "") + Guilda.nome_tarefa(t), 19, Color("ffe08a") if esp else Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_LEFT, true)
-		nm.position = Vector2(94, 8)
-		b.add_child(nm)
-		var sub := "%s · " % Guilda.tempo(Guilda.ciclo(x, t))
-		if t == "treina":
-			sub += "+%d de exp." % Guilda.xp_treino()
-		elif t == "obra":
-			sub += "+1 na obra"
-		else:
-			sub += "tem %d/%d" % [Guilda.tem_mat(t), Guilda.cabe(t)]
-		var sl := UiKit.label(sub, 16, Color("fff0d0"), 5)
-		sl.position = Vector2(94, 36)
-		b.add_child(sl)
-		if Guilda.ITEM.has(t):
-			var cx := UiKit.hbox(4, false)
-			cx.position = Vector2(94, 66)
-			for k in Guilda.ITEM[t]["custo"]:
-				cx.add_child(Art.rect(str(Guilda.MAT[k][1]), Vector2(30, 30)))
-				var falta: bool = Guilda.tem_mat(k) < int(Guilda.ITEM[t]["custo"][k])
-				cx.add_child(UiKit.label(str(Guilda.ITEM[t]["custo"][k]) + "  ", 17, Color("ff9a8a") if falta else UiKit.CREAM, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-			b.add_child(cx)
-		b.pressed.connect(func():
-			Guilda.manda(x, t)
-			Sfx.play("upgrade", 1.2, -6.0)
-			_fecha()
-			_atualiza())
-		g.add_child(b)
-	var f := UiKit.button("Voltar", Vector2(260, 68), false, 23)
-	f.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-	f.pressed.connect(_fecha)
-	v.add_child(f)
+	var d := Heroi.new()
+	d.name = "TelaHeroi"
+	d.tela = self
+	d.id = x
+	d.aba = aba
+	add_child(d)
 
 
-# ---------------- aba Pedidos: visitante, encomendas e mercador ----------------
+func barra_xp(x: String, larg: float) -> Control:
+	var n := Guilda.nivel(x)
+	var h := UiKit.hbox(12, false)
+	var nv := UiKit.label(tr("nível %d") % n, 21, UiKit.CREAM, 5, HORIZONTAL_ALIGNMENT_LEFT, true)
+	h.add_child(nv)
+	var bar := Widgets.bar(Vector2(larg - 110.0, 28), Guilda.HEROIS[x]["cor"])
+	bar.max_v = float(Guilda.xp_ate(n + 1) - Guilda.xp_ate(n))
+	bar.set_value(minf(bar.max_v, float(int(Guilda.h(x)["xp"]) - Guilda.xp_ate(n))), true)
+	h.add_child(bar)
+	return h
 
-func _lista_pedidos() -> void:
-	if Guilda.vitorias() < 1:
-		var q := UiKit.panel(Vector2(CARD, 0))
-		q.add_child(UiKit.wrap(UiKit.label("Os vizinhos ainda não conhecem a guilda. Cumpra a primeira missão e eles começam a pedir ajuda.", 20, UiKit.CREAM, 4), 820.0))
-		lista.add_child(q)
-		return
-	var vi := Guilda.visitante()
-	if vi >= 0:
-		lista.add_child(_carta_visitante(vi))
-	var ps := Guilda.pedidos()
-	for i in 3:
-		lista.add_child(_carta_pedido(i, ps[i]))
-	lista.add_child(_carta_mercador())
+
+## O que faz agora, numa linha.
+func estado(x: String) -> String:
+	var s := Guilda.descansa_em(x)
+	if Guilda.fora(x):
+		return tr("Em missão")
+	if s > 0 and Guilda.h(x)["dorme"]:
+		return tr("Descansando: pronto em %s") % Guilda.tempo(s)
+	if not Guilda.vistos("ordem"):
+		return tr("Pronto para partir")
+	var t := str(Guilda.h(x)["tar"])
+	var pr := Guilda.parado(x)
+	if pr != "":
+		return "%s. %s" % [tr(Guilda.nome_tarefa(t)), pr]
+	if t == "obra":
+		return tr("Ajudar na obra")
+	return "%s · %s" % [tr(Guilda.nome_tarefa(t)), Guilda.tempo(maxi(0, int(Guilda.h(x)["t0"]) + Guilda.ciclo(x, t) - Guilda.agora()))]
+
+
+# ---------------- cozinha: despensa e itens ----------------
+
+func _abre_despensa() -> void:
+	abre_folha("Despensa", func(v: VBoxContainer):
+		v.add_child(UiKit.wrap(UiKit.label("Nada estraga. A Cozinha melhor guarda mais.", 19, Color(1, 1, 1, 0.7), 3), 840.0))
+		for k in Guilda.COLETA + Guilda.ITENS:
+			var ok: bool = k in Guilda.COLETA or Guilda.sabe_fazer(k)
+			var p := UiKit.panel(Vector2(868, 0))
+			v.add_child(p)
+			var h := UiKit.hbox(16, false)
+			p.add_child(h)
+			var ic := Art.rect(str(Guilda.MAT[k][1]), Vector2(84, 84))
+			h.add_child(ic)
+			var t := _col(2)
+			t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			h.add_child(t)
+			if not ok and Guilda.tem_mat(k) == 0:
+				ic.modulate = Color(0.1, 0.1, 0.1, 0.7)
+				t.add_child(UiKit.label("???", 24, Color(1, 1, 1, 0.6), 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+				t.add_child(UiKit.wrap(UiKit.label("Alguém na Oficina saberia fazer isto.", 18, Color(1, 1, 1, 0.55), 3), 560.0))
+				continue
+			t.add_child(UiKit.label(str(Guilda.MAT[k][0]), 24, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+			var dz: String = Guilda.item_diz(k) if Guilda.ITEM.has(k) else tr({"carne": "Kaia traz da Mata Velha. Serve para sopa, broquel e obras.", "erva": "Vem da Campina. Serve para sopa, remédio, óleo e obras.", "minerio": "Vem da Pedreira. Serve para ferramentas e para quase toda obra."}[k])
+			t.add_child(UiKit.wrap(UiKit.label(dz, 18, UiKit.CREAM, 3), 500.0))
+			var q := UiKit.label("%d/%d" % [Guilda.tem_mat(k), Guilda.cabe(k)], 26, Color("ffb45a") if Guilda.tem_mat(k) >= Guilda.cabe(k) else UiKit.CREAM, 5, HORIZONTAL_ALIGNMENT_RIGHT, true)
+			q.custom_minimum_size = Vector2(110, 0)
+			q.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			h.add_child(q))
+
+
+# ---------------- portão: visitante, encomendas e mercador ----------------
+
+func _abre_encomendas() -> void:
+	abre_folha("Encomendas", func(v: VBoxContainer):
+		v.add_child(UiKit.wrap(UiKit.label("Os vizinhos pagam melhor que o mercador. Sem pressa: elas esperam.", 19, Color(1, 1, 1, 0.7), 3), 840.0))
+		var ps := Guilda.pedidos()
+		for i in Guilda.vagas_pedido():
+			v.add_child(_carta_pedido(i, ps[i])))
 
 
 func _carta_visitante(vi: int) -> Control:
 	var d: Array = Guilda.VISITA[vi]
-	var p := UiKit.panel(Vector2(CARD, 0))
+	var p := UiKit.panel(Vector2(868, 0))
 	p.name = "Visitante"
 	var v := _col(8)
 	p.add_child(v)
-	v.add_child(UiKit.label("Visita: " + str(d[0]), 24, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-	v.add_child(UiKit.wrap(UiKit.label("“%s”" % d[1], 20, UiKit.CREAM, 3), 820.0))
+	v.add_child(UiKit.label(tr("Visita: %s") % tr(d[0]), 24, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+	v.add_child(UiKit.wrap(UiKit.label("“%s”" % tr(d[1]), 20, UiKit.CREAM, 3), 820.0))
 	var ln := UiKit.hbox(10, false)
 	v.add_child(ln)
 	for i in 2:
@@ -1265,30 +1321,38 @@ func _carta_visitante(vi: int) -> Control:
 		nm.position = Vector2(0, 10)
 		nm.size = Vector2(410, 30)
 		b.add_child(nm)
-		var tr := UiKit.hbox(8)
-		tr.alignment = BoxContainer.ALIGNMENT_CENTER
-		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tr.position = Vector2(0, 46)
-		tr.custom_minimum_size = Vector2(410, 56)
+		var hb := UiKit.hbox(8)
+		hb.alignment = BoxContainer.ALIGNMENT_CENTER
+		hb.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hb.position = Vector2(0, 46)
+		hb.custom_minimum_size = Vector2(410, 56)
 		for k in o[1]:
-			tr.add_child(GUi.item(k, "-%d" % int(o[1][k]), Guilda.tem_mat(k) < int(o[1][k]), 44.0))
-		tr.add_child(UiKit.label("▸" if not o[1].is_empty() else "", 26, UiKit.CREAM, 5))
+			hb.add_child(GUi.item(k, "-%d" % int(o[1][k]), Guilda.tem_mat(k) < int(o[1][k]), 44.0))
+		hb.add_child(UiKit.label("▸" if not o[1].is_empty() else "", 26, UiKit.CREAM, 5))
 		for k in o[2]:
-			tr.add_child(GUi.item(k, "+%d" % int(o[2][k]), false, 44.0))
-		b.add_child(tr)
+			if k == "obra":
+				if Guilda.em_obra().is_empty():
+					hb.add_child(GUi.item("selo", "+%d" % maxi(2, int(o[2][k]) / 5), false, 44.0))
+				else:
+					hb.add_child(Art.rect("it_obra", Vector2(44, 44)))
+					hb.add_child(UiKit.label(tr("-%d min") % int(o[2][k]), 20, UiKit.CREAM, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+			else:
+				hb.add_child(GUi.item(k, "+%d" % int(o[2][k]), false, 44.0))
+		b.add_child(hb)
 		b.pressed.connect(func():
 			if not Guilda.atende(i):
 				Sfx.play("nope")
 				return
 			Sfx.play("coin")
+			_fecha()
 			_atualiza()
-			await _guia([{"title": str(d[0]), "art": _figura(str(Guilda.MAT[o[2].keys()[0]][1])), "text": "“%s”" % o[3]}]))
+			await _guia([{"title": str(d[0]), "art": _figura("it_obra" if o[2].keys()[0] == "obra" else str(Guilda.MAT[o[2].keys()[0]][1])), "text": "“%s”" % tr(o[3])}]))
 		ln.add_child(b)
 	return p
 
 
 func _carta_pedido(i: int, d: Dictionary) -> Control:
-	var p := UiKit.panel(Vector2(CARD, 0))
+	var p := UiKit.panel(Vector2(868, 0))
 	p.name = "Pedido_%d" % i
 	var h := UiKit.hbox(14, false)
 	p.add_child(h)
@@ -1299,8 +1363,8 @@ func _carta_pedido(i: int, d: Dictionary) -> Control:
 		h.add_child(l)
 		var at := func():
 			var s := maxi(0, int(d["em"]) - Guilda.agora())
-			l.text = "Próxima encomenda em %s." % Guilda.tempo(s)
-			if s <= 0 and not ocupado and not folha:
+			l.text = tr("Próxima encomenda em %s.") % Guilda.tempo(s)
+			if s <= 0 and not ocupado:
 				_atualiza.call_deferred()
 		at.call()
 		relogios.append([l, at])
@@ -1313,8 +1377,8 @@ func _carta_pedido(i: int, d: Dictionary) -> Control:
 	t.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	h.add_child(t)
 	var tem := Guilda.tem_mat(k) >= int(d["n"])
-	t.add_child(UiKit.label("%s  %d/%d" % [Guilda.MAT[k][0], mini(Guilda.tem_mat(k), int(d["n"])), int(d["n"])], 23, UiKit.GOLD if tem else UiKit.CREAM, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-	t.add_child(UiKit.wrap(UiKit.label("%s: “%s”" % [Guilda.QUEM[int(d["quem"])], Guilda.MOTIVO[k][int(d["por"])]], 18, UiKit.CREAM, 3), 430.0))
+	t.add_child(UiKit.label("%s  %d/%d" % [tr(Guilda.MAT[k][0]), mini(Guilda.tem_mat(k), int(d["n"])), int(d["n"])], 23, UiKit.GOLD if tem else UiKit.CREAM, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+	t.add_child(UiKit.wrap(UiKit.label("%s: “%s”" % [tr(Guilda.QUEM[int(d["quem"])]), tr(Guilda.MOTIVO[k][int(d["por"])])], 18, UiKit.CREAM, 3), 430.0))
 	var c := VBoxContainer.new()
 	c.add_theme_constant_override("separation", 4)
 	c.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -1335,7 +1399,7 @@ func _carta_pedido(i: int, d: Dictionary) -> Control:
 		if g > 0:
 			Sfx.play("coin")
 			fx.sparkles(b.get_global_rect().get_center(), Color("ffe08a"), 24, 140, 1.0)
-			fx.text(b.get_global_rect().get_center() + Vector2(-60, -50), "+%d selos" % g, Color("ffe08a"), 36, 1.4)
+			fx.text(b.get_global_rect().get_center() + Vector2(-60, -50), tr("+%d selos") % g, Color("ffe08a"), 36, 1.4)
 			_atualiza())
 	c.add_child(b)
 	var n := UiKit.button("Recusar", Vector2(230, 48), false, 17)
@@ -1346,110 +1410,79 @@ func _carta_pedido(i: int, d: Dictionary) -> Control:
 	return p
 
 
-func _carta_mercador() -> Control:
-	var p := UiKit.panel(Vector2(CARD, 0))
-	p.name = "Mercador"
-	var v := _col(8)
-	p.add_child(v)
-	v.add_child(UiKit.label("Mercador", 24, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-	v.add_child(UiKit.wrap(UiKit.label("Compra o que sobra e vende o que falta. As encomendas pagam melhor.", 18, UiKit.CREAM, 3), 820.0))
-	for k in Guilda.COLETA:
-		var h := UiKit.hbox(12, false)
-		v.add_child(h)
-		var it := GUi.item(k, "%d/%d" % [Guilda.tem_mat(k), Guilda.cabe(k)], false, 54.0)
-		it.custom_minimum_size = Vector2(170, 0)
-		h.add_child(it)
-		h.add_child(_sep())
-		for q in 2:
-			var preco := Guilda.preco_venda(k) if q == 0 else Guilda.preco_compra(k)
-			var b := UiKit.button("", Vector2(300, 62), false, 19)
-			b.name = ("Vende_" if q == 0 else "Compra_") + k
-			b.disabled = Guilda.tem_mat(k) <= 0 if q == 0 else (Guilda.tem_mat(k) >= Guilda.cabe(k) or Guilda.tem_mat("selo") < preco)
-			var bx := UiKit.hbox(6)
-			bx.alignment = BoxContainer.ALIGNMENT_CENTER
-			bx.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			b.add_child(bx)
-			bx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-			bx.offset_bottom = -8
-			bx.add_child(UiKit.label("Vender 1" if q == 0 else "Comprar 1", 19, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_LEFT, true))
-			bx.add_child(GUi.item("selo", ("+%d" if q == 0 else "-%d") % preco, false, 36.0))
-			b.pressed.connect(func():
-				if (Guilda.vende(k) if q == 0 else Guilda.compra(k)):
-					Sfx.play("coin", 1.1, -4.0)
-				_atualiza())
-			h.add_child(b)
-	return p
+## O mercador: escolhe quanto, com o limite do dia à vista.
+func _abre_mercador() -> void:
+	var quer := {}
+	abre_folha("Mercador", func(v: VBoxContainer):
+		v.add_child(UiKit.wrap(UiKit.label(tr("Compra o que sobra e vende o que falta: até %d de cada por dia. Reerguer o Portão aumenta o limite.") % Guilda.merc_max(), 20, UiKit.CREAM, 4), 840.0))
+		for k in Guilda.COLETA:
+			var p := UiKit.panel(Vector2(868, 0))
+			p.name = "Merc_" + k
+			v.add_child(p)
+			var c := _col(10)
+			p.add_child(c)
+			var h := UiKit.hbox(14, false)
+			c.add_child(h)
+			h.add_child(Art.rect(str(Guilda.MAT[k][1]), Vector2(64, 64)))
+			var n0 := UiKit.label(str(Guilda.MAT[k][0]), 26, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true)
+			n0.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			h.add_child(n0)
+			h.add_child(_sep())
+			var t0 := UiKit.label(tr("Você tem %d de %d") % [Guilda.tem_mat(k), Guilda.cabe(k)], 21, UiKit.CREAM, 4)
+			t0.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+			h.add_child(t0)
+			for lado in ["v", "c"]:
+				c.add_child(_linha_mercador(k, lado, quer)))
 
 
-# ---------------- aba Obras ----------------
-
-func _lista_salas() -> void:
-	var p0 := UiKit.panel(Vector2(CARD, 0))
-	var v0 := _col(6)
-	p0.add_child(v0)
-	v0.add_child(UiKit.label("Pedravale de pé: %d%%" % int(round(Guilda.erguido() * 100)), 24, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-	var bar := Widgets.bar(Vector2(820, 32), Color("e8a83a"))
-	bar.max_v = 1.0
-	bar.show_text = false
-	bar.set_value(Guilda.erguido(), true)
-	v0.add_child(bar)
-	lista.add_child(p0)
-	for id in Guilda.SALAS:
-		lista.add_child(_carta_sala(id))
-
-
-func _carta_sala(id: String) -> Control:
-	var d: Dictionary = Guilda.SALAS[id]
-	var lv := Guilda.sala(id)
-	var mx := int(d["max"])
-	var p := UiKit.panel(Vector2(CARD, 0))
-	p.name = "Sala_" + id
-	var h := UiKit.hbox(16, false)
-	p.add_child(h)
-	var pic := Art.rect(str(d["art"]) + str(lv), Vector2(170, 164))
-	if lv == 0:
-		pic.modulate = Color(0.6, 0.52, 0.5)
-	h.add_child(pic)
-	var v := _col(4)
-	v.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(v)
-	v.add_child(UiKit.label("%s  %s" % [d["nome"], "●".repeat(lv) + "○".repeat(mx - lv)], 23, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
-	v.add_child(UiKit.wrap(UiKit.label("Hoje: " + str(d["niveis"][lv]), 18, UiKit.CREAM, 3), 620.0))
-	if lv >= mx:
-		v.add_child(UiKit.label("Completa", 20, Color("9be3a0"), 4))
-		return p
-	v.add_child(UiKit.wrap(UiKit.label("Depois: " + str(d["niveis"][lv + 1]), 18, Color("9be3a0"), 3), 620.0))
-	var ln := UiKit.hbox(8, false)
-	v.add_child(ln)
-	var c := Guilda.custo_sala(id)
-	for k in c:
-		ln.add_child(GUi.item(k, "%d/%d" % [Guilda.tem_mat(k), int(c[k])], Guilda.tem_mat(k) < int(c[k]), 34.0))
-	ln.add_child(_sep())
-	var ok := _pode_subir(id)
-	var b := UiKit.button("Reerguer" if lv == 0 else "Melhorar", Vector2(158, 62), ok, 19)
-	b.name = "Sobe_" + id
-	b.disabled = not ok
-	b.pressed.connect(_sobe.bind(id))
-	ln.add_child(b)
-	return p
-
-
-func _sobe(id: String) -> void:
-	if not Guilda.sobe_sala(id):
-		Sfx.play("nope")
-		return
-	Sfx.play("thud", 0.9)
-	Sfx.play("upgrade")
-	var s: Sprite2D = predios[id]
-	var c := s.position
-	fx.dust(c + Vector2(0, 60), 18, 150, 46, 1.0)
-	fx.sparkles(c, Color("ffe7a0"), 26, 150)
-	_monta_cena()
-	s = predios[id]
-	var e := s.scale
-	s.scale = e * Vector2(1.18, 0.7)
-	s.create_tween().tween_property(s, "scale", e, 0.6).set_trans(Tween.TRANS_ELASTIC).set_ease(Tween.EASE_OUT)
-	_atualiza()
+func _linha_mercador(k: String, lado: String, quer: Dictionary) -> Control:
+	var mx := Guilda.max_venda(k) if lado == "v" else Guilda.max_compra(k)
+	var ch := lado + k
+	quer[ch] = clampi(int(quer.get(ch, 1)), mini(1, mx), mx)
+	var preco := Guilda.preco_venda(k) if lado == "v" else Guilda.preco_compra(k)
+	var h := UiKit.hbox(8, false)
+	var resta := Guilda.merc_max() - Guilda.merc_feito(lado, k)
+	var rl := UiKit.label(tr("restam %d hoje") % resta, 17, Color("ffb45a") if resta <= 0 else Color(1, 1, 1, 0.65), 3)
+	rl.custom_minimum_size = Vector2(150, 0)
+	rl.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	h.add_child(rl)
+	var num := UiKit.label(str(quer[ch]), 30, UiKit.CREAM, 6, HORIZONTAL_ALIGNMENT_CENTER, true)
+	num.custom_minimum_size = Vector2(66, 0)
+	num.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	var ir := GUi.bt("", Vector2(286, 66), lado == "v", 20)
+	ir.name = ("Vende_" if lado == "v" else "Compra_") + k
+	ir.disabled = mx <= 0
+	var bx := UiKit.hbox(6)
+	bx.alignment = BoxContainer.ALIGNMENT_CENTER
+	bx.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	ir.add_child(bx)
+	bx.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	bx.offset_bottom = -8
+	bx.add_child(UiKit.label("Vender" if lado == "v" else "Comprar", 21, Color("fff8e6"), 6, HORIZONTAL_ALIGNMENT_LEFT, true))
+	var tot := GUi.item("selo", "", false, 38.0)
+	bx.add_child(tot)
+	var pinta := func():
+		num.text = str(quer[ch])
+		tot.get_child(1).text = ("+%d" if lado == "v" else "-%d") % (preco * int(quer[ch]))
+	for q in [["−", -1, 62.0], ["n", 0, 0.0], ["+", 1, 62.0], ["Máx", 99, 92.0]]:
+		if q[0] == "n":
+			h.add_child(num)
+			continue
+		var b := GUi.bt(str(q[0]), Vector2(q[2], 62), false, 24)
+		b.name = ch + {-1: "_menos", 1: "_mais", 99: "_max"}[q[1]]
+		b.disabled = mx <= 0
+		b.pressed.connect(func():
+			quer[ch] = clampi(int(quer[ch]) + int(q[1]), mini(1, mx), mx)
+			pinta.call())
+		h.add_child(b)
+	h.add_child(ir)
+	pinta.call()
+	ir.pressed.connect(func():
+		var n: int = Guilda.vende(k, quer[ch]) if lado == "v" else Guilda.compra(k, quer[ch])
+		if n > 0:
+			Sfx.play("coin", 1.1, -4.0)
+			_atualiza())
+	return h
 
 
 # ---------------- atalhos de teste ----------------
@@ -1472,7 +1505,16 @@ func _dev() -> void:
 		["Todas as viagens chegam já", func():
 			for m in Guilda.LISTA:
 				Guilda.apressa(m)],
+		["Obras prontas", func():
+			for q in Guilda.e()["obras"]:
+				Guilda.e()["obras"][q]["resta"] = 0.0
+			Guilda.salva()],
+		["Campanha: +5 fases", func():
+			GameData.unlocked = mini(150, GameData.unlocked + 5)
+			GameData.save_game()],
 		["Passar 1 hora na casa", func():
+			for q in Guilda.e()["obras"]:
+				Guilda.e()["obras"][q]["t"] = int(Guilda.e()["obras"][q]["t"]) - 3600
 			for x in Guilda.todos():
 				Guilda.h(x)["t0"] = int(Guilda.h(x)["t0"]) - 3600
 				Guilda.h(x)["cansa"] = maxi(0, int(Guilda.h(x)["cansa"]) - 3600)
@@ -1484,7 +1526,6 @@ func _dev() -> void:
 			Guilda.salva()],
 		["+100 selos, materiais e itens", func():
 			Guilda.ganha("selo", 100)
-			Guilda.ganha("obra", 10)
 			for k in Guilda.COLETA + Guilda.ITENS:
 				Guilda.ganha(k, 6)
 			Guilda.salva()],

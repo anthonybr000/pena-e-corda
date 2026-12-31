@@ -1001,6 +1001,24 @@ class BadgeDot extends Control:
 		draw_string(f, c + Vector2(-w * 0.5, fs * 0.36), txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color.WHITE)
 
 
+## Palavra curta num cartãozinho colorido ("NOVO", "Pronta!").
+static func etiqueta(txt: String, cor: Color) -> PanelContainer:
+	var p := PanelContainer.new()
+	var b := StyleBoxFlat.new()
+	b.bg_color = cor
+	b.border_color = Color("fff2d0")
+	b.set_border_width_all(3)
+	b.set_corner_radius_all(16)
+	b.content_margin_left = 14
+	b.content_margin_right = 14
+	b.content_margin_top = 1
+	b.content_margin_bottom = 3
+	p.add_theme_stylebox_override("panel", b)
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(label(txt, 19, Color.WHITE, 4, HORIZONTAL_ALIGNMENT_CENTER, true))
+	return p
+
+
 static func badge_dot() -> BadgeDot:
 	return BadgeDot.new()
 

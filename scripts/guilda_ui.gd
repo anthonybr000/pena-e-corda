@@ -9,7 +9,11 @@ const Guilda = preload("res://scripts/guilda.gd")
 
 class BotaoHeroi extends Control:
 	signal tocou
+	signal segurou
 	var id := "kaia"
+	var visual := "kaia"
+	var sono := 0
+	var _preso := -1.0        # há quanto tempo o dedo está em cima (-1 = não está)
 	var meter := 0.0
 	var visto := 0.0
 	var veneno := 0
@@ -28,16 +32,27 @@ class BotaoHeroi extends Control:
 		mouse_filter = Control.MOUSE_FILTER_STOP
 
 	func pronto() -> bool:
-		return meter >= 0.995 and travado <= 0
+		return meter >= 0.995 and travado <= 0 and sono <= 0
 
+	## Toque solta o poder; segurar abre os detalhes.
 	func _gui_input(ev: InputEvent) -> void:
-		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT and ev.pressed:
-			aperta = 1.0
-			tocou.emit()
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			if ev.pressed:
+				aperta = 1.0
+				_preso = 0.0
+			elif _preso >= 0.0:
+				_preso = -1.0
+				tocou.emit()
 			accept_event()
 
 	func _process(d: float) -> void:
 		t += d
+		if _preso >= 0.0:
+			_preso += d / maxf(0.05, Engine.time_scale)
+			aperta = 1.0
+			if _preso > 0.36:
+				_preso = -1.0
+				segurou.emit()
 		aperta = move_toward(aperta, 0.0, d * 5.0)
 		pulo = move_toward(pulo, 0.0, d * 3.0)
 		visto = lerpf(visto, meter, minf(1.0, d * 9.0))
@@ -64,7 +79,7 @@ class BotaoHeroi extends Control:
 		var r := 39.0
 		draw_circle(c, r, cor.darkened(0.35))
 		draw_circle(c, r - 3, cor.lightened(0.30))
-		var im := Art.tex("gr_" + id)
+		var im := Art.tex("gr_" + visual)
 		if im:
 			var pts := PackedVector2Array()
 			var uv := PackedVector2Array()
@@ -72,11 +87,11 @@ class BotaoHeroi extends Control:
 				var v := Vector2.from_angle(TAU * i / 40.0)
 				pts.append(c + v * (r - 3))
 				uv.append(Vector2(0.5, 0.5) + v * 0.48)
-			draw_colored_polygon(pts, Color(0.45, 0.45, 0.5) if travado > 0 or ferido > 0 else Color.WHITE, uv, im)
+			draw_colored_polygon(pts, Color(0.45, 0.45, 0.5) if travado > 0 or ferido > 0 or sono > 0 else Color.WHITE, uv, im)
 		_txt(Vector2(96, 38), str(h["nome"]), 25, Color("fff4dc"), 100)
 		# males, ao lado do nome
 		var px := size.x - 24.0
-		for m in [["ic_veneno", veneno, Color("c8ff8a")], ["ui_saude", ferido, Color("ffb0a0")], ["ui_espada", 1 if mira else 0, Color("ff8a7a")], ["eq_torre", provoca, Color("bcd8ff")]]:
+		for m in [["ic_veneno", veneno, Color("c8ff8a")], ["ic_sono", sono, Color("cfe0ff")], ["ui_saude", ferido, Color("ffb0a0")], ["ui_espada", 1 if mira else 0, Color("ff8a7a")], ["eq_torre", provoca, Color("bcd8ff")]]:
 			if int(m[1]) > 0:
 				Art.draw(self, str(m[0]), Vector2(px, 30), 36)
 				if m[0] != "ui_espada":
@@ -84,6 +99,8 @@ class BotaoHeroi extends Control:
 				px -= 40.0
 		if travado > 0:
 			_txt(Vector2(96, 70), tr("Travado: %d") % travado, 20, Color("ff9a8a"), size.x - 104)
+		elif sono > 0:
+			_txt(Vector2(96, 70), tr("Dormindo: %d") % sono, 20, Color("cfe0ff"), size.x - 104)
 		elif ok:
 			_txt(Vector2(96, 70), tr("Toque para usar!"), 20, Color("ffe08a").lerp(Color.WHITE, bate * 0.6), size.x - 104)
 		else:
@@ -118,7 +135,7 @@ class BotaoHeroi extends Control:
 			draw_circle(cn, 12.5, Color("fff3c0") if cheio else Color(1, 1, 1, 0.16))
 			var ns := str(i + 1)
 			draw_string(font, cn + Vector2(-font.get_string_size(ns, HORIZONTAL_ALIGNMENT_LEFT, -1, 21).x * 0.5, 8), ns, HORIZONTAL_ALIGNMENT_LEFT, -1, 21, Color("5a3400") if cheio else Color(1, 1, 1, 0.75))
-			var ls := _quebra(str(h["p1" if i == 0 else "p2"][0]).trim_suffix("!"), 17, q.size.x - 44)
+			var ls := _quebra(tr(h["p1" if i == 0 else "p2"][0]).trim_suffix("!"), 17, q.size.x - 44)
 			for w in ls.size():
 				_txt(q.position + Vector2(38, q.size.y * 0.5 + 6 + (w - (ls.size() - 1) * 0.5) * 19), ls[w], 17, Color.WHITE if cheio or v > 0.4 else Color(1, 1, 1, 0.72), q.size.x - 42)
 			if travado > 0:
@@ -140,6 +157,7 @@ class BotaoHeroi extends Control:
 		return [s.substr(0, p), s.substr(p + 1)] if p > 0 else [s]
 
 	func _txt(p: Vector2, s: String, tam: int, cor: Color, w: float) -> void:
+		s = tr(s)
 		var larg := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, tam).x
 		if larg > w:
 			tam = int(tam * w / larg)
@@ -456,6 +474,7 @@ class Projetil extends Node2D:
 ## Retrato redondo do herói (parado), com o anel da cor dele.
 class Retrato extends Control:
 	var id := "kaia"
+	var visual := ""
 	var apagado := false
 	var marcado := false
 
@@ -472,17 +491,25 @@ class Retrato extends Control:
 			var v := Vector2.from_angle(TAU * i / 40.0)
 			pts.append(c + v * (r - 5))
 			uv.append(Vector2(0.5, 0.5) + v * 0.48)
-		draw_colored_polygon(pts, Color(0.42, 0.42, 0.48) if apagado else Color.WHITE, uv, Art.tex("gr_" + id))
+		draw_colored_polygon(pts, Color(0.42, 0.42, 0.48) if apagado else Color.WHITE, uv, Art.tex("gr_" + visual))
 
 
 static func retrato(id: String, d: float, apagado := false) -> Retrato:
 	var r := Retrato.new()
 	r.id = id
+	r.visual = Guilda.look(id)
 	r.apagado = apagado
 	r.custom_minimum_size = Vector2(d, d)
 	r.size = Vector2(d, d)
 	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return r
+
+
+## Botão com a altura exata (o de sempre cresce 35%).
+static func bt(txt: String, tam: Vector2, primary := false, fonte := 22) -> Button:
+	var b := UiKit.button(txt, Vector2(tam.x, 60), primary, fonte)
+	b.custom_minimum_size = tam
+	return b
 
 
 static func etiqueta(papel: String, tam := 16) -> Label:

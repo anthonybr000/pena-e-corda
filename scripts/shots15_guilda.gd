@@ -34,31 +34,76 @@ func run(mm, a: Array) -> void:
 			for i in 12:
 				await main._wait_real(1.4)
 				await main._snap("fim_%02d" % i)
-		"sede":
-			_todos()
-			Guilda.e()["mat"] = {"carne": 6, "erva": 4, "minerio": 7, "obra": 9}
-			Guilda.e()["itens"] = {"sopa": 2, "antidoto": 1, "broquel": 1}
-			Guilda.h("toras")["cansa"] = Guilda.agora() + 1100
-			Guilda.h("toras")["dorme"] = true
-			Guilda.h("mirela")["tar"] = "treina"
-			Guilda.h("dorn")["cansa"] = Guilda.agora() + 1900
-			Guilda.h("kaia")["papo"] = 2 if x == "herois" else 0
-			Guilda.e()["selo"] = 130
-			if y != "":
-				Guilda.e()["salas"] = {"mesa": int(y), "aloj": int(y), "cozinha": int(y), "patio": int(y)}
-			Guilda.h("kaia")["xp"] = 190
-			Guilda.e()["lacos"] = {"kaia+toras": 2, "kaia+mirela": 1}
-			Guilda.feita("ninho")["v"] = 2
-			Guilda.feita("ninho")["est"] = [true, false, true]
-			if z != "":
-				Guilda.parte("ninho", eq)
-				if z == "chegou":
-					Guilda.apressa("ninho")
+		"g":        # g:<tela>:<lugar ou herói>:<nível das obras>  tela = mapa | lugar | missoes | herois | heroi | encomendas | mercador | despensa | reuniao | obra | inaugura
+			GameData.unlocked = int(GameData.args.get("fase", "60"))
+			if GameData.args.has("zero"):
+				for h in ["kaia", "toras", "mirela"]:
+					Guilda.entra(h)
+			else:
+				_todos()
+				Guilda.e()["mat"] = {"carne": 6, "erva": 4, "minerio": 7}
+				Guilda.e()["itens"] = {"sopa": 2, "antidoto": 1, "broquel": 1}
+				Guilda.e()["selo"] = 130
+				Guilda.e()["vistos"]["ordem"] = 1
+				for h in Guilda.ORDEM:
+					Guilda.h(h)["xp"] = Guilda.xp_ate(int(GameData.args.get("nv", "4")))
+					Guilda.h(h)["tar"] = Guilda.PROF[Guilda.HEROIS[h]["prof"]]["faz"][0]
+				Guilda.h("mirela")["tar"] = "treina"
+				Guilda.h("toras")["cansa"] = Guilda.agora() + 1100
+				Guilda.h("toras")["dorme"] = true
+				Guilda.e()["lacos"] = {"kaia+toras": 2, "kaia+mirela": 1}
+				for h in Guilda.ORDEM:
+					Guilda.h(h)["papo"] = 1
+				var nz := int(z if z != "" else "3")
+				for q in Guilda.SALAS:
+					Guilda.e()["salas"][q] = nz
+				for q in ["celeiro", "ninho", "estrada"]:
+					Guilda.feita(q)["v"] = 2
+					Guilda.feita(q)["est"] = [true, false, true]
+			if GameData.args.has("viaja"):
+				Guilda.parte("celeiro", ["kaia", "toras", "mirela"] if GameData.args.has("zero") else ["kaia", "dorn", "teo"])
+			if x == "obra" or x == "inaugura" or GameData.args.has("obra"):
+				var qo: String = str(GameData.args.get("obra", y))
+				Guilda.e()["obras"][qo] = {"tot": 900, "resta": 500.0 if x != "inaugura" else 0.0, "t": Guilda.agora()}
+				if Guilda.tem("dorn"):
+					Guilda.h("dorn")["tar"] = "obra"
 			main.goto_guilda()
 			await main._wait_real(1.4)
-			main.current._troca(x)
-			await main._wait_real(1.0)
-			await main._snap("sede_%s_%s" % [x, y])
+			var g = main.current
+			match x:
+				"lugar", "obra", "inaugura", "reuniao", "fala", "folhaobra": g.entra("salao" if x == "reuniao" else y)
+				"missoes": g._abre_missoes()
+				"herois": g._abre_herois()
+				"encomendas": g._abre_encomendas()
+				"mercador": g._abre_mercador()
+				"despensa": g._abre_despensa()
+				"heroi": g.abre_heroi(y, str(GameData.args.get("aba", "poderes")))
+			await main._wait_real(0.9)
+			if x == "reuniao":
+				g.lugar._abre_reuniao()
+				await main._wait_real(1.4)
+			elif x == "fala":
+				g.lugar._fala_com(g.lugar.gente.keys()[0])
+				await main._wait_real(1.2)
+			elif x == "folhaobra":
+				g.lugar._folha_obra()
+				await main._wait_real(0.8)
+			elif x == "inaugura":
+				g.lugar._inaugura()
+			for i in int(GameData.args.get("nq", "1")):
+				await main._snap("g_%s_%s_%s%d" % [x, y, str(GameData.args.get("aba", "")), i])
+				await main._wait_real(float(GameData.args.get("dt", "0.5")))
+		"ano":
+			GameData.unlocked = int(x)
+			GameData.args.erase("qa")
+			GameData.args["festa"] = "1"
+			GameData.daily_last = Time.get_date_string_from_system()
+			for q in 30:
+				GameData.seen_story["r%d" % q] = true
+			main.goto_map({})
+			for i in 5:
+				await main._wait_real(1.2)
+				await main._snap("ano_%d" % i)
 		"campanha":      # vitória na fase x (selos do chefe) e o presente do dia y
 			GameData.unlocked = int(x)
 			for n in range(1, int(x)):
@@ -82,13 +127,6 @@ func run(mm, a: Array) -> void:
 			await main._wait_real(4.5)
 			await main._snap("campanha_presente")
 			print("selos do dia: ", Guilda.tem_mat("selo") - s0)
-		"ordem":
-			_todos()
-			main.goto_guilda()
-			await main._wait_real(1.4)
-			main.current._ordem(x)
-			await main._wait_real(0.8)
-			await main._snap("ordem_" + x)
 		"mapa":
 			_todos()
 			main.goto_guilda()
@@ -186,7 +224,7 @@ func run(mm, a: Array) -> void:
 				await main._wait_real(0.4)
 				await main._snap("poder_%s%s_a" % [y, z])
 				b._poder(k)
-				for q in int(GameData.args.get("nq", "6")):
+				for q in int(GameData.args.get("nq", "4")):
 					await main._wait_real(0.24)
 					await main._snap("poder_%s%s_%d" % [y, z, q])
 			else:
@@ -249,162 +287,270 @@ func _toca(txt: String, espera := 12.0) -> bool:
 	return false
 
 
+## Toca num ponto do nó (Control que não é botão).
+func _no(nome: String, espera := 12.0) -> bool:
+	var t := 0.0
+	while t < espera:
+		var l: Array = main.get_tree().root.find_children(nome, "Control", true, false).filter(func(c): return c.is_visible_in_tree())
+		if not l.is_empty():
+			await main._wait_real(0.4)
+			if is_instance_valid(l[0]):
+				await _clica(l[0].get_global_rect().get_center())
+				print("ok toque: ", nome)
+				await main._wait_real(0.3)
+				return true
+		await main._wait_real(0.2)
+		t += 0.2
+	print("FALHA: nao achei ", nome)
+	await _foto("falha_" + nome.validate_filename())
+	return false
+
+
+func _luta_sozinha(pre: String, dev_em := 6) -> void:
+	while not (main.current.has_method("_poder")):
+		await main._wait_real(0.2)
+	var b = main.current
+	var n := 0
+	var fotos := 0
+	while is_instance_valid(b) and not b.ended:
+		await main._wait_real(0.25)
+		if not is_instance_valid(b) or b.ended:
+			break
+		var g := _acha("Entendi") if _acha("Entendi") else _acha("Continuar")
+		if g:
+			if fotos < 14:
+				await _foto("%s_guia_%02d" % [pre, fotos])
+			fotos += 1
+			await _clica(g.get_global_rect().get_center())
+			continue
+		var foc: Array = main.get_children().map(func(c): return c) if false else main.get_tree().root.find_children("*", "CanvasLayer", true, false).filter(func(c): return c.layer == 33)
+		if b.ficha != null:
+			await _foto(pre + "_ficha")
+			await _clica(Vector2(450, 300))
+			await main._wait_real(0.4)
+			continue
+		if not foc.is_empty():
+			if fotos < 14:
+				await _foto("%s_foco_%02d" % [pre, fotos])
+			fotos += 1
+			var f = foc[0]
+			if f.d.has("arrasta"):
+				b.board.try_swap(b.board.so_troca[0], b.board.so_troca[1])
+				await main._wait_real(2.0)
+				continue
+			var p: Vector2 = f.r.get_center()
+			if "Segure" in str(f.d["txt"]):
+				var e := InputEventMouseButton.new()
+				e.button_index = MOUSE_BUTTON_LEFT
+				e.pressed = true
+				e.position = p
+				e.global_position = p
+				Input.parse_input_event(e)
+				await main._wait_real(0.8)
+				var e2 = e.duplicate()
+				e2.pressed = false
+				Input.parse_input_event(e2)
+				await main._wait_real(0.3)
+			else:
+				await _clica(p)
+				await main._wait_real(0.7)
+			continue
+		if b.board.busy or b.board.locked or not b.pronto:
+			continue
+		var tocou := false
+		for h in b.eq:
+			if h["btn"].pronto() and h["meter"] >= 1.95:
+				await _clica(h["btn"].get_global_rect().get_center())
+				await main._wait_real(1.0)
+				tocou = true
+				break
+		if tocou:
+			continue
+		n += 1
+		if n > dev_em:
+			b.toggle_pause()
+			await main._wait_real(0.5)
+			await _foto(pre + "_pausa")
+			await _toca("DEV: vencer")
+			break
+		b.board.auto_move()
+		await main._wait_real(0.8)
+
+
 func _fluxo() -> void:
 	GameData.args.erase("qa")
 	GameData.settings.age = "18"
+	GameData.unlocked = 26
+	GameData.daily_last = Time.get_date_string_from_system()
+	for q in 30:
+		GameData.seen_story["r%d" % q] = true
 	var pasta = GameData.args["shots"]
-	main.goto_map({})
-	await main._wait_real(2.0)
-	await main._snap("fx_00_mapa")
+	GameData.args["pasta"] = pasta
 	GameData.args.erase("shots")
-	await _toca("Guilda")
+	main.goto_map({})
+	await main._wait_real(2.6)
+	await _foto("fx_00_mapa")
+	await _toca("Ver agora")
+	await main._wait_real(1.2)
+	await _guias("fx_01")
 	await _toca("Pular")
 	await main._wait_real(0.8)
-	GameData.args["pasta"] = pasta
-	await _foto("fx_01_abriu")
-	await _toca("Continuar")
-	await _toca("Entendi")
+	await _guias("fx_02")
+	await main._wait_real(0.5)
+	await _foto("fx_03_foco")
+	await _no("Lugar_salao")
 	await main._wait_real(0.8)
-	await _foto("fx_02_foco")
-	await _toca("Equipe_ninho")
+	await _foto("fx_04_salao")
+	await _toca("Faz_Missoes")
+	await main._wait_real(0.9)
+	await _foto("fx_05_missoes")
+	await _toca("Equipe_celeiro")
+	await main._wait_real(0.8)
+	await _guias("fx_06")
+	await _foto("fx_06_preparo")
 	await _toca("Partir")
-	await main._wait_real(2.2)
-	await _foto("fx_03_partiu")
-	await _toca("Entendi")
-	await main._wait_real(1.0)
-	await _foto("fx_03b_mapa")
-	await _toca("MapaVoltar")
-	await main._wait_real(0.6)
-	await _foto("fx_03c_volta")
-	await _toca("Mapa_ninho")
+	await main._wait_real(5.4)
+	await _guias("fx_07")
+	await _foto("fx_07_mapa")
 	await _toca("MapaJa")
-	await main._wait_real(1.5)
-	await _foto("fx_03d_chegou")
-	await _toca("MapaLutar")
-	await _toca("Entendi", 20.0)
-	await main._wait_real(0.8)
-	await _foto("fx_04_aula")
-	var b = main.current
-	b.board.try_swap(b.board.so_troca[0], b.board.so_troca[1])
-	await main._wait_real(3.5)
-	await _foto("fx_05_pecas")
-	await _toca("Continuar")
-	await _toca("Entendi")
 	await main._wait_real(1.0)
-	await _foto("fx_06")
-	for i in 9:
-		if not is_instance_valid(b) or b.ended:
-			break
-		for q in 60:
-			var g := _acha("Entendi")
-			if g:
-				await _foto("fx_guia_%02d" % i)
-				await _toca("Entendi")
-			for sl in b.slots:
-				if is_instance_valid(b) and sl.pode and not sl.usado and sl.item != "" and not b.board.busy and not b.ended:
-					await main._wait_real(0.4)
-					await _foto("fx_mochila_%02d" % i)
-					await _clica(sl.get_global_rect().get_center())
-					await main._wait_real(1.6)
-			for h in b.eq:
-				if is_instance_valid(b) and h["btn"].pronto() and not b.board.busy:
-					await main._wait_real(0.3)
-					var foc: bool = main.get_tree().root.find_children("*", "CanvasLayer", true, false).any(func(c): return c.layer == 33)
-					if foc:
-						await _foto("fx_poder_%s" % h["id"])
-					await _clica(h["btn"].get_global_rect().get_center())
-					await main._wait_real(1.0)
-			if not is_instance_valid(b) or b.ended or not b.board.locked and not b.board.busy:
-				break
-			await main._wait_real(0.2)
-		if not is_instance_valid(b) or b.ended:
-			break
-		b.board.auto_move()
-		await main._wait_real(1.2)
-	print("fim da luta: ", is_instance_valid(b))
-	if is_instance_valid(b) and not b.ended:
-		b.toggle_pause()
-		await main._wait_real(0.5)
-		await _foto("fx_07_pausa")
-		await _toca("DEV: vencer")
+	await _toca("MapaLutar")
+	await _luta_sozinha("fx_08", 7)
 	await _toca("Pular", 25.0)
 	await main._wait_real(1.0)
-	await _foto("fx_08_resultado")
+	await _foto("fx_09_resultado")
 	await _toca("Ótimo")
+	await main._wait_real(0.8)
+	await _guias("fx_10")
 	await main._wait_real(0.6)
-	await _foto("fx_09_porta")
+	await _foto("fx_10_foco")
+	await _no("Lugar_cozinha")
+	await main._wait_real(0.8)
+	await _foto("fx_11_ruina")
+	await _toca("Faz_Obra")
+	await main._wait_real(0.6)
+	await _foto("fx_12_obra")
+	await _toca("ComecaObra")
+	await main._wait_real(0.8)
+	await _guias("fx_13")
+	await _foto("fx_13_obra")
+	await _toca("VoltaMapa")
+	await main._wait_real(0.8)
+	await _foto("fx_14_mapa")
+	Guilda.e()["obras"]["cozinha"]["resta"] = 1.0
+	await main._wait_real(2.0)
+	await _foto("fx_15_pronta")
+	await _no("Lugar_cozinha")
+	await _toca("Faz_Inaugura")
+	await main._wait_real(1.0)
+	await _foto("fx_16_fita")
+	await _no("CortaFita")
+	await main._wait_real(1.0)
+	await _foto("fx_17_corte")
+	await main._wait_real(2.4)
+	await _guias("fx_18")
+	await main._wait_real(1.0)
+	await _foto("fx_19_cozinha")
+	await _toca("VoltaMapa")
+	await main._wait_real(1.0)
+	await _foto("fx_20_foco")
+	await _no("Lugar_salao")
+	await main._wait_real(0.6)
+	await _toca("Faz_Reuniao")
+	await main._wait_real(1.6)
+	await _foto("fx_21_reuniao")
+	await _toca("Q_kaia")
+	await main._wait_real(0.5)
+	await _foto("fx_22")
+	await _toca("Faz_carne")
+	await _toca("Q_toras")
+	await _toca("Encerra")
+	await main._wait_real(0.6)
+	await _foto("fx_23_saem")
+	print("tarefas: ", Guilda.todos().map(func(x): return [x, Guilda.h(x)["tar"], Guilda.lugar_de(x)]))
+	await main._wait_real(1.2)
+	await _toca("VoltaMapa")
+	await main._wait_real(0.8)
+	await _foto("fx_24_mapa")
+	# adiante: visita, portão, aprimoramento e conversa
+	GameData.unlocked = 41
+	Guilda.feita("celeiro")["v"] = 3
+	Guilda.descansa_ja()
+	Guilda.h("kaia")["xp"] = 160
+	main.goto_guilda()
+	await main._wait_real(1.8)
+	await _foto("fx_25_porta")
 	await _toca("Porta")
 	await _toca("Pular")
+	await main._wait_real(0.9)
+	await _guias("fx_26")
 	await main._wait_real(0.8)
-	await _foto("fx_10_teo")
-	await _toca("Entendi")
-	print("herois: ", Guilda.todos(), " selos ", Guilda.tem_mat("selo"))
-	await main._wait_real(1.0)
-	await _foto("fx_11_ordem")
-	await _guias("fx_11g")
-	await main._wait_real(0.8)
-	await _foto("fx_12_foco_casa")
-	await _toca("Aba_casa")
-	await main._wait_real(0.8)
-	await _foto("fx_13_casa")
-	await _toca("Mudar_kaia")
-	await main._wait_real(0.6)
-	await _foto("fx_14_tarefas")
-	await _toca("Faz_erva")
-	await main._wait_real(0.5)
-	print("teo faz: ", Guilda.h("teo")["tar"], "  cansados: ", Guilda.cansados(), " kaia ", Guilda.descansa_em("kaia"))
-	await _toca("VideoDescanso")
-	await main._wait_real(1.0)
-	await _foto("fx_15_anuncio")
-	for q in 60:      # tela de teste do anúncio (e a pergunta de idade, uma vez)
-		var b2 := _acha("16") if _acha("16") else _acha("Sim")
-		if b2:
-			await _clica(b2.get_global_rect().get_center())
-		var x := _acha("Fechar") if _acha("Fechar") else _acha("Receber")
-		if x:
-			await _clica(x.get_global_rect().get_center())
-		if Guilda.anuncios_restam() < 5:
-			break
-		await main._wait_real(0.4)
-	await main._wait_real(0.6)
-	await _foto("fx_16_descansou")
-	print("anuncios restam ", Guilda.anuncios_restam(), " kaia ", Guilda.descansa_em("kaia"))
-	await _toca("Aba_pedidos")
-	await main._wait_real(0.8)
-	await _foto("fx_17_pedidos")
-	await _toca("Atende_1")
-	await _guias("fx_17g")
-	await _toca("Aba_sede")
-	print("obra ", Guilda.tem_mat("obra"), " minerio ", Guilda.tem_mat("minerio"), " selo ", Guilda.tem_mat("selo"))
-	await _toca("Sobe_mesa")
-	await main._wait_real(0.8)
-	await _foto("fx_18_mesa")
-	await _toca("Conversar")
+	await _foto("fx_27_papo")
+	await _no("Lugar_mirante")
+	await _toca("Faz_Conversar")
 	await _toca("Pular")
 	await main._wait_real(0.6)
-	await _foto("fx_19_escolha")
+	await _foto("fx_28_escolha")
 	await _toca("Resposta_1")
 	await _toca("Pular")
 	await main._wait_real(0.8)
-	await _foto("fx_20_caderno")
-	await _guias("fx_20g")
-	await _toca("Aba_herois")
+	await _guias("fx_29")
+	await _toca("VoltaMapa")
+	await main._wait_real(0.8)
+	await _toca("Bt_herois")
 	await main._wait_real(0.6)
-	await _foto("fx_21_herois")
-	await _toca("Aba_missoes")
-	await main._wait_real(0.6)
-	await _foto("fx_22_missoes")
-	GameData.load_game()
-	print("depois de recarregar: ", Guilda.todos(), " mesa ", Guilda.sala("mesa"), " papos ", Guilda.todos().map(func(x): return Guilda.h(x)["papo"]))
-	await _toca("DEV")
-	await main._wait_real(0.5)
-	await _foto("fx_23_dev")
-	await _toca("Passar 1 hora")
-	await main._wait_real(2.0)
-	await _foto("fx_24_resumo")
-	await _toca("Muito bem")
+	await _toca("Detalhes_kaia")
+	await main._wait_real(0.8)
+	await _guias("fx_30")
 	await main._wait_real(1.0)
-	await _foto("fx_25")
+	await _foto("fx_31_escolha")
+	await _toca("Caminho1")
+	await main._wait_real(1.6)
+	await _foto("fx_32_outro")
+	await _toca("Confirma")
+	await main._wait_real(1.9)
+	await _foto("fx_33_mudou")
+	await _clica(Vector2(450, 500))
+	await main._wait_real(1.0)
+	await _foto("fx_34_depois")
+	await _toca("Aba_caderno")
+	await main._wait_real(0.5)
+	await _foto("fx_35_caderno")
+	await _toca("FechaHeroi")
+	await _toca("FechaFolha")
+	Guilda.e()["salas"]["aloj"] = 1
+	Guilda.e()["salas"]["portao"] = 1
+	Guilda.e()["obras"]["portao"] = {"tot": 60, "resta": 0.0, "t": Guilda.agora()}
+	Guilda.e()["mat"] = {"carne": 9, "erva": 9, "minerio": 9}
+	main.goto_guilda()
+	await main._wait_real(1.6)
+	await _foto("fx_36_mapa")
+	await _no("Lugar_portao")
+	await _toca("Faz_Inaugura")
+	await main._wait_real(1.0)
+	await _no("CortaFita")
+	await main._wait_real(3.4)
+	await _guias("fx_37")
+	await main._wait_real(1.0)
+	await _toca("Faz_Mercador")
+	await main._wait_real(0.6)
+	await _toca("vcarne_max")
+	await main._wait_real(0.4)
+	await _foto("fx_38_mercador")
+	var c0 := Guilda.tem_mat("carne")
+	await _toca("Vende_carne")
+	print("vendeu ", c0 - Guilda.tem_mat("carne"))
+	await _toca("FechaFolha")
+	await _toca("Faz_Visita")
+	await main._wait_real(0.6)
+	await _foto("fx_39_visita")
+	await _toca("Atende_1")
+	await main._wait_real(0.5)
+	await _guias("fx_40")
+	await main._wait_real(0.5)
+	await _foto("fx_41")
+	GameData.load_game()
+	print("recarregou: ", Guilda.todos(), Guilda.e()["salas"], Guilda.h("kaia")["tal"])
 
 
 func _guias(pre: String) -> void:
