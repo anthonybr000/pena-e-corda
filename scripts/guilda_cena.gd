@@ -59,6 +59,7 @@ var root: Control
 var preto: ColorRect
 var caixa: PanelContainer
 var pulou := false
+var papo := false             # conversa: a fala espera o toque
 var _toque := false
 var chao := 1000.0
 var H := 1600.0
@@ -74,6 +75,15 @@ static func chegada(pai: Node, ids: Array) -> void:
 	var c = _nova(pai)
 	await c._chegada(ids)
 	c.queue_free()
+
+
+## Conversa na fogueira. Devolve o presente da resposta escolhida ("xp" ou "sono").
+static func fogueira(pai: Node, id: String, n: int) -> String:
+	var c = _nova(pai)
+	c.papo = true
+	var r: String = await c._fogueira(id, n)
+	c.queue_free()
+	return r
 
 
 static func fim(pai: Node, dd: Dictionary) -> void:
@@ -189,6 +199,8 @@ func _fala(id: String, texto: String, seg := 3.4) -> void:
 	v.add_child(UiKit.label(str(Guilda.HEROIS[id]["nome"]) if Guilda.HEROIS.has(id) else "Arch", 26, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
 	var l := UiKit.label(texto, 25, UiKit.CREAM, 4)
 	v.add_child(UiKit.wrap(l, 640.0))
+	if papo:
+		v.add_child(UiKit.label("toque para continuar", 17, Color(1, 1, 1, 0.5), 3))
 	l.visible_ratio = 0.0
 	var dur := texto.length() / 46.0
 	var tw := l.create_tween()
@@ -205,7 +217,7 @@ func _fala(id: String, texto: String, seg := 3.4) -> void:
 				l.visible_ratio = 1.0
 			else:
 				break
-		if q > dur + seg:
+		if q > dur + (90.0 if papo else seg):
 			break
 	if is_instance_valid(p):
 		p.queue_free()
@@ -271,6 +283,74 @@ func _chegada(ids: Array) -> void:
 			await _fala("arch", str(resp[ids[0]]), 2.6)
 	await _escuro(1.0)
 	fim_cena.emit()
+
+
+# ---------------- conversa na fogueira ----------------
+
+func _fogueira(id: String, n: int) -> String:
+	const Papo = preload("res://scripts/guilda_papo.gd")
+	var c: Dictionary = Papo.CONVERSA[id][n]
+	Sfx.play_music("calm")
+	_limpa_palco(0, Color(0.36, 0.38, 0.62))
+	for q in [["v_estalagem_%d" % Guilda.sala("aloj"), 690.0, -66.0, 380.0], ["v_torre_%d" % Guilda.sala("mesa"), 200.0, -90.0, 340.0]]:
+		var s := Sprite2D.new()
+		s.texture = Art.tex(str(q[0]))
+		s.scale = Vector2.ONE * float(q[3]) / s.texture.get_width()
+		s.position = Vector2(float(q[1]), chao + float(q[2]) - s.texture.get_height() * s.scale.y * 0.40)
+		s.modulate = Color(0.44, 0.42, 0.62)
+		palco.add_child(s)
+	# luz do fogo no chão
+	var luz := Node2D.new()
+	luz.position = Vector2(450, chao + 40)
+	palco.add_child(luz)
+	luz.draw.connect(func():
+		for i in 9:
+			luz.draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.34))
+			luz.draw_circle(Vector2.ZERO, 430.0 - 42.0 * i, Color(1.0, 0.55, 0.22, 0.055)))
+	var ele := _boneco(id, 250, 30, 1.5, true)
+	var arch := _boneco("arch", 655, 34, 1.4, false)
+	ele.modulate = Color(1.08, 0.92, 0.80)
+	arch.modulate = Color(1.08, 0.92, 0.80)
+	arch.scale.x = -absf(arch.scale.x)
+	_brasas(1.7)
+	_camera(Vector2(450, chao - 120.0), 1.18, 0.01)
+	await _escuro(0.0, 0.5)
+	var nome := UiKit.label(str(c["nome"]), 46, Color("ffd9a0"), 10, HORIZONTAL_ALIGNMENT_CENTER, true)
+	nome.position = Vector2(0, Lay.top() + 150)
+	nome.size = Vector2(900, 70)
+	root.add_child(nome)
+	UiKit.pop_in(nome)
+	Sfx.play("chime", 0.8, -6.0)
+	for i in c["fala"].size():
+		if i == c["fala"].size() - 1:
+			_camera(Vector2(330, chao - 160.0), 1.42, 0.7)
+		await _fala(id, str(c["fala"][i]))
+	# pular leva direto à escolha: ela sempre é sua
+	pulou = false
+	preto.color.a = 0.0
+	var esc := [-1]
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.position = Vector2(30, H - Lay.bottom() - 316)
+	root.add_child(v)
+	v.add_child(UiKit.label("O que você diz?", 24, UiKit.GOLD, 5, HORIZONTAL_ALIGNMENT_LEFT, true))
+	for i in 2:
+		var b := UiKit.button(str(c["ops"][i][0]), Vector2(840, 86), true, 26)
+		b.name = "Resposta_%d" % i
+		b.pressed.connect(func(): esc[0] = i)
+		v.add_child(b)
+		UiKit.pop_in(b, 0.08 * i)
+	while esc[0] < 0 and is_inside_tree():
+		await get_tree().process_frame
+	v.queue_free()
+	var op: Array = c["ops"][esc[0]]
+	await _fala("arch", str(op[0]))
+	ele.celebrate(true)
+	fx.sparkles(ele.position + Vector2(0, -170), Color("ffc0d8"), 16, 90, 1.1)
+	await _fala(id, str(op[1]))
+	ele.celebrate(false)
+	await _escuro(1.0, 0.25)
+	return str(op[2])
 
 
 # ---------------- fim de missão ----------------
@@ -367,8 +447,9 @@ func _fim(dd: Dictionary) -> void:
 
 
 ## Fogueira no meio do pátio.
-func _brasas() -> void:
+func _brasas(esc := 1.0) -> void:
 	var f := Node2D.new()
+	f.scale = Vector2(esc, esc)
 	f.position = Vector2(450, chao + 54)
 	palco.add_child(f)
 	palco.move_child(fx, -1)

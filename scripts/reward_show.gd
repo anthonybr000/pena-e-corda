@@ -121,11 +121,11 @@ static func open(parent: Node, content: Dictionary, with_chest: bool, head: Stri
 
 
 static func _cat(k: String) -> String:
-	return "coins" if k == "coins" else str(GameData.MATERIALS[k]["cat"])
+	return "coins" if k == "coins" else ("booster" if k == "selo" else str(GameData.MATERIALS[k]["cat"]))
 
 
 static func item_name(k: String) -> String:
-	return "Moedas" if k == "coins" else str(GameData.MATERIALS[k]["name"])
+	return "Moedas" if k == "coins" else "Selos da guilda" if k == "selo" else str(GameData.MATERIALS[k]["name"])
 
 
 static func _art(k: String) -> String:

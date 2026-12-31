@@ -75,6 +75,7 @@ var board: Node2D
 var fx: Node2D
 var qte: Node2D            # desafio de toque em andamento
 var skill_mult := 1.0      # bônus do toque no Disparo Certeiro
+var selos_ganhos := 0
 var star_extra := {}      # itens a mais ganhos pelas estrelas
 var hero: Node2D
 var enemy_node: Node2D
@@ -3139,6 +3140,8 @@ func _fecha_fase() -> void:
 	if n == GameData.stages.size():
 		GameData.act_done = true
 	GameData.stars[str(n)] = maxi(GameData.stage_stars(n), s)
+	# primeira vitória num chefe paga selos para a guilda
+	selos_ganhos = int(load("res://scripts/guilda.gd").marco(n)) if first else 0
 	GameData.best_combo = maxi(GameData.best_combo, best_combo)
 	GameData.save_game()
 	if act_end and not GameData.autotest:
@@ -3405,6 +3408,8 @@ func _show_result(win: bool, s: int, reasons: Array, reward: int, _healed: float
 			all_drops["bolota"] = collected
 		for k in all_drops:
 			tiles[k] = Widgets.tile(k, "+%d" % int(all_drops[k]), 0, lado, Callable(), true)
+	if win and selos_ganhos > 0:
+		tiles["selo"] = Widgets.tile("selo", "+%d" % selos_ganhos, 0, lado, Callable(), true)
 	for k in tiles:
 		rew.add_child(tiles[k])
 	rew.visible = not tiles.is_empty()

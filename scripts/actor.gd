@@ -207,6 +207,7 @@ var _pata := 0.0           # javali raspando o chão
 var _asa_fecha := 0.0
 var _asa := randf() * TAU   # fase da batida de asa
 var _corre_extra := 0.0
+var anda := 0.0               # caminha no lugar (cena da estrada: o chão é que passa)
 var _atk := -1.0           # tempo dentro do ataque (-1 = parado)
 var _fuga := -1.0          # tempo dentro da fuga
 var _fuga_chefe := false
@@ -852,7 +853,7 @@ func _fisica(delta: float) -> void:
 	_py_ant = _py
 	# corrida: pernas acompanham a velocidade no chão
 	var no_chao := 1.0 if _py < 8.0 else 0.0
-	var alvo_c := maxf(clampf(absf(_vw.x) / big / 380.0, 0.0, 1.0) * no_chao, _corre_extra)
+	var alvo_c := maxf(clampf(absf(_vw.x) / big / 380.0, 0.0, 1.0) * no_chao, maxf(_corre_extra, anda))
 	_corre = move_toward(_corre, alvo_c, delta * 9.0)
 	_gait += delta * (1.5 + 21.0 * _corre)
 	# corpo: freada joga para a frente, arrancada para trás

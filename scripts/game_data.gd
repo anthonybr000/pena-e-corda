@@ -1497,7 +1497,7 @@ func daily_reward(i: int) -> Dictionary:
 		0: return {"coins": int(140 * g), "b_cha": 1}
 		1: return {m1: q1, "coins": int(100 * g)}
 		2: return {"b_perf": 2, "b_capa": 1, "coins": int(80 * g)}
-		3: return {"coins": int(360 * g)}
+		3: return {"coins": int(360 * g), "selo": 15}
 		4: return {m2: q2, m1: q1, "b_isca": 1} if m1 != m2 else {m1: q + 6, "b_isca": 1}
 		5: return {"coins": int(220 * g), "b_perf": 2, "b_cha": 2}
 	var r := {"bau": 1, "coins": int(300 * g)}
@@ -1519,6 +1519,8 @@ func daily_take() -> Dictionary:
 		elif k == "skin_cavalo_natal":
 			skins["cavalo_natal"] = 1
 			skin_cavalo = "natal"
+		elif k == "selo":
+			load("res://scripts/guilda.gd").ganha("selo", int(rew[k]))
 		elif k != "bau":
 			add_mat(k, int(rew[k]))
 	save_game()

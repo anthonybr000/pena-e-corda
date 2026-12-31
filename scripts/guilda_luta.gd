@@ -1,6 +1,6 @@
 extends Node2D
 ## Luta da guilda: três heróis, cada um com a própria peça e dois poderes (1 e 2 círculos), contra os perigos
-## da missão. A quarta peça é o objetivo do lugar; a quinta é a Provisão de quem ficou em casa.
+## da missão. A quarta peça é o objetivo do lugar; a quinta enche a mochila (3 itens feitos em casa).
 ## Usa o mesmo tabuleiro da campanha (board.gd); as regras do combate são daqui.
 
 const Board = preload("res://scripts/board.gd")
@@ -28,6 +28,7 @@ const CARGA := 0.115          # cada peça enche isto do círculo
 const VIDA := {"dps": 56.0, "tank": 86.0, "suporte": 62.0}
 const BARRA := 250.0          # vida do grupo + os três botões
 const VENENO_DANO := 6.0
+const PAO := 9.0
 
 var main: Node
 var missao := "ninho"
@@ -55,7 +56,13 @@ var calmo := 0                # jogadas sem males novos (Jardim Sereno)
 var obj := 0
 var obj_ok := 0
 var prov := 0
-var prov_d: Dictionary
+var moch: Array = []          # itens levados: até 3
+var gastos: Array = []        # índices já usados
+var usos := 0                 # quantas vezes dá para abrir a mochila agora
+var _fila_item := -1
+var slots: Array = []
+var pilulas: HBoxContainer
+var _pil := ""
 var usou_poder := false
 var jogadas := 0
 var ended := false
@@ -64,6 +71,7 @@ var in_flight := 0
 var _fila := -1
 var _robo_t := 0.0
 var _seta: Node2D
+var aura: Node2D
 var t := 0.0
 
 var hp_bar
@@ -73,7 +81,6 @@ var obj_lbl: Label
 var obj_ic: Control
 var prov_lbl: Label
 var prov_ic: Control
-var buff_lbl: Label
 var pausa: CanvasLayer
 var _pend_guia: Array = []
 
@@ -99,8 +106,8 @@ func setup(m: Node, id: String) -> void:
 	d = Guilda.MISSOES[id]
 	viagem = Guilda.viagem(id)
 	if viagem.is_empty():
-		viagem = {"equipe": ["kaia", "toras", "mirela"], "casa": [], "prov": Guilda.provisao([])}
-	prov_d = viagem["prov"]
+		viagem = {"equipe": ["kaia", "toras", "mirela"], "casa": [], "moch": []}
+	moch = viagem.get("moch", []).duplicate()
 
 
 func _ready() -> void:
@@ -115,7 +122,7 @@ func _ready() -> void:
 	var larg := cel * 8.0
 	var by := Lay.h() - Lay.bottom() - BARRA - cel * 7.0 - 18.0
 	chao = by - 42.0
-	S = clampf((chao - Lay.top() - 250.0) / 300.0, 0.85, 1.5)
+	S = clampf((chao - Lay.top() - 264.0) / 300.0, 0.85, 1.5)
 	bg = Bg.new()
 	bg.fit(chao, Vector2(450, by + 300))
 	world.add_child(bg)
@@ -162,13 +169,31 @@ func _monta_heroes(ids: Array) -> void:
 		a.position = Vector2(x + 90.0 * S * i, chao + [-34.0, 6.0, -20.0][i] * S)
 		eq.append({"id": id, "papel": h["papel"], "node": a, "pos": a.position, "meter": 1.0 if Guilda.talento(id, "Pronto para tudo") else 0.0, "veneno": 0, "ferido": 0, "travado": 0, "feito": 0.0, "k": i, "f": Guilda.forca(id)})
 		hp_max += float(VIDA[h["papel"]]) * (1.0 + 0.07 * (Guilda.nivel(id) - 1))
+	for id in ids:
+		if Guilda.sabe(id, "vida"):
+			hp_max *= 1.06
+	for id in Guilda.descobre_mochila(ids, moch):
+		for h in eq:
+			if h["id"] == id:
+				h["meter"] = minf(1.0, h["meter"] + 0.5)
 	hp_max = roundf(hp_max)
 	hp = hp_max
 	# quem está mais embaixo fica na frente
 	var fila := eq.duplicate()
 	fila.sort_custom(func(a, b): return a["pos"].y < b["pos"].y)
+	aura = GUi.Aura.new()
+	aura.estado = _estado_aura
+	world.add_child(aura)
 	for h in fila:
 		world.add_child(h["node"])
+	var fr := GUi.Aura.new()
+	fr.estado = _estado_aura
+	fr.frente = true
+	world.add_child(fr)
+
+
+func _estado_aura() -> Dictionary:
+	return {"hino": hino, "forja": forja, "calmo": calmo, "provoca": provoca, "escudo": escudo / (hp_max * 0.35), "pes": eq.map(func(h): return h["node"].position), "s": S, "tank": _tank()}
 
 
 func _monta_inimigos() -> void:
@@ -187,25 +212,40 @@ func _monta_inimigos() -> void:
 			a.modulate = Color(1.3, 1.24, 1.3)
 		a.attack_reach = maxf(60.0, (a.position.x - eq[2]["pos"].x) / g - 48.0)
 		world.add_child(a)
-		world.move_child(a, eq[0]["node"].get_index())
+		world.move_child(a, aura.get_index())
 		var v := roundf(float(m["hp"]) * dif)
 		var u := _placa(i, n)
 		ini.append({"nome": m["nome"], "look": m["look"], "node": a, "pos": a.position, "g": g, "hp": v, "hp_cur": v, "seq": m["seq"], "i": 0, "cd": int(m["seq"][0][1]), "couro": false, "mira": -1, "dead": false, "dif": 1.0 + 0.07 * mini(8, int(Guilda.feita(missao)["v"]))}.merged(u))
 		u["bar"].max_v = v
 		u["bar"].set_value(v, true)
+		# o aviso do golpe, em cima da cabeça
+		var bl := GUi.Balao.new()
+		bl.z_index = 6
+		bl.visible = false
+		world.add_child(bl)
+		ini[i]["balao"] = bl
 	if n > 1:
 		_seta = Node2D.new()
-		_seta.z_index = 4
 		world.add_child(_seta)
+		world.move_child(_seta, 1)
 		_seta.draw.connect(func():
-			_seta.draw_colored_polygon(PackedVector2Array([Vector2(-22, -26), Vector2(22, -26), Vector2(0, 6)]), Color(0, 0, 0, 0.5))
-			_seta.draw_colored_polygon(PackedVector2Array([Vector2(-18, -28), Vector2(18, -28), Vector2(0, 0)]), Color("ffd84a")))
+			for q in 2:
+				var pts := PackedVector2Array()
+				for w in 41:
+					var a := TAU * w / 40.0
+					pts.append(Vector2(cos(a) * (82.0 - 14.0 * q), sin(a) * (25.0 - 5.0 * q)) * S)
+				_seta.draw_polyline(pts, Color("ffd84a") if q == 0 else Color(1, 0.95, 0.6, 0.6), 8.0 - 4.0 * q, true)
+			for q in 4:
+				var a := t * 1.6 + q * TAU / 4.0
+				var c := Vector2(cos(a) * 100.0, sin(a) * 31.0) * S
+				var u := Vector2(-cos(a), -sin(a) * 0.4).normalized()
+				_seta.draw_colored_polygon(PackedVector2Array([c + u * 22.0, c + u.orthogonal() * 13.0, c - u.orthogonal() * 13.0]), Color("ffd84a")))
 
 
 func _placa(i: int, n: int) -> Dictionary:
 	var meia := n > 1
 	var larg := 434.0 if meia else 876.0
-	var p := Hud.plate(Vector2(12 + i * 442, Lay.top() + 92), larg)
+	var p := Hud.plate(Vector2(12 + i * 442, Lay.top() + 106), larg)
 	p.mouse_filter = Control.MOUSE_FILTER_STOP
 	p.name = "Inimigo%d" % i
 	p.gui_input.connect(func(ev): if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT: _toca_inimigo(i))
@@ -266,18 +306,26 @@ func _monta_ui() -> void:
 	obj_lbl = UiKit.label("", 22, Color("fff0d0"), 6, HORIZONTAL_ALIGNMENT_LEFT, true)
 	l.add_child(obj_lbl)
 	var sp := Control.new()
-	sp.custom_minimum_size = Vector2(12, 0)
+	sp.custom_minimum_size = Vector2(10, 0)
 	l.add_child(sp)
 	prov_ic = Art.rect("pg_provisao", Vector2(56, 56))
 	l.add_child(prov_ic)
 	prov_lbl = UiKit.label("", 22, Color("ffe58a"), 6, HORIZONTAL_ALIGNMENT_LEFT, true)
+	prov_lbl.custom_minimum_size = Vector2(62, 0)
 	l.add_child(prov_lbl)
-	buff_lbl = UiKit.label("", 19, Color("ffd6f0"), 6, HORIZONTAL_ALIGNMENT_RIGHT, true)
-	buff_lbl.position = Vector2(490, y + 30)
-	buff_lbl.size = Vector2(300, 30)
-	root.add_child(buff_lbl)
+	for i in 3:
+		var e := GUi.Espaco.new()
+		e.item = str(moch[i]) if i < moch.size() else ""
+		e.custom_minimum_size = Vector2(74, 74)
+		e.name = "Mochila%d" % i
+		e.tocou.connect(_toca_item.bind(i))
+		l.add_child(e)
+		slots.append(e)
+	pilulas = UiKit.hbox(8, false)
+	pilulas.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(pilulas)
 	var pb := UiKit.button("II", Vector2(84, 62), false, 26)
-	pb.position = Vector2(804, y + 14)
+	pb.position = Vector2(804, y + 18)
 	pb.pressed.connect(toggle_pause)
 	root.add_child(pb)
 	# vida do grupo
@@ -456,7 +504,7 @@ func _aula_inicial() -> void:
 	vis["luta"] = 1
 	vis["m_" + missao] = 1
 	Guilda.salva()
-	await _guia([{"title": "Cada herói tem a sua peça", "art": _linha_pecas([0, 1, 2]), "text": "O DPS causa dano. O Tank ergue escudo. O Suporte cura.\n\nA peça também enche os dois círculos do dono."}])
+	await _guia([{"title": "Cada herói tem a sua peça", "art": _linha_pecas([0, 1, 2]), "text": "O DPS causa dano. O Tank ergue escudo. O Suporte cura.\n\nA peça também enche os poderes 1 e 2 do dono, no cartão dele."}])
 	var kd := _acha("dps")
 	var m: Array = board.arma_linha(kd)
 	if not m.is_empty():
@@ -479,7 +527,15 @@ func _aulas_da_vez() -> void:
 		vis["pecas"] = 1
 		await _guia([
 			{"title": str(d["obj"]), "art": _arte("pg_" + {"ninho": "casulo", "estrada": "caixa", "urso": "mel"}[missao]), "text": str(d["obj_diz"])},
-			{"title": "Provisão", "art": _arte("pg_provisao"), "text": "Vem de quem ficou em casa. Junte %d para usar.\n\n%s" % [Guilda.prov_n(), Guilda.provisao_txt(viagem["casa"])]}])
+			{"title": "Mochila", "art": _arte("pg_provisao"), "text": "A cada %d peças destas, você pode abrir a mochila e usar um item, lá em cima.\n\nCom a mochila vazia, sai um pão seco, que cura %d." % [Guilda.prov_n(), int(PAO)]}])
+	if usos > 0 and gastos.size() < moch.size() and not vis.has("mochila"):
+		vis["mochila"] = 1
+		var sl: Array = range(moch.size()).filter(func(q): return not q in gastos)
+		var foi := [false]
+		slots[sl[0]].tocou.connect(func(): foi[0] = true, CONNECT_ONE_SHOT)
+		await Foco.passo(self, {"txt": "Mochila aberta! %s: %s Toque para usar agora, ou guarde para a hora certa." % [Guilda.MAT[moch[sl[0]]][0], Guilda.ITEM[moch[sl[0]]]["diz"]], "alvo": func() -> Rect2: return slots[sl[0]].get_global_rect(), "feito": func() -> bool: return foi[0]})
+		Guilda.salva()
+		return
 	for i in eq.size():
 		if ended:
 			return
@@ -490,7 +546,7 @@ func _aulas_da_vez() -> void:
 			var feito := [false]
 			eq[i]["btn"].tocou.connect(func(): feito[0] = true, CONNECT_ONE_SHOT)
 			var p: Array = h["p1"] if ch == "poder1" else h["p2"]
-			await Foco.passo(self, {"txt": ("Um círculo cheio! Toque em %s: %s. %s Se guardar até encher dois, o poder é outro." if ch == "poder1" else "Dois círculos! Toque em %s: %s. %s") % [h["nome"], str(p[0]).trim_suffix("!"), p[1]], "alvo": func() -> Rect2: return eq[i]["btn"].get_global_rect(), "feito": func() -> bool: return feito[0]})
+			await Foco.passo(self, {"txt": ("Poder 1 pronto! Toque em %s: %s. %s Se guardar até encher o 2, o poder é outro." if ch == "poder1" else "Poder 2 pronto! Toque em %s: %s. %s") % [h["nome"], str(p[0]).trim_suffix("!"), p[1]], "alvo": func() -> Rect2: return eq[i]["btn"].get_global_rect(), "feito": func() -> bool: return feito[0]})
 			break
 	Guilda.salva()
 
@@ -610,7 +666,8 @@ func _carrega(k: int, v: float) -> void:
 			var h: Dictionary = Guilda.HEROIS[eq[k]["id"]]
 			eq[k]["btn"].pulo = 1.0
 			fx.text(_pc(eq[k]["btn"]) + Vector2(0, -112), str(h["p1"][0] if q < 1.5 else h["p2"][0]).trim_suffix("!") + "!", h["cor"].lightened(0.45), 26, 1.3, Vector2(0, -50), 1.0)
-			fx.ring(_pc(eq[k]["btn"]) - Vector2(70, 0), h["cor"], 110, 10, 0.5)
+			fx.ring(_pc(eq[k]["btn"]) + Vector2(-67 if q < 1.5 else 67, 40), Color("ffe08a"), 120, 12, 0.5)
+			fx.sparkles(_pc(eq[k]["btn"]) + Vector2(-67 if q < 1.5 else 67, 40), Color("ffe08a"), 14, 70, 0.8)
 			Sfx.play("chime", 0.9 + 0.2 * q, -3.0)
 	eq[k]["btn"].meter = eq[k]["meter"]
 
@@ -668,12 +725,12 @@ func _dano(i: int, v: float, de := -1, tipo := "outro") -> void:
 	var p := _pi(i) + Vector2(randf_range(-30, 30), randf_range(-26, 20))
 	var grande := tipo == "poder" or tipo == "dupla"
 	if grande:
-		fx.text(_pi(i) + Vector2(0, -80 * S), str(int(round(v))) + "!", Color("ffd84a"), 72, 1.4, Vector2(0, -60), 1.3, randf_range(-0.08, 0.08), Color(1, 0.6, 0.3, 0.4))
+		fx.text(_pi(i) + Vector2(0, -80 * S), str(int(round(v))) + "!", Color("ff8ada") if hino > 0 else (Color("ffa03a") if forja > 0 else Color("ffd84a")), 88 if hino > 0 or forja > 0 else 72, 1.4, Vector2(0, -60), 1.3, randf_range(-0.08, 0.08), Color(1, 0.6, 0.3, 0.4))
 		para(0.06)
 		treme(0.35, Vector2(1, -0.2))
 		Sfx.play("bighit", 1.0, -2.0)
 	else:
-		_num("d%d" % i, _pi(i) + Vector2(0, -70 * S), v, Color("fff1d6"), 32)
+		_num("d%d" % i, _pi(i) + Vector2(0, -70 * S), v, Color("ff9adf") if hino > 0 else (Color("ffb45a") if forja > 0 else Color("fff1d6")), 44 if hino > 0 or forja > 0 else 32)
 		Sfx.play("hit", randf_range(0.9, 1.15), -8.0, 0.04)
 	fx.sparks(p, Color(1, 0.95, 0.75), 10 if grande else 3, 480, 0.25, Vector2(-1, 0.1), 0.9)
 	_pisca(m["node"], Color(1, 0.96, 0.86), 0.8 if grande else 0.45)
@@ -690,6 +747,7 @@ func _cai(i: int) -> void:
 	_zoom = 0.07
 	m["node"].anticipate(false)
 	m["node"].defeat(true)
+	m["balao"].visible = false
 	m["placa"].modulate = Color(0.55, 0.55, 0.6, 0.8)
 	m["plano"].text = "Fugiu!"
 	fx.dust(ini[i]["pos"], 12, 110, 36, 0.9)
@@ -732,7 +790,9 @@ func _assentou() -> void:
 		var m: Dictionary = ini[i]
 		m["cd"] -= 1
 		if m["cd"] <= 0:
+			_baloes(0.0)
 			await _age(i)
+			_baloes(1.0)
 			m["i"] = (int(m["i"]) + 1) % m["seq"].size()
 			m["cd"] = int(m["seq"][m["i"]][1])
 			m["mira"] = -1
@@ -782,7 +842,6 @@ func _marcos() -> void:
 			return
 	while prov >= Guilda.prov_n() and not ended:
 		prov -= Guilda.prov_n()
-		_atualiza()
 		await _provisao()
 
 
@@ -832,26 +891,114 @@ func _objetivo() -> void:
 			_mostra_planos()
 
 
+## A peça da mochila encheu: abre a mochila; se ela já acabou, sai um pão seco.
 func _provisao() -> void:
-	var quem := []
-	Sfx.play("heal")
 	fx.ring(_pc(prov_ic), Color("ffe58a"), 120, 12, 0.5)
+	if usos + gastos.size() < moch.size():
+		usos += 1
+		Sfx.play("special", 1.2, -4.0)
+		_atualiza()
+		for q in slots.size():
+			if q < moch.size() and not q in gastos:
+				fx.sparkles(_pc(slots[q]), Color("ffe58a"), 12, 46, 0.8)
+		fx.text(Vector2(450, _baixo_placa() + 34), "Mochila aberta: use um item!", Color("ffe58a"), 32, 1.6, Vector2(0, -10), 0.9)
+		return
+	Sfx.play("heal")
+	_atualiza()
 	for i in 3:
 		fx.orb(_pc(prov_ic), _ph(i), Color("ffe58a"), 0.06 * i, 0.4, Callable(), 0, 12.0)
 	await _espera(0.45)
-	if float(prov_d["cura"]) > 0.0:
-		_cura(float(prov_d["cura"]))
-		quem.append("Pão seco" if prov_d["pao"] else "Comida quente")
-	if prov_d["limpa"]:
-		_limpa(["veneno", "ferido"])
-		quem.append("frasco")
-	if float(prov_d["forja"]) > 0.0:
-		forja = 3
-		forja_v = float(prov_d["forja"])
-		quem.append("lâminas afiadas")
-	fx.text(_topo_tab() + Vector2(0, -20), "Provisão: " + ", ".join(quem), Color("ffe58a"), 32, 1.5, Vector2(0, -14), 0.9)
+	_cura(PAO)
+	fx.text(_topo_tab() + Vector2(0, -20), "Pão seco: +%d" % int(PAO), Color("ffe58a"), 30, 1.3, Vector2(0, -14), 0.8)
+	await _espera(0.2)
+
+
+func _baixo_placa() -> float:
+	return ini[0]["placa"].get_rect().end.y if not ini.is_empty() else Lay.top() + 220.0
+
+
+func _toca_item(i: int) -> void:
+	if ended or not pronto or i >= moch.size() or i in gastos:
+		return
+	if usos <= 0:
+		Sfx.play("nope", 1.0, -8.0)
+		fx.text(Vector2(450, _baixo_placa() + 34), "%s: %s" % [Guilda.MAT[moch[i]][0], Guilda.ITEM[moch[i]]["diz"]], Color("ffe9b8"), 26, 2.0, Vector2(0, -6), 0.5)
+		fx.text(Vector2(450, _baixo_placa() + 72), "Junte mais %d para abrir a mochila" % (Guilda.prov_n() - prov), Color("ffd8b0"), 22, 2.0, Vector2(0, -6), 0.4)
+		return
+	if board.busy or board.locked:
+		_fila_item = i
+		return
+	_usa_item(i)
+
+
+func _usa_item(i: int) -> void:
+	var k: String = moch[i]
+	board.locked = true
+	usos -= 1
+	gastos.append(i)
 	_atualiza()
-	await _espera(0.3)
+	Sfx.play("whoosh", 1.3, -4.0)
+	Vibra.ev("skill")
+	# o item voa da mochila até o grupo, cresce e se abre
+	var c: Vector2 = eq[1]["pos"] + Vector2(10, -235) * S
+	c.y = maxf(c.y, Lay.top() + 300)
+	var sp := Sprite2D.new()
+	sp.texture = Art.tex(str(Guilda.MAT[k][1]))
+	sp.z_index = 8
+	sp.position = _pc(slots[i])
+	sp.scale = Vector2.ONE * 0.28
+	world.add_child(sp)
+	var tw := sp.create_tween().set_parallel()
+	tw.tween_property(sp, "position", c, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tw.tween_property(sp, "scale", Vector2.ONE * 0.78, 0.34).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.chain().tween_interval(0.16)
+	tw.chain().tween_property(sp, "scale", Vector2.ONE * 1.05, 0.14)
+	tw.parallel().tween_property(sp, "modulate:a", 0.0, 0.14)
+	tw.chain().tween_callback(sp.queue_free)
+	await _espera(0.52)
+	var cor: Color = {"sopa": Color("ffb45a"), "antidoto": Color("9bea5a"), "amolar": Color("ffb03a"), "oleo": Color("ffd25a"), "broquel": Color("9cc8ff")}[k]
+	fx.glow_flash(c, cor, 210, 0.3)
+	fx.ring(c, cor, 210, 16, 0.45)
+	fx.sparkles(c, cor.lightened(0.4), 26, 130, 1.0)
+	fx.text(c + Vector2(0, -40), str(Guilda.MAT[k][0]) + "!", cor.lightened(0.45), 44, 1.3, Vector2(0, -40), 1.1)
+	match k:
+		"sopa":
+			Sfx.play("heal")
+			for q in 3:
+				fx.orb(c, _ph(q), cor, 0.05 * q, 0.3, Callable(), 0, 14.0)
+			_cura(34.0)
+		"antidoto":
+			Sfx.play("heal", 1.2)
+			_limpa(["veneno", "ferido"])
+			_cura(12.0)
+		"amolar":
+			Sfx.play("upgrade")
+			forja = 5      # a jogada que fecha agora não conta
+			forja_v = 0.25
+			for q in 3:
+				fx.sparks(_ph(q) + Vector2(40, 0) * S, Color("ffc23a"), 18, 560, 0.5, Vector2(1, -0.6), 0.8)
+			fx.text(_topo_tab() + Vector2(0, -20), "+25% de dano!", Color("ffb45a"), 46, 1.5, Vector2(0, -14), 1.1)
+		"oleo":
+			Sfx.play("whoosh", 0.8)
+			for x in 5:
+				fx.jato(c, board.position + Vector2(90 + 170 * x, 300), Color("f2a51e"), 0.04 * x, 0.32, 26.0)
+			await _espera(0.34)
+			_solta_teias(99, -1)
+			_solta_pedras()
+			for q in _vivos():
+				ini[q]["cd"] += 1
+				fx.text(_pi(q) + Vector2(0, -60 * S), "Escorregou! +1", Color("ffe0a0"), 30, 1.3)
+			_mostra_planos()
+		"broquel":
+			_redoma(1, 210.0)
+			_escuda(45.0)
+	_atualiza()
+	await _espera(0.35)
+	if ended:
+		return
+	if board.find_moves().is_empty():
+		await board.garante_jogada()
+	board.locked = false
 
 
 func _limpa(quais: Array) -> void:
@@ -881,7 +1028,15 @@ func _mostra_planos() -> void:
 		var g: Dictionary = Guilda.PERIGO[p[0]]
 		m["ic"].texture = Art.tex(str(g["art"]))
 		var cd := int(m["cd"])
-		m["plano"].text = ("%s na próxima!" % g["nome"] if cd <= 1 else "%s em %d jogadas" % [g["nome"], cd]) + ("  ·  Couro grosso" if m["couro"] else "")
+		var dn := int(round(float(p[2]) * float(m["dif"])))
+		m["plano"].text = ("%s na próxima!" % g["nome"] if cd <= 1 else ("%s em %d jogadas" if ini.size() == 1 else "%s em %d") % [g["nome"], cd]) + ("  ·  Couro grosso" if m["couro"] else "")
+		var bl = m["balao"]
+		bl.visible = true
+		bl.poe(str(g["art"]), cd, dn, m["couro"])
+		var alt: float = {"aranha": 118.0, "urso_caverna": 190.0}.get(m["look"], 172.0)
+		bl.position = m["pos"] + Vector2(-10 if ini.size() == 1 else 4, -alt * float(m["g"]))
+		bl.position.y = maxf(bl.position.y, m["placa"].get_rect().end.y + 122.0)
+		bl.position.x = minf(bl.position.x, 826.0)
 		m["plano"].add_theme_color_override("font_color", Color("ff8a6a") if cd <= 1 else Color("ffcfa8"))
 		m["node"].anticipate(cd <= 1 and p[0] in ["bote", "golpe", "mira", "furto"])
 		if p[0] == "mira":
@@ -894,7 +1049,7 @@ func _mostra_planos() -> void:
 		var a := _alvo()
 		_seta.visible = a >= 0 and _vivos().size() > 1
 		if a >= 0:
-			_seta.position = ini[a]["pos"] + Vector2(-4, -205) * float(ini[a]["g"])
+			_seta.position = ini[a]["pos"] + Vector2(0, -4)
 	for i in ini.size():
 		if ini.size() > 1 and not ini[i]["dead"]:
 			ini[i]["placa"].modulate = Color.WHITE if i == _alvo() else Color(0.78, 0.78, 0.82)
@@ -1077,8 +1232,9 @@ func _poder(k: int) -> void:
 	h["btn"].meter = h["meter"]
 	var id: String = h["id"]
 	var info: Dictionary = Guilda.HEROIS[id]
-	var f: float = h["f"] * (1.3 if Guilda.talento(id, "Golpe Treinado") else 1.0)
+	var f: float = h["f"] * (1.3 if Guilda.talento(id, "Golpe Treinado") else 1.0) * (1.1 if forte and Guilda.sabe(id, "poder") else 1.0)
 	var cor: Color = info["cor"]
+	_baloes(0.0)
 	Vibra.ev("skill")
 	Sfx.play("charge", 1.1 if forte else 1.4, -4.0)
 	fx.converge(_ph(k), cor.lightened(0.4), 22 if forte else 14, 190, 0.32, 8.0)
@@ -1101,9 +1257,9 @@ func _poder(k: int) -> void:
 			await _espera(0.35)
 			_solta_teias(99, k)
 		"pim1":
-			await _bomba(k, 34.0 * f, false)
+			await _estopim(k, 34.0 * f)
 		"pim2":
-			await _bomba(k, 92.0 * f, true)
+			await _kabum(k, 92.0 * f)
 			_solta_teias(99, k)
 			_solta_pedras()
 		"toras1":
@@ -1145,7 +1301,7 @@ func _poder(k: int) -> void:
 			h["feito"] += 25.0
 			await _espera(0.6)
 		"teo1":
-			_canta(k, 8)
+			await _cancao(k)
 			_cura(13.0 * f, k)
 			_limpa(["travado", "ferido"])
 			for j in 3:
@@ -1154,7 +1310,7 @@ func _poder(k: int) -> void:
 			h["feito"] += 16.0
 			await _espera(0.45)
 		"teo2":
-			_canta(k, 24)
+			await _hino(k)
 			hino = 3
 			_limpa(["travado"])
 			for j in 3:
@@ -1163,6 +1319,7 @@ func _poder(k: int) -> void:
 			h["feito"] += 45.0
 			await _espera(0.6)
 	h["node"].celebrate(false)
+	_baloes(1.0)
 	if forte:
 		create_tween().tween_property(escurece, "color:a", 0.0, 0.3)
 	_atualiza()
@@ -1173,6 +1330,12 @@ func _poder(k: int) -> void:
 		await board.garante_jogada()
 	board.locked = false
 	await _aulas_da_vez()
+
+
+## Os avisos somem enquanto um poder acontece, para não cobrir o efeito.
+func _baloes(a: float) -> void:
+	for m in ini:
+		m["balao"].create_tween().tween_property(m["balao"], "modulate:a", a, 0.15)
 
 
 func _avanca(k: int, hit: Callable) -> void:
@@ -1215,21 +1378,161 @@ func _pancada(i: int, v: float, k: int) -> void:
 	_dano(i, v, k, "poder")
 
 
-func _bomba(k: int, v: float, forte: bool) -> void:
-	eq[k]["node"].celebrate(true)
+## Explosão com fogo, fumaça e clarão. m = tamanho.
+func _explode(p: Vector2, m: float, cor := Color("ff8a2e")) -> void:
+	fx.glow_flash(p, Color(1, 0.8, 0.45), 190.0 * m, 0.30)
+	fx.onda(p, 230.0 * m * S, 0.42)
+	fx.ring(p, cor.lightened(0.35), 190.0 * m, 20, 0.45)
+	fx.dust(p, 10 * m, 120 * m, 44 * m, 1.1, Color(0.30, 0.26, 0.30, 0.65))
+	for i in int(12 * m):
+		var a := randf() * TAU
+		var v := Vector2.from_angle(a) * randf_range(120, 420) * m
+		fx.solta("chama%d" % (1 + i % 4), p + v * 0.06, v + Vector2(0, -80), randf_range(0.45, 0.85), randf_range(34, 58) * m, [Color("ffcf4a"), Color("ff7a22"), Color("ff4a2a")][i % 3], {"arr": 4.0, "grav": -260.0, "t1": 0.2, "some": 0.55})
+	fx.burst(p, cor, 18 * m, 520, 13)
+	fx.shards(p, Color("ffe08a"), 10 * m, 620, 11, 0.7)
+
+
+## Pim 1: bomba de pavio aceso, que quica no meio dos inimigos antes de estourar.
+func _estopim(k: int, v: float) -> void:
+	eq[k]["node"].play_attack()
+	Sfx.play("whoosh", 1.1)
 	var vs := _vivos()
-	for j in vs.size():
-		var i: int = vs[j]
-		fx.orb(_ph(k), _pi(i), Color("ffb04a"), 0.10 * j, 0.42, func():
-			var p := _pi(i)
-			Sfx.play("bomb", 1.0 if forte else 1.3)
-			fx.burst(p, Color("ff9a3a"), 26 if forte else 14, 460, 14)
-			fx.glow_flash(p, Color(1, 0.75, 0.35), 230 if forte else 130, 0.28)
-			fx.onda(p, (330.0 if forte else 200.0) * S, 0.4)
-			fx.dust(p, 9, 110, 38, 0.9, Color(0.35, 0.3, 0.32, 0.6))
-			clarao(Color(1, 0.85, 0.6), 0.35 if forte else 0.15)
-			_dano(i, v, k, "poder"), 0, 18.0, 260.0)
-	await _espera(0.62 + 0.10 * vs.size())
+	var m := Vector2.ZERO
+	for i in vs:
+		m += Vector2(ini[i]["pos"].x - 50.0 * S, chao - 26.0)
+	m /= maxi(1, vs.size())
+	var b := GUi.Projetil.new()
+	b.z_index = 7
+	b.scale = Vector2.ONE * S * 0.95
+	world.add_child(b)
+	var de := _ph(k) + Vector2(20, -40) * S
+	var chegou := de.lerp(m, 0.72)
+	chegou.y = m.y
+	var voa := func(u: float, a: Vector2, c: Vector2, alt: float):
+		b.position = a.lerp(c, u) + Vector2(0, -alt * 4.0 * u * (1.0 - u))
+		b.rotation = u * 7.0
+		if randf() < 0.7:
+			fx.sparks(b.position + Vector2(18, -40).rotated(b.rotation) * S, Color("ffd84a"), 2, 260, 0.3)
+	var t1 := create_tween()
+	t1.tween_method(voa.bind(de, chegou, 190.0 * S), 0.0, 1.0, 0.36)
+	await t1.finished
+	Sfx.play("land", 1.3, -6.0)
+	fx.dust(chegou + Vector2(0, 26), 4, 40, 20, 0.5)
+	var t2 := create_tween()
+	t2.tween_method(voa.bind(chegou, m, 70.0 * S), 0.0, 1.0, 0.22)
+	await t2.finished
+	b.rotation = 0.0
+	Sfx.play("charge", 1.7, -6.0)
+	var t3 := create_tween()
+	t3.tween_method(func(u: float):
+		b.pavio = 1.0 - u
+		b.scale = Vector2.ONE * S * (0.95 + 0.45 * u + 0.08 * sin(u * 50.0))
+		b.modulate = Color.WHITE.lerp(Color(2.0, 0.9, 0.7), 0.5 + 0.5 * sin(u * 45.0)), 0.0, 1.0, 0.36)
+	await t3.finished
+	b.queue_free()
+	Sfx.play("bomb", 1.1)
+	_explode(m + Vector2(0, -40) * S, 1.35)
+	clarao(Color(1, 0.85, 0.6), 0.28)
+	treme(0.5, Vector2(1, -0.4))
+	para(0.07)
+	fx.text(m + Vector2(0, -190) * S, "BUM!", Color("ffcf4a"), 70, 1.1, Vector2(0, -50), 1.4, -0.08, Color(1, 0.4, 0.1, 0.5))
+	for i in _vivos():
+		_dano(i, v, k, "poder")
+	await _espera(0.35)
+
+
+## Pim 2: seis foguetes sobem, caem um a um sobre os inimigos, e o último, gigante, leva quase todo o dano.
+func _kabum(k: int, v: float) -> void:
+	eq[k]["node"].celebrate(true)
+	var cores := [Color("ff4a5a"), Color("ffd23a"), Color("5ad86a"), Color("4ab0ff"), Color("ff7ad0"), Color("ff8a2e")]
+	var boca := _ph(k) + Vector2(10, -30) * S
+	for i in 6:
+		var b := GUi.Projetil.new()
+		b.foguete = true
+		b.cor = cores[i]
+		b.z_index = 7
+		b.scale = Vector2.ONE * S * 0.9
+		b.position = boca
+		world.add_child(b)
+		var alto := Vector2(boca.x + 40.0 + 78.0 * i, -90.0)
+		b.rotation = (alto - boca).angle()
+		var tw := b.create_tween()
+		b.visible = false
+		tw.tween_interval(0.075 * i)
+		tw.tween_callback(func():
+			b.visible = true
+			Sfx.play("whoosh", 1.2 + 0.07 * i, -5.0)
+			fx.dust(boca, 3, 30, 24, 0.6))
+		tw.tween_property(b, "position", alto, 0.34).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+		tw.tween_callback(func():
+			var vs := _vivos()
+			var ate: Vector2 = _pi(vs[i % vs.size()]) + Vector2(randf_range(-60, 60), randf_range(-70, 40)) * S if not vs.is_empty() else Vector2(700, chao - 80)
+			b.set_meta("ate", ate)
+			b.position = Vector2(ate.x - 150.0 + 40.0 * (i % 3), -90.0)
+			b.rotation = (ate - b.position).angle()
+			var t2 := b.create_tween()
+			t2.tween_interval(0.10 + 0.05 * i)
+			t2.tween_property(b, "position", ate, 0.24).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
+			t2.tween_callback(func():
+				Sfx.play("bomb", 1.35 + 0.06 * i, -4.0)
+				fx.glow_flash(ate, cores[i], 150, 0.25)
+				fx.burst(ate, cores[i], 22, 560, 12)
+				fx.sparkles(ate, cores[i].lightened(0.4), 14, 110, 0.9)
+				fx.ring(ate, cores[i].lightened(0.3), 150, 12, 0.4)
+				treme(0.16, Vector2(1, 0))
+				if not vs.is_empty():
+					_dano(vs[i % vs.size()], v * 0.08 * (vs.size() if vs.size() > 1 else 1), k, "outro")
+				b.queue_free()))
+	var rastro := 0.0
+	while rastro < 1.02:
+		await get_tree().process_frame
+		rastro += get_process_delta_time()
+		for b in world.get_children():
+			if b is GUi.Projetil and b.visible and randf() < 0.55:
+				fx.solta("chama%d" % randi_range(1, 4), b.position, Vector2(randf_range(-30, 30), 40), 0.35, 20.0 * S, Color("ffb03a"), {"t1": 0.2, "some": 0.6})
+	# o grande: vem do alto, aponta e explode
+	var g := GUi.Projetil.new()
+	g.foguete = true
+	g.cor = Color("ff3a4a")
+	g.z_index = 7
+	g.scale = Vector2.ONE * S * 2.7
+	var m := Vector2.ZERO
+	var vv := _vivos()
+	if vv.is_empty():
+		return
+	for i in vv:
+		m += _pi(i)
+	m /= vv.size()
+	g.position = Vector2(m.x - 260, -160)
+	g.rotation = (m - g.position).angle()
+	world.add_child(g)
+	Sfx.play("whoosh", 0.6, 2.0)
+	for i in vv:
+		fx.aim_line(g.position, _pi(i), Color("ff6a4a"), 0.25)
+	var tg := g.create_tween()
+	tg.tween_property(g, "position", m, 0.36).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_CUBIC)
+	await tg.finished
+	g.queue_free()
+	para(0.12)
+	Sfx.play("bomb", 0.7, 3.0)
+	Sfx.play("bomb", 1.0)
+	clarao(Color(1, 0.95, 0.8), 0.7)
+	treme(0.95, Vector2(1, -0.5))
+	_zoom = 0.09
+	_foco = m
+	_explode(m, 2.2)
+	for q in 6:
+		var a := TAU * q / 6.0
+		get_tree().create_timer(0.05 + 0.05 * q).timeout.connect(func():
+			fx.burst(m + Vector2.from_angle(a) * 130.0 * S, cores[q], 18, 480, 12)
+			fx.ring(m + Vector2.from_angle(a) * 130.0 * S, cores[q].lightened(0.3), 120, 10, 0.4))
+	fx.text(Vector2(minf(640.0, m.x), m.y - 150.0 * S), "KABUM!", Color("ffe04a"), 104, 1.4, Vector2(0, -30), 1.7, -0.10, Color(1, 0.3, 0.05, 0.6))
+	for i in vv:
+		_dano(i, v * 0.52, k, "poder")
+	# o tabuleiro todo sente o estouro
+	for x in 8:
+		get_tree().create_timer(0.03 * x).timeout.connect(func(): fx.glow_flash(board.position + Vector2(54 + 107 * x, 60 + 60 * (x % 4)), Color(1, 0.75, 0.35), 90, 0.3))
+	await _espera(0.55)
 
 
 func _redoma(k: int, raio: float) -> void:
@@ -1250,14 +1553,58 @@ func _floresce(k: int, n: int) -> void:
 		fx.sparkles(_ph(i), Color("c8ffd0"), n / 3.0, 70, 1.0)
 
 
-func _canta(k: int, n: int) -> void:
+## Téo 1: uma frase musical que passa de herói em herói.
+func _cancao(k: int) -> void:
 	eq[k]["node"].celebrate(true)
-	Sfx.play("chime", 0.8)
-	Sfx.play("chime", 1.0, -4.0)
-	for i in 3:
-		fx.text(_ph(i) + Vector2(randf_range(-20, 20), -60 * S), "♪" if i % 2 == 0 else "♫", Color("ffb8e0"), 46, 1.3, Vector2(randf_range(-20, 20), -90), 1.0)
-		fx.ring(_ph(i), Color("ff9ad4"), 110, 10, 0.5)
-		fx.sparkles(_ph(i), Color("ffd0ec"), n / 2.0, 80, 1.0)
+	Sfx.play("chime", 0.9)
+	var ordem := [k] + range(3).filter(func(j): return j != k)
+	for q in ordem.size():
+		var i: int = ordem[q]
+		if q > 0:
+			for w in 4:
+				fx.orb(_ph(ordem[q - 1]), _ph(i), Color("ffa8dc"), 0.03 * w, 0.24, Callable(), 0, 14.0, 90.0)
+			await _espera(0.2)
+		Sfx.play("chime", 1.0 + 0.2 * q, -3.0)
+		fx.ring(_ph(i), Color("ff8ad0"), 150, 14, 0.5)
+		fx.ring(_ph(i), Color("fff0fa"), 100, 8, 0.4)
+		fx.glow_flash(_ph(i), Color(1, 0.5, 0.8), 120, 0.3)
+		fx.sparkles(_ph(i), Color("ffd0ec"), 14, 80, 1.0)
+		for w in 3:
+			fx.text(_ph(i) + Vector2(-46 + 46 * w, -40) * S, "♪" if (w + q) % 2 == 0 else "♫", Color("ffb8e4"), 58, 1.3, Vector2(-30 + 30 * w, -110), 1.2, -0.2 + 0.2 * w, Color(1, 0.3, 0.7, 0.4))
+
+
+## Téo 2: a pauta atravessa a tela, todos se acendem e o reforço fica visível enquanto durar.
+func _hino(k: int) -> void:
+	eq[k]["node"].celebrate(true)
+	for h in eq:
+		h["node"].celebrate(true)
+	var p := GUi.Pauta.new()
+	p.position = Vector2(0, eq[1]["pos"].y - 128.0 * S)
+	p.z_index = 7
+	p.alt = clampf(S, 0.9, 1.25)
+	world.add_child(p)
+	var tw := p.create_tween()
+	tw.tween_method(func(u: float):
+		p.u = u
+		p.queue_redraw(), 0.0, 1.0, 1.7)
+	tw.tween_callback(p.queue_free)
+	clarao(Color(1, 0.55, 0.85), 0.3)
+	for q in 5:
+		Sfx.play("chime", [0.75, 0.95, 1.12, 1.27, 1.5][q], -2.0)
+		if q < 3:
+			fx.glow_flash(_ph(q), Color(1, 0.5, 0.8), 190, 0.4)
+			fx.ring(_ph(q), Color("ff8ad0"), 190, 18, 0.55)
+			fx.sparkles(_ph(q), Color("ffd0ec"), 20, 100, 1.1)
+		# a onda também passa pelo tabuleiro
+		fx.glow_flash(board.position + Vector2(100 + 165 * q, 380), Color(1, 0.45, 0.75, 0.7), 230, 0.4)
+		fx.text(board.position + Vector2(100 + 165 * q, 300 - 60 * (q % 2)), "♫" if q % 2 == 0 else "♪", Color("ffc8ea"), 80, 1.0, Vector2(0, -120), 1.3)
+		await _espera(0.11)
+	Sfx.play("fanfare", 1.15, -3.0)
+	fx.text(Vector2(450, board.position.y + 250), "+40% DE DANO!", Color("ff9ade"), 82, 1.7, Vector2(0, -14), 1.5, -0.03, Color(1, 0.2, 0.6, 0.55))
+	treme(0.3)
+	await _espera(0.35)
+	for h in eq:
+		h["node"].celebrate(false)
 
 
 func _solta_teias(n: int, k: int) -> void:
@@ -1269,7 +1616,8 @@ func _solta_teias(n: int, k: int) -> void:
 		p.set_ice(0)
 		board._cipo_fx(p)
 		q += 1
-	eq[k]["feito"] += 4.0 * q
+	if k >= 0:
+		eq[k]["feito"] += 4.0 * q
 
 
 func _solta_pedras() -> void:
@@ -1333,7 +1681,7 @@ func _toca_inimigo(i: int) -> void:
 func _unhandled_input(ev: InputEvent) -> void:
 	if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT and ini.size() > 1 and not ended:
 		var p: Vector2 = ev.position
-		if p.y < board.position.y and p.y > Lay.top() + 200:
+		if p.y < board.position.y and p.y > Lay.top() + 214:
 			for i in _vivos():
 				if absf(p.x - ini[i]["pos"].x) < 62.0 * S and i != _alvo():
 					_toca_inimigo(i)
@@ -1345,14 +1693,12 @@ func _atualiza() -> void:
 	esc_lbl.text = str(int(round(escudo)))
 	obj_lbl.text = ("%d/%d " % [obj, int(d["obj_n"])] if obj_ok < 3 else "") + "●".repeat(obj_ok) + "○".repeat(3 - obj_ok)
 	prov_lbl.text = "%d/%d" % [prov, Guilda.prov_n()]
-	var b := []
-	if hino > 0:
-		b.append("Hino %d" % hino)
-	if forja > 0:
-		b.append("Afiado %d" % forja)
-	if calmo > 0:
-		b.append("Jardim %d" % calmo)
-	buff_lbl.text = "  ".join(b)
+	if usos > 0:
+		prov_lbl.text = "Use!"
+	for i in slots.size():
+		slots[i].usado = i in gastos
+		slots[i].pode = usos > 0
+	_reforcos()
 	for h in eq:
 		var bt = h["btn"]
 		bt.meter = h["meter"]
@@ -1362,10 +1708,38 @@ func _atualiza() -> void:
 		bt.provoca = provoca if h["k"] == _tank() else 0
 
 
+## Reforços ativos, em pílulas grandes com as jogadas que faltam.
+func _reforcos() -> void:
+	var l := []
+	if hino > 0:
+		l.append(["", "+40% de dano", hino, 3, Color("ff62b8")])
+	if forja > 0:
+		l.append(["it_g_amolar", "+%d%% de dano" % int(round(forja_v * 100)), forja, 4, Color("ff9a2e")])
+	if calmo > 0:
+		l.append(["pg_mirela", "Protegidos", calmo, 3, Color("4fcf5a")])
+	if provoca > 0:
+		l.append(["eq_torre", "Provocando", provoca, 2, Color("3f8cff")])
+	if str(l) == _pil:
+		return
+	_pil = str(l)
+	for c in pilulas.get_children():
+		pilulas.remove_child(c)
+		c.queue_free()
+	for x in l:
+		var p := GUi.Pilula.new()
+		p.art = x[0]
+		p.txt = x[1]
+		p.n = x[2]
+		p.mx = x[3]
+		p.cor = x[4]
+		pilulas.add_child(p)
+	pilulas.position = Vector2(14, _baixo_placa() + 8)
+
+
 func _process(delta: float) -> void:
 	t += delta
 	if _seta and _seta.visible:
-		_seta.position.y += sin(t * 5.0) * 0.5
+		_seta.queue_redraw()
 	if ended or not pronto or board.busy or board.locked:
 		return
 	if _fila >= 0:
@@ -1373,6 +1747,12 @@ func _process(delta: float) -> void:
 		_fila = -1
 		if eq[k]["btn"].pronto():
 			_poder(k)
+			return
+	if _fila_item >= 0:
+		var i := _fila_item
+		_fila_item = -1
+		if usos > 0 and not i in gastos:
+			_usa_item(i)
 			return
 	if GameData.autotest:
 		_robo_t += delta
@@ -1384,6 +1764,14 @@ func _process(delta: float) -> void:
 ## Robô de teste: joga como alguém atento, sem ser perfeito.
 func _robo() -> void:
 	var sem: bool = GameData.args.has("sempoder")
+	if usos > 0:
+		for i in moch.size():
+			if i in gastos:
+				continue
+			var bom: bool = {"sopa": hp < hp_max - 34.0, "antidoto": eq.any(func(h): return h["veneno"] > 0 or h["ferido"] > 0), "amolar": forja <= 0, "oleo": board.presas() > 4, "broquel": escudo < 20.0}[moch[i]]
+			if bom:
+				_usa_item(i)
+				return
 	var perto := _vivos().any(func(i): return int(ini[i]["cd"]) <= 1 and str(_plano(i)[0]) in ["bote", "mira", "rugido"])
 	for k in eq.size():
 		var h: Dictionary = eq[k]
@@ -1429,7 +1817,7 @@ func toggle_pause() -> void:
 		var l := UiKit.hbox(12, false)
 		v.add_child(l)
 		l.add_child(Art.rect("pg_" + str(eq[i]["id"]), Vector2(74, 74)))
-		l.add_child(UiKit.wrap(UiKit.ink("%s: %s\n%s: %s" % [h["p1"][0], h["p1"][1], h["p2"][0], h["p2"][1]], 17, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT), 570.0))
+		l.add_child(UiKit.wrap(UiKit.ink("1  %s: %s\n2  %s: %s" % [h["p1"][0], h["p1"][1], h["p2"][0], h["p2"][1]], 17, UiKit.INK, HORIZONTAL_ALIGNMENT_LEFT), 570.0))
 	var b := UiKit.button("Continuar", Vector2(420, 74), true, 28)
 	b.pressed.connect(toggle_pause)
 	var s := UiKit.button("Recuar para a sede", Vector2(420, 66), false, 22)
@@ -1476,7 +1864,7 @@ func _venceu() -> void:
 	ended = true
 	board.locked = true
 	if GameData.autotest:
-		print("GUILDA %s vitoria jogadas=%d hp=%d%% obj=%d prov=%s feito=%s nivel=%s" % [missao, jogadas, int(100 * hp / hp_max), obj_ok, str(prov_d.get("pao")), str(eq.map(func(h): return [h["id"], int(h["feito"])])), str(eq.map(func(h): return Guilda.nivel(h["id"])))])
+		print("GUILDA %s vitoria jogadas=%d hp=%d%% obj=%d prov=%s feito=%s nivel=%s" % [missao, jogadas, int(100 * hp / hp_max), obj_ok, str(gastos.size()), str(eq.map(func(h): return [h["id"], int(h["feito"])])), str(eq.map(func(h): return Guilda.nivel(h["id"])))])
 		get_tree().quit()
 		return
 	await _espera(0.6)
@@ -1490,7 +1878,7 @@ func _venceu() -> void:
 	var est := _estrelas()
 	var ids := eq.map(func(h): return h["id"])
 	var quem: String = eq[destaque()]["id"]
-	var res := Guilda.vence(missao, est)
+	var res := Guilda.vence(missao, est, gastos.map(func(i): return moch[i]))
 	main.goto_guilda({"fim": {"missao": missao, "equipe": ids, "destaque": quem, "est": est, "res": res, "sem_poder": not usou_poder, "obj": obj_ok}})
 
 

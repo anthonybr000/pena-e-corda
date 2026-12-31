@@ -248,7 +248,10 @@ func _robo_guilda() -> void:
 		Guilda.entra(x)
 		Guilda.h(x)["xp"] = Guilda.xp_ate(int(GameData.args.get("nv", "1")))
 	Guilda.e()["selo"] = 999
-	Guilda.parte(str(GameData.args.guilda), eq)
+	var moch := Array(str(GameData.args.get("moch", "")).split(",", false))
+	for k in moch:
+		Guilda.ganha(k, 1)
+	Guilda.parte(str(GameData.args.guilda), eq, moch)
 	goto_guilda_luta(str(GameData.args.guilda))
 
 
