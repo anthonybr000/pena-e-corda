@@ -51,6 +51,9 @@ var _busy := false
 var _pronto := {}               # id do bloco -> {ad, t}: anúncio carregado e quando
 var _carregando := {}           # id do bloco -> true
 var ultimo_erro := ""           # mostrado no painel do desenvolvedor
+var consent_txt := "aguardando o Google"   # idem
+var _retentativas := 0
+const MAX_RETENTATIVAS := 5
 var _earned := false
 var _keep := []                 # referências vivas dos carregadores do plugin
 
@@ -92,28 +95,51 @@ func _consent() -> void:
 	var ump = _cls("ump/api/UserMessagingPlatform")
 	var par = _cls("ump/core/ConsentRequestParameters")
 	if ump == null or par == null:
+		consent_txt = "a biblioteca de consentimento não foi encontrada"
 		return
+	consent_txt = "aguardando o Google"
 	var info = ump.consent_information
 	var rp = par.new()
 	rp.tag_for_under_age_of_consent = not adult()
-	info.update(rp, func(): _consent_form(ump, info), func(_e): _start(info))
+	info.update(rp, func(): _consent_form(ump, info), func(e): _start(info, e))
 
 
 func _consent_form(ump, info) -> void:
 	privacy_form = int(info.get_privacy_options_requirement_status()) == 2   # 2 = exigido
 	if info.get_is_consent_form_available() and int(info.get_consent_status()) == 2:   # 2 = exigido
-		ump.load_consent_form(func(f): f.show(func(_e): _start(info)), func(_e): _start(info))
+		ump.load_consent_form(func(f): f.show(func(e): _start(info, e)), func(e): _start(info, e))
 	else:
 		_start(info)
 
 
-func _start(info) -> void:
-	consent_ok = int(info.get_consent_status()) in [1, 3]   # não exigido ou já respondido
+func _start(info, erro = null) -> void:
+	var st := int(info.get_consent_status())
+	consent_ok = st in [1, 3]   # não exigido ou já respondido
+	consent_txt = "ok" if consent_ok else "sem resposta (situação %d)" % st
+	if erro != null:
+		consent_txt += " · erro %s: %s" % [str(erro.error_code), str(erro.message)]
+	# Sem mensagem publicada no AdMob (ou sem internet), o Google devolve erro e a situação fica desconhecida (0).
+	# Os blocos de demonstração não dependem disso; com anúncio real, continua bloqueado.
+	if demo and st == 0:
+		consent_ok = true
+		consent_txt += " · liberado só para os anúncios de teste"
 	if not consent_ok:
+		_tenta_depois()
 		return
+	_retentativas = 0
 	apply_age()
 	_cls("api/MobileAds").initialize()
 	_carrega_tudo()
+
+
+## Quem abre o jogo sem internet não fica sem anúncio até fechar e abrir de novo.
+func _tenta_depois() -> void:
+	if _retentativas >= MAX_RETENTATIVAS:
+		return
+	_retentativas += 1
+	await get_tree().create_timer(60.0, true, false, true).timeout
+	if not consent_ok and not _busy:
+		_consent()
 
 
 func apply_age() -> void:
@@ -334,19 +360,45 @@ func interstitial() -> void:
 # ---------------- painel do desenvolvedor ----------------
 
 func estado() -> String:
-	var t := "Modo: %s · IDs: %s · consentimento: %s" % [mode, "teste do Google" if demo else "REAIS", "ok" if consent_ok else "não"]
+	var t := "Modo: %s · IDs: %s\nConsentimento: %s" % [mode, "teste do Google" if demo else "REAIS", consent_txt]
 	if mode == "admob":
-		t += "\nBlocos carregados: %d" % _pronto.size()
+		t += "\nPremiado: %s · Entre fases: %s" % [_sit("vida"), _sit("interstitial")]
 	if ultimo_erro != "":
 		t += "\nÚltimo erro: " + ultimo_erro
 	return t
 
 
-## Mostra o intersticial já, sem esperar 3 fases e 3 minutos.
-func forca_interstitial() -> void:
+func _sit(lugar: String) -> String:
+	return "pronto" if _tem(lugar) != null else ("carregando" if _carregando.has(UNIT[lugar]) else "não carregado")
+
+
+## Refaz o consentimento e pede de novo o que falta.
+func recomeca() -> void:
+	if mode != "admob" or _busy:
+		return
+	ultimo_erro = ""
+	_retentativas = 0
+	_consent()
+
+
+## Mostra o intersticial já, sem esperar 3 fases e 3 minutos. Devolve se ele apareceu.
+func forca_interstitial() -> bool:
+	if _busy or not ready():
+		return false
+	if mode == "admob":
+		_carrega("interstitial")
+		var t0 := Time.get_ticks_msec()
+		while _carregando.has(UNIT["interstitial"]) and Time.get_ticks_msec() - t0 < int(LOAD_TIMEOUT * 1000):
+			await get_tree().create_timer(0.2, true, false, true).timeout
+		if _tem("interstitial") == null:
+			return false
+	var fase: int = GameData.unlocked
+	GameData.unlocked = maxi(fase, INTER_FROM_STAGE)
 	_battles = INTER_EVERY
 	_last_ad = -100000 - INTER_GAP * 1000
 	await interstitial()
+	GameData.unlocked = fase
+	return true
 
 
 # ---------------- tela de teste ----------------

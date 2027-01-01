@@ -35,12 +35,12 @@ func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	UiKit.dim(self, 0.72)
 	alvo = clampi(GameData.unlocked, 1, GameData.stages.size())
-	var win := UiKit.window("Modo desenvolvedor", 860, "danger", 30)
+	var win := UiKit.window("Modo desenvolvedor", 820, "danger", 30)
 	UiKit.center_in(self, win)
 	var v := UiKit.body(win)
 	v.add_theme_constant_override("separation", 10)
 	rolagem = ScrollContainer.new()
-	rolagem.custom_minimum_size = Vector2(820, minf(Lay.h() * 0.74, 1180.0))
+	rolagem.custom_minimum_size = Vector2(768, minf(Lay.h() * 0.74, 1180.0))
 	rolagem.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	v.add_child(rolagem)
 	corpo = VBoxContainer.new()
@@ -127,6 +127,8 @@ func _monta() -> void:
 		var b := _botao(LOBO[i], Vector2(120, 58), func(): GameData.pet = i; _salva(), 17)
 		if GameData.pet == i:
 			b.theme_type_variation = "Primary"
+		if i == 3:
+			hl = _linha()   # em duas linhas: numa só, a janela passava da largura da tela
 		hl.add_child(b)
 	var hf := _linha()
 	hf.add_child(_botao("Forjar todos os arcos e capas", Vector2(420, 60), _forja_tudo))
@@ -155,11 +157,11 @@ func _monta() -> void:
 	_texto(Ads.estado(), 18)
 	var ha := _linha()
 	for x in [["Vida", "vida"], ["Dobrar", "dobrar"], ["+5 jogadas", "jogadas"], ["Voltar à luta", "reviver"]]:
-		ha.add_child(_botao(x[0], Vector2(190, 60), func(): _premiado(x[1])))
+		ha.add_child(_botao(x[0], Vector2(176, 60), func(): _premiado(x[1])))
 	var hi := _linha()
-	hi.add_child(_botao("Entre fases", Vector2(250, 60), func(): await Ads.forca_interstitial(); _monta()))
-	hi.add_child(_botao("Perguntar a idade de novo", Vector2(330, 60), func(): GameData.settings.age = ""; GameData.save_settings(); _monta()))
-	hi.add_child(_botao("Atualizar", Vector2(180, 60), _monta))
+	hi.add_child(_botao("Entre fases", Vector2(250, 60), _entre_fases))
+	hi.add_child(_botao("Perguntar a idade de novo", Vector2(330, 60), _idade))
+	hi.add_child(_botao("Atualizar", Vector2(180, 60), _atualiza_anuncios))
 	# --- história
 	_titulo("Ler a história")
 	_texto("m = antes da fase, w = depois da vitória, x e y = no meio da luta, c = Alcor.", 16)
@@ -183,7 +185,7 @@ func _titulo(t: String) -> void:
 
 
 func _texto(t: String, tam := 18) -> void:
-	corpo.add_child(UiKit.wrap(UiKit.label(t, tam, UiKit.INK_SOFT, 0, HORIZONTAL_ALIGNMENT_CENTER), 780.0))
+	corpo.add_child(UiKit.wrap(UiKit.label(t, tam, UiKit.INK_SOFT, 0, HORIZONTAL_ALIGNMENT_CENTER), 730.0))
 
 
 func _linha() -> HBoxContainer:
@@ -219,9 +221,34 @@ func _fechar() -> void:
 
 # ---------------- ações ----------------
 
+func _aviso(t: String) -> void:
+	UiKit.toast(self, t, Vector2(450, Lay.h() * 0.2))
+
+
+func _entre_fases() -> void:
+	_aviso("Pedindo o anúncio...")
+	var ok: bool = await Ads.forca_interstitial()
+	_aviso("Anúncio entre fases mostrado" if ok else "Não carregou. Veja o motivo no texto de Anúncios")
+	_monta()
+
+
+func _idade() -> void:
+	await Ads.ask_age()
+	_aviso("Idade salva: %s" % GameData.settings.age)
+	_monta()
+
+
+func _atualiza_anuncios() -> void:
+	_aviso("Consultando o Google...")
+	Ads.recomeca()
+	await get_tree().create_timer(4.0, true, false, true).timeout
+	_monta()
+
+
 func _premiado(lugar: String) -> void:
+	_aviso("Pedindo o anúncio...")
 	var ok: bool = await Ads.rewarded(lugar)
-	UiKit.toast(self, "Prêmio entregue" if ok else "Sem prêmio (fechou antes ou não carregou)", Vector2(450, Lay.h() * 0.5))
+	_aviso("Prêmio entregue" if ok else "Sem prêmio. Se você não fechou o vídeo, veja o motivo no texto de Anúncios")
 	_monta()
 
 
